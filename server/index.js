@@ -3886,7 +3886,7 @@ const reportAi = {
   // Whose a model is, as Settings names it: said when it's another's than the one picked.
   provider: (id) => (chatModels.isLocal(id) ? chatModels.runsAt(id) || 'This Computer' : /^cli:/.test(id) ? adapter(String(id).slice(4)).label : providerName(String(id).split(':')[0])),
   reply: (id, msgs, { small, ...opts }) => chatModels.reply(id, msgs, { ...opts, noTools: true, onlyLean: true, exact: true, ...(small ? { cli: small } : {}) }).catch((e) => { throw ['missing', 'tools', 'limit', 'spaceAccount', 'consent'].includes(e.code) ? e : modelList.explain(id, e, providerName) }),
-  context: (id) => chatModels.contextOf(id), local: (id) => chatModels.isLocal(id), at: (id) => chatModels.runsAt(id),
+  context: (id) => chatModels.contextOf(id), local: (id) => chatModels.isLocal(id), at: (id) => chatModels.runsAt(id), place: (id) => chatModels.placeOf(id),
   name: (id, model) => (model ? chatModels.nameOfId(`x:${/^[a-z]+$/.test(model) ? standsFor('claude')[model] || model : model}`) : /^cli:/.test(id) ? adapter(id.slice(4)).label : chatModels.nameOfId(id)),
 }
 insightsYou.routes(app, wrap, {

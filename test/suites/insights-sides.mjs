@@ -189,13 +189,13 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
 // ---------- Who writes it, on the page ----------
 await part('who writes it', async () => {
   const model = await reportModel({ write: writes })
-  let up = true, home
+  let up = true, home, away = null
   const LOCAL = 'ollama:harbor-local:8b'
   const ollama = http.createServer((req, res) => {
     if (!up) return req.socket.destroy()
     let y = ''; req.on('data', (c) => { y += c }); req.on('end', () => {
       const send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
-      if (req.url === '/api/tags') return send({ models: [{ name: 'harbor-local:8b', model: 'harbor-local:8b', details: { parameter_size: '8B' } }] })
+      if (req.url === '/api/tags') return send({ models: [{ name: 'harbor-local:8b', model: 'harbor-local:8b', details: { parameter_size: '8B' }, ...(away ? { remote_host: away, remote_model: 'harbor-big:120b' } : {}) }] })
       if (req.url === '/api/show') return send({ model_info: { 'llama.context_length': 65536 }, capabilities: ['completion'], details: { parameter_size: '8B' } })
       if (req.url === '/api/ps') return send({ models: [{ name: 'harbor-local:8b', context_length: 65536 }] })
       const x = JSON.parse(y || '{}'), all = (x.messages || []).map((m) => m.content).join('\n')
@@ -259,6 +259,28 @@ await part('who writes it', async () => {
     await until(async () => (await me('/insights/story/plan')).ok, 30000, 1000)
     await p.reload(); await w.go()
     ok(/1 conversation since, about [\d.]+K tokens with Harbor Local 8B\./.test(await w.says(p.locator('.rp-new'))), 'running again: Bring It Up to Date, with whom beside it', await w.says(p.locator('.rp-by').first()))
+    ok(await w.says(p.locator('.rp-new [data-where]')) === 'On this computer.', 'and where it runs', await w.says(p.locator('.rp-new')))
+    // The same name, passed on to Ollama's servers since the page was opened: shown again before anything goes.
+    away = 'https://ollama.com:443'
+    const was = (await me('/insights/story')).report.at
+    await w.press(p.locator('[data-write="again"]'))
+    ok(await visible(w.dlg.locator('[data-moved]')) && await w.says(w.dlg.locator('[data-moved]')) === 'Harbor Local 8B now runs on Ollama\'s servers, not on this computer, so nothing was sent.' && (await me('/insights/story')).report.at === was, 'pressed when it runs somewhere else by now: nothing goes, and it\'s asked about again', await w.says(w.dlg))
+    ok(await until(async () => /Harbor Local 8B runs on Ollama's servers, not on this computer\./.test(await w.says(w.dlg.locator('[data-goes]'))), 10000) && !/It all stays on this computer/.test(await w.says(w.dlg)), 'with where it goes now', await w.says(w.dlg))
+    await shot(p, `${tag}where-ask`)
+    await w.press(w.dlg.locator('button', { hasText: /^Cancel$/ }))
+    ok(await visible(p.locator('.rp-write[data-moved]')) && /Look at where it goes now, and write it or choose another\. Look Again…$/.test(await w.says(p.locator('.rp-write[data-moved]'))), 'closed, the page still says so, with Look Again…', await w.says(w.row))
+    await p.reload(); await w.go()
+    ok(await until(async () => await w.says(p.locator('.rp-new [data-where]')) === 'On Ollama\'s servers, not on this computer.', 10000) && await visible(p.locator('.rp-write[data-moved]')), 'opened again: beside the button too', await w.says(p.locator('.rp-new')))
+    await p.evaluate(() => { document.querySelector('.ip-body').scrollTop = 0 }); await p.waitForTimeout(200)
+    await shot(p, `${tag}where-moved`)
+    const small = await open(kit, { phone: true }); await small.go(); await visible(small.p.locator('.rp-write[data-moved]'))
+    const fit = await phoneFaults(small.p, '.rp'); ok(!Object.keys(fit).length, 'phone: that fits, with whole targets', fit)
+    await shot(small.p, `${tag}where-phone`); await small.ctx.close()
+    await w.press(p.locator('[data-write="look-again"]'))
+    await until(async () => !(await w.dlg.locator('[data-write="go"]').isDisabled()), 10000)
+    await w.press(w.dlg.locator('[data-write="go"]'))
+    ok(!!(await until(async () => { const r = (await me('/insights/story')).report; return r.at !== was && r.ran.writes.key === 'ollama.com' }, 40000)), 'looked at and agreed to: it\'s written there', (await me('/insights/story')).report.ran)
+    away = null
     ok(!withoutCutOff(w.errors).length, 'no page errors', w.errors)
     await w.ctx.close()
 

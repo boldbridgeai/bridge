@@ -284,11 +284,12 @@ export function routes(app, wrap, o) {
   app.get('/api/insights/story/plan', wrap(async (req) => { yours(req); return report.plan(req.query.who ? String(req.query.who) : null, { side: sideOf(req).id }) }))
   // Only you: it gives a model your words, and spends its tokens. (Not a program with the key, nor a
   // browser tab, which any program here could pass for.) who: the model that writes it, takes: the one that
-  // takes the notes, as the page showed them; neither: the last report's own.
+  // takes the notes, and places: where each runs, as the page showed them; none: the last report's own.
   app.post('/api/insights/story', wrap(async (req) => {
     await person(req)
-    const as = (x) => (x ? String(x).slice(0, 300) : null)
-    await report.begin({ who: as(req.body?.who), takes: as(req.body?.takes), side: sideOf(req).id })
+    const as = (x) => (x ? String(x).slice(0, 300) : null), at = req.body?.places
+    const placesIn = (x) => (x && typeof x === 'object' ? { writes: as(x.writes), takes: as(x.takes) } : null)
+    await report.begin({ who: as(req.body?.who), takes: as(req.body?.takes), places: placesIn(at), side: sideOf(req).id })
     o.counted?.()
     return story(req)
   }))

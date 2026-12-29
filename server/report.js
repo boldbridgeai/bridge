@@ -142,10 +142,27 @@ async function modelsFor(side, fresh = false) {
   const may = (m) => o.ai.can(m.id) && (m.id !== 'cli:claude' || !!side.claude)
   return { can: all.filter(may), shut: new Set(all.filter((m) => !may(m)).map((m) => m.id)), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
 }
-const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), at: o.ai.at(id), label: o.ai.name(id, model) })
-// ask: { who, takes } as you've just agreed to, or neither for the last report's own. -> { id, label,
-// local, takes: { id, model, label, local }, before: who took them last, when that's another provider's }, or why not.
-async function pick(side, { who = null, takes = null } = {}, { fresh = false, propose = false } = {}) {
+// Where each runs is part of what's agreed to, and kept with the report (ran): on this computer, at an
+// address, or with its provider (and which account of Claude Code's). key: what's compared; at: the address,
+// when it's elsewhere than its name says; on: for the page to say it. null: it isn't there to ask.
+async function placed(side, id) {
+  const p = await o.ai.place(id)
+  if (!p) return null
+  if (id === 'cli:claude') return { key: `account:${side.claude}`, at: p.at, on: side.several ? { account: side.name } : { through: o.ai.provider(id) } }
+  return { key: p.key, at: p.at, on: p.at ? { at: p.at } : o.ai.local(id) ? { here: true } : { through: o.ai.provider(id) } }
+}
+const called = (on) => (on?.at || (on?.here ? 'this computer' : on?.account ? `your account ${on.account}` : on?.through) || null)
+// was: the place it had, when that's known.
+const moved = (m, was, { what, more = false } = {}) => {
+  const old = was ? called(was) : m.at ? (m.local ? 'this computer' : m.provider) : null
+  return Object.assign(fail(`${m.label} now runs on ${called(m.on)}, ${old ? `not on ${old}` : 'not where you were shown'}, so nothing ${more ? 'more ' : ''}was sent.`, 409, 'moved'), { data: { model: m.label, what } })
+}
+const named = async (side, id, model) => { const p = await placed(side, id); return p && { id, ...(model ? { model } : {}), local: o.ai.local(id), label: o.ai.name(id, model), provider: o.ai.provider(id), ...p } }
+// ask: { who, takes, places: { writes, takes } (their keys) } as you've just agreed to, or none for the last
+// report's own. -> { id, label, local, key, at, on, takes: the same, before: who took them last, when that's
+// another provider's, moved: said when one runs elsewhere than it did }, or why not. propose, look: for the
+// page to show; else one that has moved is refused.
+async function pick(side, { who = null, takes = null, places = null } = {}, { fresh = false, propose = false, look = propose } = {}) {
   const r = kept(side.id)
   const { can, shut, not } = await modelsFor(side, fresh)
   const has = (id) => can.some((m) => m.id === id)
@@ -153,7 +170,7 @@ async function pick(side, { who = null, takes = null } = {}, { fresh = false, pr
   if (!id && propose) { const first = await o.ai.first().catch(() => null); id = has(first) ? first : can[0]?.id || null }
   // (The list is up to a minute old. One on this computer may have been stopped since, and one that wasn't
   // there may be running now: looked for again before either is said.)
-  if (!fresh && id && !shut.has(id) && (o.ai.local(id) || !has(id))) return pick(side, { who, takes }, { fresh: true, propose })
+  if (!fresh && id && !shut.has(id) && (o.ai.local(id) || !has(id))) return pick(side, { who, takes, places }, { fresh: true, propose, look })
   if (!id) throw Object.assign(fail(can.length ? 'Choose which model writes it first.' : not.length ? `${ask.listed(not)} can't be held to reading and answering only, so they aren't used for this. Sign in to Claude Code, run a model on this computer, or add a provider's key in Model Providers.` : 'Nothing can write it yet: sign in to Claude Code, run a model on this computer, or add a provider\'s key in Model Providers.', 409, can.length ? 'who' : 'model'), { data: { not } })
   if (shut.has(id)) throw Object.assign(fail(id === 'cli:claude' ? 'There\'s no Claude Code account for this side of your work, so nothing was sent.' : `${o.ai.name(id)} can't be held to reading and answering only, so nothing was sent to it.`, 409, 'missing'), { data: { model: o.ai.name(id), what: 'writes' }, can: can.map((m) => m.id) })
   if (!has(id)) throw Object.assign(gone(id, null, 'writes'), { can: can.map((m) => m.id) })
@@ -167,10 +184,18 @@ async function pick(side, { who = null, takes = null } = {}, { fresh = false, pr
   const use = agreed || propose ? small : await o.ai.small(id, { own: true })
   if (!has(use.id)) throw Object.assign(gone(use.id, use.model, 'takes'), { can: can.map((m) => m.id) })
   const before = was && o.ai.provider(was.id) !== o.ai.provider(use.id) ? o.ai.name(was.id, was.model) : null
-  return { ...named(id), provider: o.ai.provider(id), takes: { ...named(use.id, use.model), provider: o.ai.provider(use.id) }, before, not, can: can.map((m) => m.id) }
+  const w = await named(side, id), t = await named(side, use.id, use.model)
+  if (!w || !t) throw Object.assign(w ? gone(use.id, use.model, 'takes') : gone(id, null, 'writes'), { can: can.map((m) => m.id) })
+  // (Agreed to: what you were shown, else the last report's. With no word of either, one that runs somewhere
+  // else than its name says has to be shown first.)
+  const last = { writes: r?.who === w.id && r.ran?.writes, takes: r?.takes?.id === t.id && r.ran?.takes }
+  const off = (what, m) => { const key = places ? String(places[what] || '') : last[what]?.key; return (key ? key !== m.key : !!m.at) ? moved(m, last[what]?.key !== m.key ? last[what]?.on : null, { what }) : null }
+  const away = off('writes', w) || off('takes', t)
+  if (away && !look) throw away
+  return { ...w, takes: t, before, not, can: can.map((m) => m.id), ...(away && Object.values(last).some(Boolean) ? { moved: away.message } : {}) }
 }
 // The models one written with this would use: whose words go to, for a phone to be asked about first.
-export const goesTo = async (id, { side = null, takes = null } = {}) => { try { const w = await pick(sideOf(side), { who: id, takes }); return [...new Set([w.takes.id, w.id])] } catch { return [] } }
+export const goesTo = async (id, { side = null, takes = null } = {}) => { try { const w = await pick(sideOf(side), { who: id, takes }, { look: true }); return [...new Set([w.takes.id, w.id])] } catch { return [] } }
 // What writing one now would take, and with which models, for the page to say before: about how many
 // tokens go in and come back, from the excerpts themselves. Nothing is sent to work it out.
 export async function plan(id = null, { side: at = null } = {}) {
@@ -188,7 +213,8 @@ export async function plan(id = null, { side: at = null } = {}) {
   return {
     ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: [w, w.takes].every((m) => m.local && !m.at), ...(w.at ? { at: w.at } : {}), takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
     ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider, here: w.takes.local && !w.takes.at } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
-    ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}), meetings: isUsual(side) && o.met(),
+    ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}),
+    places: { writes: w.key, takes: w.takes.key }, on: { writes: w.on, takes: w.takes.on }, ...(w.moved ? { moved: w.moved } : {}), meetings: isUsual(side) && o.met(),
     tokens: reads + writes, new: todo.length, reads: used.length, of,
   }
 }
@@ -200,12 +226,12 @@ let forgot = 0 // (one more each time the record is deleted: what was being writ
 const NOT_KEPT = 'The record of your time is off, so what you asked agents isn\'t kept to write from. Turn it on under More.'
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
 
-export async function begin({ who = null, takes = null, side: at = null } = {}, { alone = false } = {}) {
+export async function begin({ who = null, takes = null, places = null, side: at = null } = {}, { alone = false } = {}) {
   const side = sideOf(at)
   if (jobs.has(side.id)) return state(side.id)
   const upTo = forgot
   if (!insights.words().on) throw fail(NOT_KEPT, 409)
-  const w = await pick(side, { who, takes }, { fresh: true })
+  const w = await pick(side, { who, takes, places }, { fresh: true })
   if (jobs.has(side.id)) return state(side.id)
   if (forgot !== upTo) throw fail('What it would be written from was deleted meanwhile.', 409)
   const now = new Date().toISOString()
@@ -230,6 +256,11 @@ const state = (id) => { const j = jobs.get(id); return j ? { phase: j.phase, don
 async function answer(m, { system, text }, { signal, once, side }, take) {
   for (let i = 0; ; i++) {
     if (signal.aborted) throw stopped()
+    // (Where it runs, looked at again each time: an address can be changed while one is being written.)
+    const now = await placed(side, m.id)
+    if (signal.aborted) throw stopped()
+    if (!now) throw gone(m.id, m.model)
+    if (now.key !== m.key) throw moved({ ...m, on: now.on }, m.on, { more: true })
     let r
     try { r = await o.ai.reply(m.id, [{ role: 'user', text }], { system, feature: 'insights', signal, small: m.model || null, stays: `This report stays on ${side.name}` }) } catch (e) { if (signal.aborted) throw stopped(); throw e.code === 'missing' ? gone(m.id, m.model) : e }
     if (signal.aborted) throw stopped()
@@ -315,7 +346,7 @@ async function go(side, w, mine, alone) {
   const tidy = (xs) => xs.map((x) => examples(keyed(x)))
   const row = (id) => { const t = talks.find((x) => x.id === id); if (t) return { sid: t.sid, kind: t.kind, label: t.label, name: personal(t.name) ? t.place : t.name, place: t.place, cwd: t.cwd, at: new Date(t.end).toISOString(), ...(t.file ? { file: t.file } : {}) }; const m = meets.find((x) => x.id === id); return m && { meeting: m.mid, title: m.title, at: m.start } }
   save(side.id, {
-    v: V, at: new Date().toISOString(), by: o.ai.name(w.id, r.usage?.model), reader: w.takes.label, who: w.id, takes: { id: w.takes.id, ...(w.takes.model ? { model: w.takes.model } : {}) }, from: value.from, to: value.to,
+    v: V, at: new Date().toISOString(), by: o.ai.name(w.id, r.usage?.model), reader: w.takes.label, who: w.id, takes: { id: w.takes.id, ...(w.takes.model ? { model: w.takes.model } : {}) }, ran: { writes: { key: w.key, on: w.on }, takes: { key: w.takes.key, on: w.takes.on } }, from: value.from, to: value.to,
     n: { sessions: found?.basis?.sessions ?? every.length, meetings: isUsual(side) ? found?.basis?.meetings || 0 : 0, read: talks.length - missed - sent.left, of },
     findings: Object.fromEntries((found?.list || []).filter((f) => f.tab === 'work').map((f) => [`${f.id}:${f.key}`, f])),
     glance: Object.fromEntries(Object.entries(c.glance).map(([k, xs]) => [k, xs.map(keyed)])),
@@ -391,7 +422,7 @@ export async function view({ side: at = null, acted = [] } = {}) {
   return {
     report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null,
     ...(is.weekly && (is.tries?.n || 0) > WAITS.length && !jobs.has(side.id) ? { gaveUp: is.tries.at } : {}),
-    ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null } } : {}),
+    ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null, on: { writes: r.ran?.writes.on || null, takes: r.ran?.takes.on || null } } } : {}),
     words: insights.words().on, reads: mine.length, new: r ? mine.filter((c) => c.end > Date.parse(r.at)).length : null, old: side.id === sides.MAIN && before ? { at: before.generatedAt } : null,
     side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null) } : {}),
   }
@@ -407,7 +438,8 @@ export function ruleSaved(i, at, saved, side) { const { id } = sideOf(side); con
 
 // Every hour (index.js): each side's brought up to date by itself, a week after the last, when you've said
 // so and there's something new. One that fails is tried again after a day, three and a week, and then not
-// until you do it (view gaveUp). A model that isn't running costs no try: it's looked for again in an hour.
+// until you do it (view gaveUp). A model that isn't running, or runs somewhere else than it did, costs no
+// try: it's looked for again in an hour.
 const WAITS = [DAY, 3 * DAY, 7 * DAY]
 export async function weekly(now = Date.now()) {
   let begun = false
@@ -424,8 +456,8 @@ export async function weekly(now = Date.now()) {
     if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue
     if (!talks.some((c) => c.end > Date.parse(r.at))) continue
     try { await begin({ side: x.id }, { alone: true }); begun = true } catch (e) {
-      if (!['missing', 'who', 'model'].includes(e.code)) throw e
-      set(x.id, { error: { text: e.message, at: new Date(now).toISOString(), code: 'missing', alone: true, ...(e.data?.model ? { model: e.data.model } : {}) } })
+      if (!['missing', 'who', 'model', 'moved'].includes(e.code)) throw e
+      set(x.id, { error: { text: e.message, at: new Date(now).toISOString(), code: e.code === 'moved' ? 'moved' : 'missing', alone: true, ...(e.data?.model ? { model: e.data.model } : {}) } })
     }
   }
   return begun

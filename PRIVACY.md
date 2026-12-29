@@ -801,8 +801,10 @@ It stays on your own computers unless you press one of these:
   - **Which model.** The one you pick writes it, and a small one takes the notes: the same provider's, or your
     own for short work. The page says both, and which company or account they go through, before you press
     Write It. A model on your computer sends nothing anywhere. (One of Ollama's cloud models isn't on it, nor is
-    an Ollama or LM Studio at another address, and the page says where those run.) One that isn't running is
-    said, and nothing goes to another in its place. Only models that can do nothing but answer are offered: ones
+    an Ollama or LM Studio at another address, and the page says where those run.) Where each runs is kept with
+    the report. If that has changed by the next one, by your press or by itself, nothing is sent until you've
+    seen where it goes now and said yes again. One that isn't running is said, and nothing goes to another in
+    its place. Only models that can do nothing but answer are offered: ones
     on your computer, a provider's by your key, and Claude Code with its tools off.
   - **Which account.** Where some of your spaces stay on an account of their own, their conversations are in a
     report of their own, made on that account and no other, also when it's at its limit. A conversation that ran

@@ -9,6 +9,9 @@
 //     sending, none from a paste or an agent, and nothing hidden in one.
 //   Only the model you named: one here that isn't running is said, by itself each week too, and nothing goes
 //     to another. The note taker is kept with the report. None whose tools can't be off.
+//   Where each runs is part of that: the same name on Ollama's servers, or at another address, gets nothing
+//     until it's been shown, by a press, each week, tried again, and halfway through one.
+//   A conversation is on its space's side, whichever agent it was with.
 //   Not what Bridge AI asked for a bot, a routine or the Chief of Staff, nor from its own folder.
 //   What it was made from, gone, is gone from it. After 1, 3 and 7 days it stops trying, and says so.
 //   A cap on what one takes, and how many of how many it read.
@@ -276,6 +279,102 @@ await part('the model you named', async () => {
     const z = await s.story()
     ok(!z.weekly && !z.asked && !fs.existsSync(s.file('writing.json')), 'Delete This Record: each week is off, and asked about again after the next', read(s.file('writing.json')))
   } finally { await s.kit.stop?.(); ollama.closeAllConnections(); ollama.close(); await cloud.close() }
+})
+
+// ---------- And where it runs ----------
+await part('where it runs', async () => {
+  const cloud = await reportModel({ write: plainly })
+  let away = null, flip = false // where the stand-in says its model runs; whether that changes as notes are taken
+  const here = []
+  const ollama = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c }); req.on('end', () => {
+      const send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
+      if (req.url === '/api/tags') return send({ models: [{ name: 'harbor-local:8b', model: 'harbor-local:8b', details: { parameter_size: '8B' }, ...(away ? { remote_host: away, remote_model: 'harbor-big:120b' } : {}) }] })
+      if (req.url === '/api/show') return send({ model_info: { 'llama.context_length': 65536 }, capabilities: ['completion'], details: { parameter_size: '8B' } })
+      if (req.url === '/api/ps') return send({ models: [{ name: 'harbor-local:8b', context_length: 65536 }] })
+      const x = JSON.parse(b || '{}'), all = (x.messages || []).map((m) => m.content).join('\n'), notes = /take short notes/.test(all)
+      here.push(notes ? 'notes' : 'report')
+      if (notes && flip) { flip = false; away = 'https://ollama.com:443' }
+      send({ model: x.model, message: { role: 'assistant', content: JSON.stringify(notes ? { notes: talksIn(all.slice(all.indexOf('<conversations'))).map(plainNote) } : plainly(givenIn(all))) }, done: true, prompt_eval_count: 100, eval_count: 50 })
+    })
+  })
+  await new Promise((r) => ollama.listen(0, '127.0.0.1', r))
+  const port = ollama.address().port
+  const s = await begin('where', cloud, ({ home }) => { for (let i = 0; i < 4; i++) talk(home, path.join(home, 'code', 'harbor'), 9 + i, [[`Fix the quokka page ${i + 1}`], ['No, it is still broken'], ['Good, keep that']]) }, { env: { BRIDGE_MYTIME_WEEKS_MS: '1500' } })
+  const at = async (url) => { await s.kit.api('/providers/ollama', { values: { OLLAMA_HOST: url } }, 'PUT'); await until(async () => (await s.kit.api('/chat/models')).models.some((m) => m.id === LOCAL), 30000, 500) }
+  let n = 0
+  const more = async () => { talk(s.home, path.join(s.home, 'code', 'harbor'), 1, [[`Tidy the wombat list ${++n}`], ['No, only the last row'], ['Good']]); await s.kit.api('/insights?refresh=1'); await until(async () => (await s.story()).new !== 0, 10000, 200) }
+  // A week on, by itself: what's kept, eight days older, as it starts again. tries: failed before.
+  const week = async (tries) => {
+    const was = here.length + cloud.sent.length, f = s.file('story.json')
+    let old
+    await s.kit.restart(() => { old = new Date(Date.now() - 8 * DAY).toISOString(); fs.writeFileSync(f, JSON.stringify({ ...read(f), at: old })); fs.writeFileSync(s.file('writing.json'), JSON.stringify({ ...read(s.file('writing.json')), error: null, ...(tries ? { tries } : {}) })) })
+    const z = await until(async () => { const x = await s.story(); return !x.job && (x.report.at !== old || x.error) && x }, 30000, 300) || await s.story()
+    await sleep(500)
+    return { z, sent: here.length + cloud.sent.length - was, wrote: z.report.at !== old }
+  }
+  const told = (x) => [x?.refused?.code, x?.refused?.message, x?.error, here.length, cloud.sent.length]
+  const NOW = /^Harbor Local 8B now runs on Ollama's servers, not on this computer, so nothing was sent\.$/
+  try {
+    await at(`http://127.0.0.1:${port}`)
+    await s.settled(4)
+    const p0 = await s.me(`/insights/story/plan?who=${encodeURIComponent(LOCAL)}`)
+    ok(p0.on?.writes?.here === true && p0.on.takes.here === true && !p0.moved, 'the page is told where each runs', p0.on)
+    await s.write({ who: LOCAL, takes: p0.takes, places: p0.places })
+    ok(read(s.file('story.json'))?.ran?.writes.key === 'here' && read(s.file('story.json')).ran.takes.key === 'here', 'and it\'s kept with the report', read(s.file('story.json'))?.ran)
+    await s.me('/insights/story/weekly', { on: true })
+    await more()
+    const w0 = await week()
+    ok(w0.wrote && w0.sent >= 2 && !w0.z.error, 'each week, by itself, where nothing has changed: it\'s written', [w0.sent, w0.z.error])
+
+    // The same name, now one that Ollama passes on.
+    await more(); away = 'https://ollama.com:443'
+    const w1 = await week()
+    ok(!w1.wrote && !w1.sent && w1.z.error?.code === 'moved' && w1.z.error.alone === true && NOW.test(w1.z.error.text) && w1.z.weekly === true, 'each week, once it runs on Ollama\'s servers by the same name: nothing is sent, and it says so', [w1.sent, w1.wrote, w1.z.error])
+    ok(!read(s.file('writing.json')).tries, 'and it isn\'t counted as a try', read(s.file('writing.json')))
+    const w2 = await week({ n: 1, at: Date.now() - 2 * DAY })
+    ok(!w2.wrote && !w2.sent && w2.z.error?.code === 'moved', 'nor is anything sent when one that failed is tried again', [w2.sent, w2.z.error])
+    const b = await s.write({}), c = await s.write({ who: LOCAL, takes: p0.takes, places: p0.places }), d = await s.write({ who: LOCAL })
+    ok([b, c, d].every((x) => x.refused?.status === 409 && x.refused.code === 'moved' && NOW.test(x.refused.message)) && here.length + cloud.sent.length === w0.sent + 2, 'nor by a press, on the page as it was or with the model named', [b, c, d].map(told))
+    const p1 = await s.me('/insights/story/plan')
+    ok(p1.ok && p1.local === false && p1.at === 'Ollama\'s servers' && p1.on.takes.at === 'Ollama\'s servers' && NOW.test(p1.moved), 'what\'s shown before the next says it', p1)
+    const e = await s.write({ who: p1.who, takes: p1.takes, places: p1.places })
+    ok(e.report?.ran.writes.key === 'ollama.com' && !e.error, 'shown and agreed to, it goes there', told(e))
+    away = null; await more()
+    const f = await s.write({})
+    ok(f.refused?.code === 'moved' && /now runs on this computer, not on Ollama's servers/.test(f.refused.message), 'and back here is another place too', told(f))
+    const p2 = await s.me('/insights/story/plan'); await s.write({ who: p2.who, takes: p2.takes, places: p2.places })
+
+    // Another address, in Settings. (This computer's own by a name that doesn't say so.)
+    await more(); await at(`http://[::ffff:127.0.0.1]:${port}`)
+    const was = here.length, g = await s.write({})
+    ok(g.refused?.code === 'moved' && /now runs on ::ffff:7f00:1, not on this computer/.test(g.refused.message) && here.length === was, 'an Ollama set to another address: the same', told(g))
+    const w3 = await week()
+    ok(!w3.wrote && !w3.sent && w3.z.error?.code === 'moved', 'and each week', [w3.sent, w3.z.error])
+    await at(`http://127.0.0.1:${port}`)
+    const w4 = await week()
+    ok(w4.wrote && w4.sent > 0 && !w4.z.error, 'where it was again, each week goes on', [w4.sent, w4.z.error])
+
+    // While one is being written.
+    await more(); flip = true
+    const from = here.length, h = await s.write({})
+    ok(h.error?.code === 'moved' && /so nothing more was sent\./.test(h.error.text) && here.slice(from).every((x) => x === 'notes'), 'changed while the notes are taken: the report isn\'t asked for there', [told(h), here.slice(from)])
+    away = null
+
+    // The note taker, with another writing it.
+    const p3 = await s.me(`/insights/story/plan?who=${encodeURIComponent(OPUS)}`)
+    const i = await s.write({ who: OPUS, takes: p3.takes, places: p3.places })
+    ok(i.report?.who === OPUS && p3.takes === LOCAL && i.report.ran.takes.key === 'here' && i.report.ran.writes.on.through === 'Anthropic', 'one by a provider\'s key, with the notes taken here: both places are kept', i.report?.ran)
+    await more(); away = 'https://ollama.com:443'
+    const m = [here.length, cloud.sent.length], w5 = await week(), q = await s.write({})
+    ok(w5.z.error?.code === 'moved' && NOW.test(w5.z.error.text) && q.refused?.code === 'moved' && eq(m, [here.length, cloud.sent.length]), 'the note taker elsewhere: nothing goes to either, each week or by a press', [w5.z.error, told(q)])
+  } finally { await s.kit.stop?.(); ollama.closeAllConnections(); ollama.close(); await cloud.close() }
+  // An address set in a provider's place.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insights-guard-'))
+  const place = (id, env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'chatmodels.js')).href)}); process.stdout.write('\\n' + JSON.stringify(await m.placeOf(${JSON.stringify(id)}))); process.exit(0)`], { env: { ...process.env, HOME: dir, USERPROFILE: dir, BRIDGE_HOME: dir, OPENAI_BASE_URL: '', LM_STUDIO_BASE_URL: '', ...env }, encoding: 'utf8' }).split('\n').at(-1))
+  const spots = [place('openai:gpt-6.2', {}), place('openai:gpt-6.2', { OPENAI_BASE_URL: 'https://models.harbor.example/v1' }), place('lmstudio:quay', {}), place('lmstudio:quay', { LM_STUDIO_BASE_URL: 'http://10.0.0.9:1234/v1' })]
+  ok(eq(spots.map((x) => x.key), ['own', 'models.harbor.example', 'here', '10.0.0.9:1234']) && eq(spots.map((x) => x.at), [null, 'models.harbor.example', null, '10.0.0.9']), 'an address set for a provider, or for LM Studio, is its place', spots)
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 // ---------- Whose conversations, and what's left once they're gone ----------
