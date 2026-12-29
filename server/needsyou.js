@@ -19,7 +19,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
-import { question, pick } from './notify.js'
+import { question, pick, MORE } from './notify.js'
+import { shown, hasUnseen } from '../shared/unseen.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
 import { detectLimitOrOffline } from '../shared/router.js'
@@ -57,15 +58,16 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   if (a.cantReopen) return { ...head, id: `${a.paneId}@reopen`, type: 'failed', reopen: true, text: `It couldn't be reopened after Bridge AI restarted. ${a.cantReopen}` }
   if (a.status === 'blocked') {
     if (a.cloud) {
-      const approve = a.cloud.canApprove ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null
-      return { ...head, type: approve ? 'permission' : 'question', text: clip(a.cloud.ask, 300) || null, whole: a.cloud.ask && String(a.cloud.ask).length <= 2000 ? String(a.cloud.ask).trim() : null, answers: approve, pr: a.cloud.prUrl || null }
+      // Allowed from here only with all of what it would do on show (whole), and only that (qid).
+      const { text: does, key } = a.cloud.allows || {}
+      const whole = a.cloud.canApprove && key && does.length <= 2000 && !hasUnseen(does) ? does : null
+      return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: clip(shown(a.cloud.ask), 300) || null, about: whole || (does ? clip(shown(does), 100) : null), whole, answers: whole ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null, qid: whole ? key : null, pr: a.cloud.prUrl || null }
     }
     if (a.asking) return { ...head, type: 'question', text: clip(a.asking.title, 300), count: a.asking.count || 1 }
-    const yes = q?.simple?.length && (/^(?:approve|allow)\b/i.test(q.simple[0].title) || (/^yes\b/i.test(q.simple[0].title) && q.simple.some((o) => /^no\b/i.test(o.title))))
-    // (What it's about, all its lines: an Antigravity CLI command a tap approves shows whole.)
+    // What it's about: all of it (whole), which its Yes goes under, or else its first line, to open.
     const [ask, ...rest] = String(q?.text || '').split('\n')
-    const about = rest.join('\n')
-    return { ...head, type: yes ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about ? clip(about, 300) : null, whole: q?.whole || null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title })) || null, qid: q?.id || null }
+    const about = q?.whole || rest.filter((l) => l !== MORE).map((l) => clip(l, 300)).join('\n')
+    return { ...head, type: q?.permission ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about || null, whole: q?.whole || null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title, ...(o.no ? { no: true } : {}) })) || null, qid: q?.id || null }
   }
   if (a.status !== 'done' && !handoff?.exhausted) return null
   if (a.cloud?.failed) return { ...head, type: 'failed', text: clip(a.cloud.error, 300) || null, pr: a.cloud.prUrl || null }
@@ -202,12 +204,11 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   const forget = () => { gen++; last = { at: 0, items: null, p: null } }
 
   // An answer from the inbox: one of the question's simple answers, typed if it still asks that.
-  // A cloud agent's plan is approved with its own provider (cloud.js).
-  async function answer({ paneId, seq, qid, n }, { approve } = {}) {
+  // A cloud agent's call or plan is allowed with its own provider (cloud.js).
+  async function answer({ paneId, seq, qid, n, shown: had }) {
     forget()
-    if (n === 'approve' && approve) { await approve(paneId); return { ok: true, answered: 'approve' } }
     if (!paneId || !qid || n == null) return { ok: false, why: 'changed' }
-    const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n) })
+    const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n), shown: typeof had === 'string' ? had : null })
     if (r.ok && seq != null) answered.set(`${paneId}@${Number(seq)}`, String(qid))
     // (What it asks now is read again, not kept from before: it may ask the next thing already.)
     for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k)

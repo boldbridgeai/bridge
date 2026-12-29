@@ -244,7 +244,7 @@ try {
         const it = await until(async () => ((await kit.api('/needs-you')).items || []).find((x) => x.paneId === a.paneId && x.answers?.length === 2), 10000, 200)
         ok(it?.type === 'permission' && it.answers.map((x) => x.title).join('|') === 'Approve|Deny' && it.about === 'npm test', 'Needs You (and the phone) has the command, Approve and Deny', it)
         const t0 = logOf('tui-events.log').length
-        const r = it && await kit.api('/needs-you/answer', { id: it.id, paneId: it.paneId, seq: it.seq, qid: it.qid, n: '1' })
+        const r = it && await kit.api('/needs-you/answer', { id: it.id, paneId: it.paneId, seq: it.seq, qid: it.qid, n: '1', shown: it.whole })
         const got = await until(() => logOf('tui-events.log').slice(t0).find((x) => x.ev === 'answered'), 10000, 150)
         ok(r?.ok && got?.key === '1', 'Approve from there gives it its plain Yes (1)', { r, got })
         await until(async () => (await agentOf(a.paneId))?.status !== 'blocked', 10000, 200)

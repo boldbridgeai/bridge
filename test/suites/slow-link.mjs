@@ -18,7 +18,7 @@
 // whole and keeps it up to date, and the page looks at your devices as often as it did there.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page as openPage, sleep, shot, TEST, browserNotice, screensLoaded } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, press, page as openPage, sleep, shot, TEST, browserNotice, screensLoaded } from '../lib/harness.mjs'
 import { applyObj } from '../../shared/listdelta.js'
 
 const { ok, done } = checks('slow-link')
@@ -359,7 +359,7 @@ try {
   const item = view().locator('.ny-panel .ny-item', { hasText: 'npm run deploy' }).first()
   await item.waitFor({ timeout: 30000 })
   t0 = Date.now()
-  await item.locator('.ny-acts button', { hasText: /^Yes$/ }).click()
+  await press(item.locator('.ny-acts button', { hasText: /^Yes$/ }))
   // The question off the screen (its answer said to be on its way, or it's gone), then the agent has
   // it, then it's off the list.
   const asked = () => view().locator('.ny-panel .ny-item.t-permission .ny-about', { hasText: 'npm run deploy' }).count()

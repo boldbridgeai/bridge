@@ -675,6 +675,19 @@ export async function startLocalModel(name, kind, list) {
   return { port, url, set, sent, stop: () => stopTree(p) }
 }
 
+// A press on an answer that waits for you (the inbox, the one card): on the screen first, and still for
+// a moment, as its buttons take no click just after they've moved (src/components/AllOf.jsx useStill).
+export async function press(btn, o = {}) {
+  await btn.scrollIntoViewIfNeeded(o)
+  let at = null, since = Date.now()
+  for (const by = Date.now() + 15000; Date.now() < by && Date.now() - since < 600;) {
+    const b = await btn.boundingBox().catch(() => null), now = JSON.stringify(b && [Math.round(b.x), Math.round(b.y)])
+    if (now !== at) { at = now; since = Date.now() }
+    await sleep(40)
+  }
+  await btn.click(o)
+}
+
 // The browser (Playwright's Chromium unless BRIDGE_TEST_BROWSER says webkit), with a fake mic.
 export async function browser() {
   const pw = await import('playwright-core')

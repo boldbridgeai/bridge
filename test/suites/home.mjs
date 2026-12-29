@@ -771,7 +771,7 @@ try {
   const minAgo = (m) => new Date(Date.now() - m * 6e4).toISOString()
   const busy = []
   const ask = (id, m, type, text, agent, more = {}) => busy.push({ id: `agent:${id}`, nid: id, kind: 'agent', group: 'needs', type, paneId: id.split('@')[0], seq: 1, since: minAgo(m), at: minAgo(m), text, agent: { kind: 'claude', kindLabel: 'Claude Code', ...agent }, ...on(more.machine ?? null), ...more })
-  ask('n1@1', 3, 'permission', 'Do you want to proceed?', { title: 'deploy', project: 'site' }, { about: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', answers: [{ n: '1', title: 'Yes' }, { n: '2', title: 'No' }], qid: 'b1' })
+  ask('n1@1', 3, 'permission', 'Do you want to proceed?', { title: 'deploy', project: 'site' }, { about: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', whole: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', answers: [{ n: '1', title: 'Yes' }, { n: '2', title: 'No' }], qid: 'b1' })
   ask('n2@1', 9, 'question', 'Which of the three onboarding layouts should I keep for the first-run screens, now that pairing a phone comes first and the permissions screen moved to the end of the flow?', { title: 'onboarding', project: 'app', branch: 'first-run-layouts' }, { machine: deskId, qid: 'b2' })
   ask('n3@1', 14, 'question', 'Should the preview server use port 5173 or 8080? 5173 is taken by the docs site.', { title: 'preview', project: 'docs', kind: 'codex', kindLabel: 'Codex' }, { machine: 'travel-laptop' })
   ask('n4@1', 40, 'failed', 'npm ERR! code ELIFECYCLE: the build failed in packages/web after the type check found 14 errors in the new settings pages', { title: 'build', project: 'web' }, { machine: 'lab-mini' })
@@ -1043,7 +1043,7 @@ try {
   const mixDevs = [{ id: null, name: 'Studio', here: true, online: true }, { id: deskId, name: 'Desk', online: true, partial: false }]
   const waitOf = (id, type, since, agentOf, seen = {}, more = {}) => {
     const machine = more.machine ?? null
-    return { id, paneId: id.split('@')[0], seq: 1, type, since, seen, active: newest(since, seen.you, seen.project), text: more.text || `About ${agentOf.project || agentOf.title}?`, agent: { kind: 'claude', kindLabel: 'Claude Code', chief: false, ...agentOf }, machine, device: machine ? 'Desk' : 'Studio', online: true, ...(type === 'permission' ? { about: more.about || 'npm run deploy', qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }] } : {}), ...more }
+    return { id, paneId: id.split('@')[0], seq: 1, type, since, seen, active: newest(since, seen.you, seen.project), text: more.text || `About ${agentOf.project || agentOf.title}?`, agent: { kind: 'claude', kindLabel: 'Claude Code', chief: false, ...agentOf }, machine, device: machine ? 'Desk' : 'Studio', online: true, ...(type === 'permission' ? { about: more.about || 'npm run deploy', whole: more.about || 'npm run deploy', qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }] } : {}), ...more }
   }
   const mixNeeds = [
     waitOf('m1@1', 'permission', mAgo(3), { title: 'deploy', project: 'shop' }, {}, { about: 'npm run deploy -- --prod' }),

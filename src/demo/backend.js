@@ -1539,7 +1539,7 @@ export function createDemo({ everything = true } = {}) {
       // The Studio Mac (?m=studio) is the busy one, shown through this one.
       const head = { id: `${a.paneId}@${a.seq}`, paneId: a.paneId, seq: a.seq, agent, since: iso(d?.since || Date.now()), machine: all ? 'studio' : null, device: all ? 'Studio Mac' : HERE.name, online: true }
       if (a.status === 'blocked') {
-        if (a.cloud) return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, answers: a.cloud.canApprove ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null }
+        if (a.cloud) { const x = a.cloud.canApprove ? a.cloud.allows : null; return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, about: x?.text || null, whole: x?.text || null, qid: x?.key || null, answers: x ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null } }
         return { ...head, type: 'question', text: d?.question?.text || null, qid: 'screen', answers: null }
       }
       if (a.cloud?.failed) return { ...head, type: 'failed', text: a.cloud.error || null }
