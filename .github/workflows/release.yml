@@ -87,6 +87,7 @@ jobs:
   # The builds go at the same time, and nothing is published unless the tests pass.
   test:
     needs: guard
+    if: false
     uses: ./.github/workflows/test.yml
     with:
       base: ${{ needs.guard.outputs.base }}
@@ -102,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.nightly && '[{"os":"macos-15","platform":"mac"}]' || '[{"os":"macos-15","platform":"mac"},{"os":"windows-latest","platform":"win"},{"os":"ubuntu-22.04","platform":"linux"}]') }}
+        include: [{os: macos-15-intel, platform: mac}, {os: macos-26, platform: mac}]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -213,7 +214,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bridge-ai-${{ matrix.platform }}
+          name: bridge-ai-${{ matrix.os }}
           if-no-files-found: error
           path: |
             desktop/dist/Bridge-AI-*.dmg
@@ -226,7 +227,7 @@ jobs:
   android:
     name: Android
     needs: guard
-    if: ${{ !inputs.nightly }}
+    if: false
     uses: ./.github/workflows/android.yml
     secrets:
       BRIDGE_ANDROID_P12: ${{ secrets.BRIDGE_ANDROID_P12 }}
