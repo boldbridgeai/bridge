@@ -306,13 +306,22 @@ trash.register('board', {
     let id = e.data.as || e.data.id
     if (await exists(path.join(dir, `board${EXT}`)) && await exists(fileOf(id))) id = await freeTitle(e.data.id)
     if (id !== e.data.as) trash.note(e.id, { as: id })
-    for (const [name, to] of Object.entries(partsOf(id))) {
-      const from = path.join(dir, name)
-      if (!(await exists(from))) continue
-      await fsp.mkdir(path.dirname(to), { recursive: true })
-      // (Something kept under its name since, with no board: it goes, as a new board starts afresh.)
-      await fsp.rm(to, { recursive: true, force: true })
-      trash.move(from, to)
+    // (All of it or none: the board itself last, and what moved goes back to wait with the rest when some
+    // of it can't, so there's no board here to change until the next try.)
+    const moved = []
+    try {
+      for (const [name, to] of Object.entries(partsOf(id)).reverse()) {
+        const from = path.join(dir, name)
+        if (!(await exists(from))) continue
+        await fsp.mkdir(path.dirname(to), { recursive: true })
+        // (Something kept under its name since, with no board: it goes, as a new board starts afresh.)
+        await fsp.rm(to, { recursive: true, force: true })
+        trash.move(from, to)
+        moved.push([from, to])
+      }
+    } catch (err) {
+      for (const [from, to] of moved.reverse()) { try { trash.move(to, from) } catch { /* there for the next try */ } }
+      throw err
     }
     return { board: id, title: id }
   },

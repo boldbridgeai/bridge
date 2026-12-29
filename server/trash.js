@@ -44,10 +44,10 @@ const names = (root) => { try { return fs.readdirSync(root) } catch { return [] 
 const there = (f) => { try { fs.lstatSync(f); return true } catch { return false } }
 
 const fileIn = (dir) => path.join(dir, 'entry.json')
-function read(dir) {
+function read(dir, id = path.basename(dir)) {
   try {
     const e = JSON.parse(fs.readFileSync(fileIn(dir), 'utf8'))
-    return e && e.id === path.basename(dir) && kinds.has(e.kind) && e.data && typeof e.data === 'object' ? e : null
+    return e && e.id === id && kinds.has(e.kind) && e.data && typeof e.data === 'object' ? e : null
   } catch { return null }
 }
 const save = (dir, e) => { writeFileAtomic(fileIn(dir), JSON.stringify(e, null, 1), { mode: 0o600 }); return e }
@@ -142,7 +142,8 @@ export function records(kind, { root = () => RECORDS, files = () => [], out, bac
     return e.id
   }
 }
-// Not all of it could be taken out. What was is put back, the way Restore does; when that can't be done
+// Not all of it could be taken out. What was is put back, the way Restore does (a back writes nothing for
+// one that's still there, so it can't fail when nothing was taken out either); when that can't be done
 // either it stays here, where all of it is, and the next start takes the rest out. -> what to say
 async function undone(e, err) {
   let r
@@ -219,6 +220,11 @@ export async function purge(id) {
   tellPurged(all)
   await clear(dirs)
   return { id: e.id, kind: e.kind, title: e.title, went: all.map((x) => x.id) }
+}
+// Those of a kind deleted for good whose folder is still on the disk (something has it open): how many.
+export function uncleared(kind, is) {
+  const root = kinds.get(kind).root()
+  return names(root).filter((n) => { const e = GONE.test(n) && read(path.join(root, n), n.replace(/\.gone$/, '')); return e && e.kind === kind && is(e) }).length
 }
 async function clear(dirs) {
   let left = null

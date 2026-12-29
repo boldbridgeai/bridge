@@ -264,6 +264,14 @@ try {
       fs.chmodSync(path.join(kit.data, '.trash'), 0o700)
       ok(/^Not all of it: I couldn't delete 1 thing/.test(no || '') && last()?.left === 1 && last().memory === 0 && (await bin()).length === 1, 'when what you had deleted of it can\'t go: she\'s told it isn\'t all gone, and the record says so', [no, last()])
     }
+    if (process.platform !== 'win32') {
+      // (Out of the list, and its file still here, as one something has open is: each time she asks.)
+      const { id } = (await bin())[0], at = path.join(kit.data, '.trash', id)
+      fs.chmodSync(at, 0o500)
+      const said = [await forget(), await forget()]
+      fs.chmodSync(fs.existsSync(at) ? at : `${at}.gone`, 0o700)
+      ok(said.every((x) => /^Not all of it: I couldn't delete 1 thing/.test(x || '')) && last().left === 1 && !(await bin()).length, 'taken off the list, with its file still here: she isn\'t told Done the second time either', [said, last()])
+    }
     const yes = await forget()
     ok(/^Done: .*\(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])
   })
@@ -624,6 +632,14 @@ try {
       await ctx.close()
     })
   }
+  // ---------- Deleted, then its activity history ----------
+  await part('its activity history deleted', async () => {
+    const helpers = () => (JSON.parse(fs.readFileSync(path.join(kit.data, 'chief-helpers.json'), 'utf8')).helpers || []).filter((h) => h.list)
+    const before = helpers().filter((h) => h.brief !== '(forgotten)').length
+    await kit.app('/bots/b1', null, 'DELETE')
+    await kit.app('/bots/b1/history', null, 'DELETE')
+    ok(before > 3 && helpers().length && helpers().every((h) => h.brief === '(forgotten)' && !h.said), 'what each of its answers was asked and said goes from the helpers\' record too', [before, helpers().filter((h) => h.brief !== '(forgotten)' || h.said).map((h) => [h.brief.slice(0, 80), h.said]).slice(0, 3)])
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))

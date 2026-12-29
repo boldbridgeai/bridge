@@ -4502,6 +4502,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const b = bots.get(id)
     if (!b) return
     const months = b.trace.clear()
+    delegate.scrub?.([...b.st.questions.values()].flatMap((x) => x.runs.map((r) => r.helper)).filter(Boolean)) // (what each was asked and said, as for !forget me)
     botwrite.prune(writesDir(id))
     b.st = fresh()
     record(id, 'trace.deleted', { months, all: true, by: doer(), ...(device ? { device } : {}), why })

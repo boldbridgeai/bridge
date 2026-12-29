@@ -392,7 +392,7 @@ export function whole(id, { history = true } = {}) {
   return out
 }
 // Back under its own id and name, or the next free ones when another bot has them. patch: what's
-// different about it now. -> its id
+// different about it now, or what says so once its id is known. -> its id
 export function putBack(id, files, patch = {}) {
   if (!ID.test(String(id))) throw new Error('No such bot')
   const was = JSON.parse(files['bot.json'])
@@ -400,7 +400,7 @@ export function putBack(id, files, patch = {}) {
   const at = !here || here.createdAt === was.createdAt ? id : nextId()
   fs.mkdirSync(path.join(DIR, at), { recursive: true, mode: 0o700 })
   for (const [f, text] of Object.entries(files)) if (f !== 'bot.json') writeFileAtomic(fileOf(at, f), text, { mode: 0o600 })
-  write(shape(at, { ...was, ...patch, name: freeName(was.name, at) }))
+  write(shape(at, { ...was, ...(typeof patch === 'function' ? patch(at) : patch), name: freeName(was.name, at) }))
   fs.rmSync(fileOf(at, 'deleted.json'), { force: true })
   return at
 }

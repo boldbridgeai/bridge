@@ -93,8 +93,8 @@ export function make({ file = dataFile('reminders.json'), notify = async () => {
   }
   // Deleted: to Recently Deleted (trash.js), and back as it was. (One whose time came meanwhile is due.)
   const keep = trash.records('reminder', {
-    out: ({ item }) => { if (list.some((r) => r.id === item.id)) { list = list.filter((r) => r.id !== item.id); save() } },
-    back: ({ item, n }) => { list = trash.putBackIn(list, item, n); save(); return {} },
+    out: ({ item }) => { const was = list; if (was.some((r) => r.id === item.id)) { list = was.filter((r) => r.id !== item.id); try { save() } catch (e) { list = was; throw e } } },
+    back: ({ item, n }) => { if (!list.some((r) => r.id === item.id)) { list = trash.putBackIn(list, item, n); save() } return {} },
   })
   async function remove(id) {
     const x = find(id)

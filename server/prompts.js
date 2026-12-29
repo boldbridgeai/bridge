@@ -41,7 +41,7 @@ export function used(id) {
 // Deleted: to Recently Deleted (trash.js), and back where it was. -> { kept }
 const keep = trash.records('prompt', {
   out: ({ item }) => save(load().filter((x) => x.id !== item.id)),
-  back: ({ item, n }) => { save(trash.putBackIn(load(), item, n)); return {} },
+  back: ({ item, n }) => { const list = load(); if (!list.some((x) => x.id === item.id)) save(trash.putBackIn(list, item, n)); return {} },
 })
 export async function remove(id) {
   const list = load()

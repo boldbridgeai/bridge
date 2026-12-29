@@ -21,8 +21,9 @@ export async function deleteKept(body) {
   return r
 }
 
-// A bot with connections of its own comes back without their tokens: paused, and it says so.
-export const botBack = (r) => (r?.connect ? t('{title} is back, paused. Connect it again in its Settings, then press Resume.', { title: r.title }) : null)
+// A bot with connections of its own comes back without their tokens: paused, and it says so. So is one that
+// would be on a shared connection it wasn't on when it was deleted (onto).
+export const botBack = (r) => (r?.onto ? t('{title} is back, paused: it\'s now on {connection}, which it wasn\'t on before. To let it answer there, press Resume in its Settings.', { title: r.title, connection: r.onto.join(', ') }) : r?.connect ? t('{title} is back, paused. Connect it again in its Settings, then press Resume.', { title: r.title }) : null)
 // Deleted (path: what the server deletes it by), and said so in the note with Undo, and for ⌘Z
 // (undo.js). The key it came with (undo) puts back that one, where it was deleted. changed: what to look
 // at again, each time. pathOf(r): where it is once it's back, when that can differ (a routine's id, a

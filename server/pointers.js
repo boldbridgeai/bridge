@@ -197,9 +197,10 @@ export async function remove(id) {
 }
 // Deleted: to Recently Deleted (trash.js), and back where it was.
 const keep = trash.records('pointer', {
-  out: ({ item }) => { const d = load(); if (d.items.some((y) => y.id === item.id)) { d.items = d.items.filter((y) => y.id !== item.id); save() } },
+  out: ({ item }) => { const d = load(), was = d.items; if (was.some((y) => y.id === item.id)) { d.items = was.filter((y) => y.id !== item.id); try { save() } catch (e) { d.items = was; throw e } } },
   back: ({ item, n }) => {
     const d = load()
+    if (d.items.some((y) => y.id === item.id)) return {}
     const same = item.yours && d.items.find((y) => y.id !== item.id && y.yours && key(y.words) === key(item.words))
     if (same) throw err(`"${same.words}" is in your pointers already`, 409)
     d.items = trash.putBackIn(d.items, item, n)

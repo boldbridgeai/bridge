@@ -910,7 +910,9 @@ const keepPack = trash.records('pack', {
     await keepPacks(list)
   },
   back: async ({ pack, n }) => {
-    const list = trash.putBackIn(await packs(), pack, n)
+    const was = await packs()
+    if (was.some((x) => x.id === pack.id)) return {}
+    const list = trash.putBackIn(was, pack, n)
     await keepPacks(pack.isDefault ? list.map((x) => ({ ...x, isDefault: x.id === pack.id })) : list)
     return {}
   },

@@ -3259,8 +3259,17 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => {
   // (One that asked to use this screen isn't put back: it's asked for as it's sent. Nor a model change:
   // its menu says it wasn't sent, and is where to pick it again.)
   if ('asks' in was.it || was.it.pick) return { ok: true }
+  // (Nor one for an agent that isn't there. A pane's name may go to another agent once this one is closed:
+  // it's put back only for the one it was for, by its kind and its folder.)
+  const there = async () => (await fleetView().catch(() => null))?.agents.find((a) => a.paneId === pane)
+  const whose = await there()
+  if (!whose) return { ok: true }
   return undoable({ ok: true }, async () => {
-    if (queue.lineOf(pane) === was.k && !(await fleetView())?.agents.some((a) => a.paneId === pane)) throw new Error('That agent is closed.')
+    if (queue.lineOf(pane) === was.k) {
+      const now = await there()
+      if (!now) throw new Error('That agent is closed.')
+      if (now.kind !== whose.kind || now.cwd !== whose.cwd) throw new Error('That agent is closed, and another one is in its place.')
+    }
     queue.putBack(pane, was)
     pushFleet()
   })
@@ -8300,7 +8309,7 @@ const keepWidget = trash.records('widget', {
     homeList.dropTile(`w:${widget.id}`)
   },
   back: ({ widget, routine, tiles }) => {
-    widgets.putBack(widget, routine ? routine.id : null)
+    if (!widgets.get(widget.id)) widgets.putBack(widget, routine ? routine.id : null)
     if (routine) { const id = routines.putBack(routine); if (id !== routine.id) widgets.putBack(widget, id) }
     homeList.backTile(`w:${widget.id}`, tiles)
     return {}
@@ -11706,17 +11715,25 @@ function botGone({ id, history, device, files }) {
   hubs.sync()
   pushFleet()
 }
+// The connection it's on for each platform (its id and when it was made: an id may be given out again).
+const onNow = (id) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(id, p)]).filter(([, c]) => c).map(([p, c]) => [p, `${c.id} ${c.createdAt}`]))
 const keepBot = trash.records('bot', {
   out: botGone,
-  back: ({ id, files, own }, e, dir, who = { by: 'Bridge AI' }) => {
-    const at = botsStore.putBack(id, files, own.length ? { paused: true } : {})
+  // (on: the ones it was on. One it would be on now and wasn't then, a shared one made since or used for
+  // all your bots since, is yours to say: it's paused until you do.)
+  back: ({ id, files, own, on = {} }, e, dir, who = { by: 'Bridge AI' }) => {
+    let onto = []
+    const at = botsStore.putBack(id, files, (as) => {
+      onto = Object.entries(onNow(as)).filter(([p, c]) => !own.includes(p) && on[p] !== c).map(([p]) => conns.of(as, p).name)
+      return own.length || onto.length ? { paused: true } : {}
+    })
     connectBot(at, { anew: true })
     desk.record(at, 'settings.changed', { setting: 'deleted', old: 'yes', new: 'no', ...who })
     for (const p of own) ownPartOf(botsStore.get(at), p, who)
     hubs.sync()
     desk.sync()
     pushFleet()
-    return { bot: at, ...(own.length ? { connect: own, ...(e.state === 'going' ? { says: 'It\'s paused now: see to its connection in its Settings, then press Resume.' } : {}) } : {}) }
+    return { bot: at, ...(onto.length ? { onto } : {}), ...(own.length ? { connect: own, ...(e.state === 'going' ? { says: 'It\'s paused now: see to its connection in its Settings, then press Resume.' } : {}) } : {}) }
   },
   view: (e) => (e.data.own.length ? { connect: e.data.own } : {}),
 })
@@ -11726,7 +11743,7 @@ app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
   const gone = { id: b.id, history, device: deviceOfReq(req) }
   if (b.draft) { botGone(gone); return { ok: true, record: null } }
   const own = [...new Set(conns.list().filter((x) => x.bot === b.id).map((x) => x.platform))]
-  const kept = await keepBot(b.name, { ...gone, own, files: botsStore.whole(b.id, { history: !history }) })
+  const kept = await keepBot(b.name, { ...gone, own, on: onNow(b.id), files: botsStore.whole(b.id, { history: !history }) })
   return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id) })
 }))
 // A deleted bot's activity history, deleted now: the record keeps only that it was.

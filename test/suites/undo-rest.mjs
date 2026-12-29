@@ -223,6 +223,41 @@ try {
   })
 
   const locked = async (dir, fn) => { fs.chmodSync(path.join(D, dir), 0o500); try { return await fn() } finally { fs.chmodSync(path.join(D, dir), 0o700) } }
+  await part('A bot, on a connection it wasn\'t on', async () => {
+    const mk = async (name) => { const x = await app('/bots', { name, description: 'Answers' }); return x.id || x.bot?.id }
+    const paused = (id) => JSON.parse(read(`bots/${id}/bot.json`)).paused === true
+    const on = async (cid, id) => ((await api('/connections')).connections.find((c) => c.id === cid)?.bots || []).some((y) => (y.id || y) === id)
+    const id = await mk('Usher')
+    let r = await del(`/bots/${id}`)
+    const every = await app('/connections', { platform: 'slack', name: 'Everyone' })
+    const { ctx, p } = await page(b, kit.url, { window: kit.windowSecret, width: 1440, height: 900 })
+    await p.locator('.rail-nav-btn').first().waitFor({ timeout: 20000 })
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'deleted' } })))
+    await p.locator('.rd-row', { hasText: 'Usher' }).locator('.btn').click()
+    const said = await until(async () => { const x = await p.locator('.undo-note').innerText().catch(() => ''); return /Usher is back/.test(x) && x }, 8000, 60)
+    await sleep(400); await shot(p, `${tag}undo-rest-bot-onto`)
+    await ctx.close()
+    ok(paused(id) && await on(every.id, id) && /^Usher is back, paused: it's now on Everyone, which it wasn't on before\. To let it answer there, press Resume in its Settings\./.test(said || ''), 'on no connection when it was deleted, and a shared one made since: back paused, and it says why', [said, paused(id)])
+    await app(`/bots/${id}/settings`, { paused: false })
+    r = await del(`/bots/${id}`)
+    let back = (await app('/trash/restore', { ids: [r.kept] })).done[0]
+    ok(!paused(id) && !back.onto && !back.connect, 'on the same one as when it was deleted: back as it was, not paused', back)
+    await del(`/bots/${id}`)
+    await app(`/connections/${every.id}`, null, 'DELETE')
+    // One made for some of your bots, then used for all of them.
+    fs.mkdirSync(path.join(D, 'connections', 'c7'), { recursive: true })
+    fs.writeFileSync(path.join(D, 'connections', 'c7', 'connection.json'), JSON.stringify({ name: 'Some of them', platform: 'slack', shared: true, only: ['b77'], createdAt: new Date().toISOString() }))
+    await kit.restart()
+    const two = await mk('Usher Two'), was = await on('c7', two)
+    r = await api(`/bots/${two}`, null, 'DELETE')
+    await app('/connections/c7', { only: null }, 'PATCH')
+    back = (await api('/trash/restore', { ids: [r.kept], keys: { [r.kept]: r.undo } })).done[0]
+    ok(!was && await on('c7', two) && paused(two) && back.onto?.join() === 'Some of them', 'one used for all your bots since, restored by a program: paused too', [was, back, paused(two)])
+    await del(`/bots/${two}`)
+    await app('/connections/c7', null, 'DELETE')
+    await app('/trash/delete', { all: true })
+  })
+
   if (process.platform !== 'win32') await part('Only part of deleting it done', async () => {
     // Deleting: its first part is out, and the next can't be.
     const w = await made.widget('Half a widget'), was = w.live()
@@ -254,6 +289,42 @@ try {
     const no = await locked('boards/.versions', () => app('/trash/restore', { ids: [r.kept] }))
     const yes = await app('/trash/restore', { ids: [r.kept] })
     ok(no.failed?.length === 1 && yes.done?.[0]?.board === 'Floor plan 2' && now.live() === has && read('boards/.versions/Floor plan 2/index.json'), 'a whiteboard restored at the second try: beside the new one, whose versions stay', [no, yes, fs.readdirSync(path.join(D, 'boards', '.versions'))])
+  })
+  if (process.platform !== 'win32') await part('Restored in two tries: nothing of it here between them', async () => {
+    const r = await del((await made.board('Seating plan')).path)
+    await made.board('Seating plan')
+    await locked('boards/.versions', () => app('/trash/restore', { ids: [r.kept] }))
+    const half = read('boards/Seating plan 2.excalidraw')
+    // One of that name made meanwhile, with versions of its own.
+    const mine = await made.board('Seating plan 2')
+    fs.writeFileSync(path.join(D, 'boards', '.versions', mine.id, 'index.json'), JSON.stringify({ versions: [{ id: 'v9', at: new Date().toISOString(), by: 'you', size: 401, from: 1 }] }))
+    const has = mine.live()
+    const yes = await app('/trash/restore', { ids: [r.kept] })
+    ok(half == null && yes.done?.length === 1 && yes.done[0].board !== mine.id && mine.live() === has && /"v1"/.test(read(`boards/.versions/${yes.done[0].board}/index.json`) || ''), 'a whiteboard whose restore failed isn\'t half here, and at the second try a new one\'s versions stay', [half != null, yes, fs.readdirSync(path.join(D, 'boards', '.versions'))])
+  })
+  if (process.platform !== 'win32') await part('Nothing of it could be deleted: it stays, with what you write in it since', async () => {
+    const list = [
+      ['prompt', '.', (x) => api(x.path, { text: 'Rewritten since' }, 'PATCH')],
+      ['reminder', '.', (x) => app(x.path, { text: 'Rewritten since' }, 'PATCH')],
+      ['pack', 'studio', async (x) => { const p = (await api('/studio/packs')).packs.find((y) => x.path.endsWith(y.id)); await api('/studio/packs', { ...p, name: 'Rewritten since' }) }],
+      ['pointer', '.', (x) => api(x.path, { words: 'Rewritten since' }, 'PATCH')],
+      ['widget', 'widgets', (x) => { const f = path.join(D, 'widgets', `${x.id}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), title: 'Rewritten since' })) }],
+    ]
+    const xs = []
+    for (const [kind, dir, change] of list) {
+      const x = await made[kind](`Kept ${kind}`)
+      const e = await locked(dir, () => err(() => del(x.path)))
+      const there = x.live()
+      await change(x)
+      xs.push({ kind, x, e, there })
+    }
+    const b = await bin()
+    await kit.crash(() => {})
+    await until(async () => (await err(() => api('/prompts'))) == null, 15000, 100); await sleep(500)
+    const after = await bin()
+    for (const { kind, x, e, there } of xs) ok(/^It couldn't be deleted/.test(e?.text) && there && /Rewritten since/.test(x.live() || '') && ![...b, ...after].some((y) => y.kind === kind), `${kind}: it couldn't be deleted, and it's there after the next start, as you changed it`, [e, !!there, x.live(), after.map((y) => [y.kind, y.title])])
+    for (const { x } of xs) await del(x.path)
+    await app('/trash/delete', { all: true })
   })
   // (It couldn't be written that it was done.)
   await part('Deleted, and a new one with its id made before the next start', async () => {
@@ -375,6 +446,41 @@ try {
       process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: D, HOME: kit.home }, encoding: 'utf8' }).trim().split('\n').at(-1))
     ok(Object.keys(at).every((k) => /^opened/.test(said[k][0]) && said[k].slice(1).every((x) => /what you deleted/.test(x))) && /holds what you deleted/.test(said.moved) && fs.existsSync(path.join(D, 'boards')), 'Files opens the rest of the folder, never what was deleted in it, and leaves the folder where it is', said)
     await app('/trash/delete', { all: true })
+  })
+
+  // (herdr gives its panes' names again; Bridge AI's own are new each time.)
+  if (process.platform !== 'win32') await part('A message taken back, and another agent in its place since', async () => {
+    let at
+    const show = (agent, status, seq) => fs.writeFileSync(path.join(at, 'snap.json'), JSON.stringify({ result: { snapshot: {
+      workspaces: [{ workspace_id: 'w1', label: 'work' }], tabs: [{ tab_id: 'w1:t1', workspace_id: 'w1', label: 'One' }], layouts: [],
+      panes: [{ pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', agent, agent_status: status, cwd: '/' }],
+      agents: [{ pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', agent, agent_status: status, cwd: '/', state_change_seq: seq, agent_session: { value: `0b7f3f0e-1111-4222-8333-44445555666${seq}` } }],
+    } } }))
+    const H = await startKit('undo-rest-herdr', {
+      config: { runtime: 'herdr', herdr: { session: 'work' } },
+      env: ({ bin: to, home }) => {
+        at = path.join(home, '.config', 'herdr', 'sessions', 'work')
+        fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'herdr.sock'), '')
+        show('claude', 'working', 1)
+        fs.writeFileSync(path.join(to, 'herdr'), `#!/bin/sh\nd=$(dirname "$HERDR_SOCKET_PATH")\ncase "$1 $2" in\n"--version ") echo "herdr 0.9.5";;\n"api snapshot") cat "$d/snap.json";;\n"session list") echo '{"result":{"sessions":[{"name":"work","running":true}]}}';;\n*) echo '{"result":{}}';;\nesac\n`, { mode: 0o755 })
+        return { BRIDGE_RUNTIME: 'herdr', HERDR_BIN: path.join(to, 'herdr') }
+      },
+    })
+    try {
+      const P = encodeURIComponent('w1:p1')
+      const see = (kind) => until(async () => { const a = (await H.api('/fleet')).agents?.[0]; return a?.kind === kind && a }, 15000)
+      const line = async () => ((await H.api('/fleet')).queue?.['w1:p1'] || []).map((x) => x.text)
+      await see('claude')
+      const q = await H.api(`/agents/${P}/prompt`, { text: 'Only for this one' })
+      const id = q.id || q.r?.id
+      const one = await H.api(`/agents/${P}/queue/${id}`, null, 'DELETE')
+      await H.api('/undo', { key: one.undo })
+      const back = await line()
+      const two = await H.api(`/agents/${P}/queue/${id}`, null, 'DELETE')
+      show('gemini', 'working', 2); const now = await see('gemini')
+      const e = await err(() => H.api('/undo', { key: two.undo }))
+      ok(now && back.join() === 'Only for this one' && /another one is in its place/.test(e?.text) && !(await line()).length, 'undone for the agent it was for, and not for another one in the same pane since', [back, e, await line()])
+    } finally { await H.stop() }
   })
 
   // ---------- On the page ----------
