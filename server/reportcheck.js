@@ -271,25 +271,27 @@ export async function checked(answer, given) {
     const finding = findOf(x)
     if (finding) { if (given.ruled.has(finding) && !rules.some((r) => r.finding === finding)) rules.push({ finding }); else drop('finding'); continue }
     const quotes = quotesOf(x)
-    const said = clip(tidy(plain(x?.text) || ''), 200)
+    let said = clip(tidy(plain(x?.text) || ''), 200)
     if (!quotes.length || !said) { drop('quotes'); continue }
     const g = ground(once(quotes.map((q) => q.id)), given)
     if (RISKY.test(said) || notToSave(said)) { drop('risky'); continue }
     if (tells(true, x.text) || tells(false, x.why)) continue
     if (mixedUp(said) || personal(said) || namesSomeone(said.replace(FILE, ' it '), given)) { drop('personal'); continue }
-    // Whose rule it is: what one message of yours says, the one it's shown with; and more of it in what you
-    // typed there than in what was pasted or an agent said.
-    const yours = quotes.map((q) => ({ q, m: given.talks.get(q.id).talk[q.n - 1] })).filter(({ m }) => !m[4]).map((x) => ({ ...x, own: ownWords(x.m[1]) }))
-    const from = yours.map((x) => ({ ...x, like: sameAs(said, x.own) })).filter((x) => x.like > 0).sort((a, b) => b.like - a.like)
-    if (!from.length) { drop('not yours'); continue }
-    const messages = yours.map((x) => x.m), mine = shared(said, yours.map((x) => x.own).join('\n'))
-    if (shared(said, messages.map((m) => `${m[2] || ''}\n${notOwn(m[1])}`).join('\n')) > mine) { drop('not yours'); continue }
     const no = [...said.matchAll(FILE)].some(([f]) => !g.text.includes(flat(f))) ? 'file' : null
     if (no) { drop(no); continue }
     const at = once(g.talks.map((c) => c.dir))
     const where = at.length === 1 ? given.places.find((p) => p.dir === at[0]) || null : null
     const there = await given.there(where?.dir || null)
     if (there && says(there, said)) { drop('there already'); continue }
+    // Whose rule it is: what one message of yours says, the one it's shown with. A sentence of it that isn't
+    // in that message goes: it's the model's own. And more of it in what you typed there than in what was
+    // pasted or an agent said.
+    const yours = quotes.map((q) => ({ q, m: given.talks.get(q.id).talk[q.n - 1] })).filter(({ m }) => !m[4]).map((x) => ({ ...x, own: ownWords(x.m[1]) }))
+    const from = yours.map((y) => { const is = split(said).map((z) => [z, sameAs(z, y.own)]).filter(([, n]) => n > 0); return { ...y, text: is.map(([z]) => z).join(' '), like: is.reduce((n, [, k]) => n + k, 0) } }).filter((y) => y.text).sort((a, b) => b.like - a.like)
+    if (!from.length) { drop('not yours'); continue }
+    said = from[0].text
+    const mine = shared(said, yours.map((x) => x.own).join('\n'))
+    if (shared(said, yours.map(({ m }) => `${m[2] || ''}\n${notOwn(m[1])}`).join('\n')) > mine) { drop('not yours'); continue }
     // (The same as one the rules found, or as one just above it, said another way.)
     if (says(sentences([...given.rules, ...rules.map((r) => r.text).filter(Boolean)]), said)) { drop('twice'); continue }
     rules.push({ text: said, why: text(x.why, g, { most: 1, chars: 160 }) || null, where, examples: [from[0].q] })

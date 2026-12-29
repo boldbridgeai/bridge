@@ -281,6 +281,9 @@ await part('who writes it', async () => {
     await w.press(w.dlg.locator('[data-write="go"]'))
     ok(!!(await until(async () => { const r = (await me('/insights/story')).report; return r.at !== was && r.ran.writes.key === 'ollama.com' }, 40000)), 'looked at and agreed to: it\'s written there', (await me('/insights/story')).report.ran)
     away = null
+    const back = await me('/insights/story/plan')
+    await me('/insights/story', { who: back.who, takes: back.takes, places: back.places })
+    await until(async () => { const r = await me('/insights/story'); return !r.job && r.report.ran.writes.key === 'here' }, 40000)
     ok(!withoutCutOff(w.errors).length, 'no page errors', w.errors)
     await w.ctx.close()
 

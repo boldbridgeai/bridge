@@ -220,6 +220,8 @@ await part('what a report never says', async () => {
   const lost = []
   for (const [text, q, by] of SAID) { const r = await from(text, q); if (r.length !== 1 || !r[0].examples[0].quote.includes(by)) lost.push([text, r]) }
   ok(!lost.length, 'and one it does say is, with that message beside it', lost)
+  const two = await from('Change only what was asked for. Commit it straight to main when the day is over.', 'c4.u3')
+  ok(two.length === 1 && two[0].text === 'Change only what was asked for.', 'a sentence of one that the message doesn\'t say goes', two.map((x) => x.text))
 
   const n = note({ id: 'c1', goal: 'Fix the login page', done: `Ok.${tag}`, how: 'done', wrong: [] }, { ...c1, note: null }, { people: new Set(['dana']), fine: new Set() })
   ok(n && !/[\u{e0000}-\u{e007f}]/u.test(JSON.stringify(n)), 'nor does a note keep what can\'t be seen', n)
@@ -399,8 +401,9 @@ await part('where it runs', async () => {
 
     // While one is being written.
     await more(); flip = true
+    await s.kit.restart(() => { const x = s.file('story.json'); fs.writeFileSync(x, JSON.stringify({ ...read(x), at: new Date(Date.now() - 2 * DAY).toISOString() })) })
     const from = here.length, h = await s.write({})
-    ok(h.error?.code === 'moved' && /so nothing more was sent\./.test(h.error.text) && here.slice(from).every((x) => x === 'notes'), 'changed while the notes are taken: the report isn\'t asked for there', [told(h), here.slice(from)])
+    ok(h.error?.code === 'moved' && /so nothing more was sent\./.test(h.error.text) && eq(here.slice(from), ['notes']), 'changed while the notes are taken: the report isn\'t asked for there', [told(h), here.slice(from)])
     away = null
 
     // The note taker, with another writing it.
