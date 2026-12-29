@@ -145,10 +145,11 @@ async function deliver(plain, device, base, itself) {
     const want = plain.b?.expect
     const steps = Array.isArray(plain.b?.steps) ? plain.b.steps : null
     if (!want || !steps || agent.status !== 'blocked') return fail('question')
-    const screen = await call('GET', `/api/agents/${encodeURIComponent(pane)}/screen?lines=60`)
+    const screen = await call('GET', `/api/agents/${encodeURIComponent(pane)}/screen?lines=60&ask=1`)
     if (!sameQuestion(parseScreen(screen.json?.ansi), want)) return fail('question')
-    r = await call('POST', `/api/panes/${encodeURIComponent(pane)}/input`, { steps })
-    if (r.status < 300) return { ok: true }
+    // (Checked again there, right before it's typed.)
+    r = await call('POST', `/api/panes/${encodeURIComponent(pane)}/input`, { steps, expect: want })
+    if (r.status < 300) return r.json?.ok === false ? fail('question') : { ok: true }
   }
   // Its agent's provider not yet allowed from a phone (aiconsent.js): sent again from the phone, it asks.
   if (r.json?.code === 'consent') return fail('consent', `${r.json.consent?.provider?.name || 'its AI provider'} needs your OK first. Send it again from the agent, and Bridge AI asks`)

@@ -2,14 +2,15 @@ import ActivityKit
 import Foundation
 
 // Starts, updates and ends the lock screen card from what the page says ({ type: 'activity' }).
-// The app can only update it while it runs: once it's in the background iOS stops it within
-// seconds, so the card says how old it is ("as of 2:16") rather than looking current. All of it
-// on the main thread, where the page's messages and the scene's changes come.
+// The app can only update it while it runs, and iOS stops it within seconds of being left, so the card
+// goes when the app does (end) rather than stay with what was true then. Bridge AI's page doesn't start
+// one on an iPhone now (one from before may, on a computer not updated yet); keeping it current with the
+// app closed is mobile/LOCK-SCREEN-CARD.md. All of it on the main thread, where the page's messages and
+// the scene's changes come.
 @MainActor
 enum LiveCard {
     static func show(_ m: [String: Any]) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, let state = parse(m) else { return }
-        last = m
         let computer = m["computer"] as? String ?? "Your computer"
         let current = Activity<AgentsActivity>.activities.first { $0.activityState == .active }
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(stale))
@@ -35,29 +36,20 @@ enum LiveCard {
         _ = try? Activity.request(attributes: AgentsActivity(computer: computer), content: content, pushType: nil)
     }
 
-    // The app is going to the background: say the card won't be updated from here on.
-    static func freeze() {
-        for a in Activity<AgentsActivity>.activities where a.activityState == .active && !a.content.state.ended {
-            Task { await a.update(ActivityContent(state: a.content.state, staleDate: Date())) }
-        }
+    // The app was left, or it opens with one still up from before: every card goes, at once.
+    static func end() async {
+        for a in Activity<AgentsActivity>.activities { await a.end(nil, dismissalPolicy: .immediate) }
     }
 
     // While the app runs, the card is current; this is a backstop if it stops without saying.
     private static let stale: TimeInterval = 120
-
-    // ...and back: current again.
-    static func thaw() {
-        if let last, last["ended"] as? Bool != true { show(last) }
-    }
-
-    private static var last: [String: Any]?
 
     private static func parse(_ m: [String: Any]) -> AgentsActivity.ContentState? {
         guard let list = m["agents"] as? [[String: Any]] else { return nil }
         let agents = list.compactMap { a -> AgentsActivity.Agent? in
             guard let id = a["id"] as? String, let status = a["status"] as? String else { return nil }
             let since = (a["since"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
-            return AgentsActivity.Agent(id: id, name: a["name"] as? String ?? "Agent", status: status, since: since)
+            return AgentsActivity.Agent(id: id, name: a["name"] as? String ?? "Agent", status: status, since: since, asks: a["asks"] as? String)
         }
         let n = { (k: String) in m[k] as? Int ?? 0 }
         return AgentsActivity.ContentState(working: n("working"), blocked: n("blocked"), finished: n("finished"), agents: agents, ended: m["ended"] as? Bool ?? false)

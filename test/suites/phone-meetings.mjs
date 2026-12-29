@@ -205,21 +205,21 @@ try {
       await sleep(300)
       const g = await p.evaluate(() => {
         const r = (s) => { const e = document.querySelector(`.topbar ${s}`); const b = e?.getBoundingClientRect(); return b?.width ? { l: b.left, r: b.right, w: Math.round(b.width) } : null }
-        return { name: r('.mc-name'), text: document.querySelector('.topbar .mc-name')?.textContent, pill: r('.rec-pill'), focus: r('.focus-btn'), sound: r('.sound-btn'), search: r('.search-btn'), settings: r('.settings-btn'), wide: document.documentElement.scrollWidth - window.innerWidth }
+        return { name: r('.mc-name'), text: document.querySelector('.topbar .mc-name')?.textContent, pill: r('.card-btn-time'), focus: r('.focus-btn'), sound: r('.sound-btn'), search: r('.search-btn'), settings: r('.settings-btn'), wide: document.documentElement.scrollWidth - window.innerWidth }
       })
       const f = await phoneFaults(p, '.topbar')
       ok(g.text === LONG && g.name?.w >= (width === 390 ? 110 : 60) && g.pill && !g.focus && !g.sound && g.search && g.settings?.r <= width && g.wide <= 0 && !Object.keys(f).filter((k) => k !== 'cut').length, `${at}: recording, at ${width} px: the computer's name keeps its room in the top bar, by the recording, search and Settings`, { g, f })
       await shot(p, `${tag}phone-topbar-recording-${width}-${at.split(' ')[1]}`)
-      // With one waiting on you too, here and on another computer: the chip (one number, for both) and a dot beside the name.
+      // With one waiting on you too, here and on another computer: the number on Bridge AI's icon (one, for both) and a dot beside the name.
       waits = true
       await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-      await until(() => p.locator('.topbar .needs-chip').count(), 8000)
-      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), dot: r('.mc-chip .needs-dot'), pill: r('.rec-pill'), needs: r('.needs-chip'), settings: r('.settings-btn') } })
-      ok(n.needs && n.dot && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.dot.l && n.dot.r <= n.chip.r && n.chip.r <= n.pill.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
+      await until(() => p.locator('.topbar .card-btn-n').count(), 8000)
+      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), dot: r('.mc-chip .needs-dot'), card: r('.card-btn'), pill: r('.card-btn-time'), needs: r('.card-btn-n'), settings: r('.settings-btn') } })
+      ok(n.needs && n.dot && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.dot.l && n.dot.r <= n.chip.r && n.pill.r <= n.needs.l && n.needs.r <= n.card.r && n.card.r <= n.chip.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
       await shot(p, `${tag}phone-topbar-recording-waits-${width}-${at.split(' ')[1]}`)
       waits = false
       await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-      await until(async () => !(await p.locator('.topbar .needs-chip').count()), 8000)
+      await until(async () => !(await p.locator('.topbar .card-btn-n').count()), 8000)
       await p.locator('.tabbar [data-tab="more"]').click()
       const rows = p.locator('.more-sheet .more-switches [role="switch"]')
       ok(!!(await until(async () => (await rows.allInnerTexts()).map((x) => x.trim()).join('|') === 'Focus|Notification sounds', 5000)), `${at}: Focus and Notification sounds are in More's sheet`, await rows.allInnerTexts())

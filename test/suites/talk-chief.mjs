@@ -19,8 +19,8 @@
 //   aloud, and isn't with spoken reports off.
 //   In the browser: Talk in the top bar held: the card over what's on screen, your words, its answer
 //   read aloud (light and dark); in the Chief of Staff's chat, your words marked as said, without the
-//   snapshot; then it listens for a follow-up with no press, and with nothing said
-//   it ends; a follow-up said goes to the same Chief of Staff; "thanks" ends it. Sentences read as
+//   snapshot; then the microphone is off and the card goes in a while (tapped, it's a conversation:
+//   talk-converse.mjs); held again, to the same Chief of Staff; "thanks" ends it. Sentences read as
 //   they're written, never before they're finished, with what it's doing meanwhile. A send held
 //   while you talk: said, shown with Stop and Send now (and in another window), stopped by Stop or
 //   by saying "stop", sent by Send now or once its three seconds are up. A helper's report said
@@ -38,10 +38,10 @@ import { createRequire } from 'node:module'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServiceWorker, phoneNotes, phoneSaw, asPerson, TEST, ROOT, OUT, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, done } = checks('talk-chief')
-const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const part = async (name, fn) => { if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
-// ---------- src/voice/talkwords.js on its own ----------
-const { saysEnd, saysStop, saysNo, onlyNo } = await import('../../src/voice/talkwords.js')
+// ---------- shared/talk/words.js on its own ----------
+const { saysEnd, saysStop, saysNo, onlyNo } = await import('../../shared/talk/words.js')
 await part('the words that stop and end it', async () => {
   const stop = ['Stop.', 'No, stop!', 'Don’t send it', 'hold on', 'Stopp!', 'Nein, stopp', 'Nicht senden', 'Para', '¡Espera!', 'No lo envíes', 'Arrêtez', 'Annule.', 'रुको', 'रद्द करो।', 'ストップ', '待ってください。', 'Pare', 'Não envie', '停', '取消。', '不，停']
   const end = ['That’s all, thanks'.split(',')[0], 'Thanks!', 'No, thank you', 'OK, danke', 'Das war\'s', 'Eso es todo.', 'Muchas gracias', 'C’est tout', 'Merci beaucoup', 'बस इतना ही', 'धन्यवाद।', '以上です。', 'はい、ありがとうございます', 'É só isso', 'Obrigada!', '就这些', '好的，谢谢']
@@ -143,26 +143,45 @@ await part('what else is listening', async () => {
   l.dictating('mic-one-page', true)
   at += 9000
   ok(l.now() === 'dictation', 'for as long as it says so')
+  for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, true)
+  for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, false)
+  ok(l.now() === 'dictation', 'sixty others coming and going: it isn\'t forgotten for them')
   meeting = { status: 'recording' }
   ok(l.look() === 'meeting', 'a meeting recording')
   meeting = { status: 'paused' }
   at += 2000
-  ok(l.look() === null && told.at(-1) === null, 'one paused isn\'t, nor a page gone without a word', told)
+  ok(l.look() === 'meeting', 'its recording paused (off the record): still a meeting', told)
+  meeting = null
+  ok(l.look() === null && told.at(-1) === null, 'one that\'s over isn\'t, nor a page gone without a word', told)
+})
+await part('a conversation whose page has gone', async () => {
+  let at = 1000
+  let told = 0
+  const t = T.makeTalk({ changed: () => { told++ }, now: () => at })
+  t.conversation('conv-a', true, true); t.look()
+  for (let i = 0; i < 6; i++) { at += 5000; t.there('conv-a'); t.look() }
+  const on = t.talking()?.id, n = told
+  at += 16_000; t.look()
+  ok(on === 'conv-a' && t.talking() === null && told === n + 1, 'open for as long as its page asks how it\'s going, and let go of soon after, in every window', [on, t.talking(), told - n])
 })
 await part('sends held a moment', async () => {
   const told = []
   const t = T.makeTalk({ changed: () => told.push(1), you: () => 'Tester' })
+  t.open('one')
+  const heard = () => t.act(t.sends()[0].id, 'said') // (by a page that has said it to its end)
   const p1 = t.hold({ to: 'payments', brief: 'Run the refund test and tell me what fails.\n\n(Sent by Tester\'s chief of staff.)' })
   const s1 = t.sends()[0]
-  ok(s1?.to === 'payments' && s1.brief === 'Run the refund test and tell me what fails.' && s1.left > 2500 && told.length === 1, 'held, shown with a few words of it (not Bridge AI\'s own line), and every window told', s1)
+  ok(s1?.to === 'payments' && s1.brief === 'Run the refund test and tell me what fails.' && s1.left > 2500 && !s1.waits && told.length === 1, 'held, shown with a few words of it (not Bridge AI\'s own line), and every window told', s1)
   ok(t.act(s1.id, 'stop') && (await p1) === 'stopped' && !t.sends().length && t.act(s1.id, 'stop') && !t.act(s1.id, 'now') && !t.act('nothing', 'stop'), 'Stop: not sent, and gone; asked again (its answer got lost), it has worked')
   const p2 = t.hold({ to: 'billing', brief: 'x' })
   t.act(t.sends()[0].id, 'now')
   ok((await p2) === 'sent', 'Send now: sent at once')
   const at = Date.now()
   const p3 = t.hold({ to: 'docs', brief: 'y' })
+  heard()
   ok((await p3) === 'sent' && Date.now() - at >= T.HOLD_MS - 50, `nothing pressed: sent after ${T.HOLD_MS} ms`, Date.now() - at)
   const p4 = t.hold({ to: 'docs', brief: 'z' })
+  heard()
   await sleep(T.HOLD_MS - 500)
   t.act(t.sends()[0].id, 'wait')
   await sleep(800)
@@ -170,7 +189,7 @@ await part('sends held a moment', async () => {
   t.act(t.sends()[0].id, 'stop')
   await p4
   ok(/^Tester said stop, so it wasn't sent\. Don't send it again unless they ask for it\.$/.test(t.stopped()), 'what the Chief of Staff is told when it\'s stopped')
-  ok(t.report('Report from x') === 'Report from x', 'a report with no conversation open: as it is')
+  ok(T.makeTalk().report('Report from x') === 'Report from x', 'a report with no conversation open: as it is')
   t.open()
   ok(t.report('Report from x') === `${T.REPORT_MARK} Report from x`, 'while one is open: marked to be said aloud')
   // With Talk's card open: said there first, and three seconds from when it's been heard to its end.
@@ -184,11 +203,29 @@ await part('sends held a moment', async () => {
   t.act(s5.id, 'said')
   ok(left > T.HOLD_MS - 100 && t.sends()[0].left < left - 200, 'heard: three seconds from there, once', [left, t.sends()[0]?.left])
   ok((await p5) === 'sent' && !t.act(s5.id, 'stop'), 'then it goes, and a stop after that says it had gone')
-  t.shut()
-  const p6 = t.hold({ to: 'docs', brief: 'z' })
-  ok(t.sends()[0].left <= T.HOLD_MS && !t.sends()[0].unsaid, 'with Talk closed again: three seconds, as ever')
-  t.act(t.sends()[0].id, 'stop')
-  await p6
+  // One nobody heard never goes by itself.
+  const q = T.makeTalk({ you: () => 'Tester', unsaidMs: 300, unheardMs: 900 })
+  q.open('one'); q.open('two'); q.shut('two')
+  const p6 = q.hold({ to: 'docs', brief: 'z' })
+  ok(q.sends()[0].unsaid && !q.sends()[0].waits, 'one window\'s Talk closed, another\'s still open: it\'s said there first', q.sends())
+  await sleep(450)
+  ok(q.sends()[0]?.waits, 'nobody says they heard it: it waits for Send now or Stop', q.sends())
+  ok(await p6 === 'unheard' && q.sends().length === 1 && q.sends()[0].missed && q.sends()[0].to === 'docs' && /^It wasn't sent: Tester hasn't heard what it was/.test(q.unheard()), 'with neither: not sent, and shown so', q.sends())
+  ok(q.act(q.sends()[0].id, 'stop') && !q.sends().length, 'till it\'s closed')
+  const p7 = q.hold({ to: 'docs', brief: 'z' })
+  q.act(q.sends()[0].id, 'said'); q.act(q.sends()[0].id, 'ask'); q.act(q.sends()[0].id, 'said')
+  ok(q.sends()[0].waits && await p7 === 'unheard', 'End while it was about to go: it waits, and doesn\'t go')
+  q.shut('one')
+  const p8 = q.hold({ to: 'docs', brief: 'z' })
+  ok(q.sends().length === 1 && q.sends()[0].waits, 'no Talk open anywhere: it waits for a press from the start', q.sends())
+  q.act(q.sends()[0].id, 'now')
+  ok(await p8 === 'sent', 'and Send now sends it')
+  let left8 = false
+  const p9 = q.hold({ to: 'docs', brief: 'the same', gone: () => left8 })
+  left8 = true
+  const p10 = q.hold({ to: 'docs', brief: 'the same' })
+  ok(await p9 === 'again' && q.sends().length === 1, 'asked again once its command gave up: held once', q.sends())
+  q.act(q.sends()[0].id, 'stop'); await p10
   const off = T.makeTalk({ reportsOn: () => false })
   off.open()
   ok(off.report('Report from x') === 'Report from x', 'with spoken reports off: as it is')
@@ -312,7 +349,7 @@ await part('the Talk key, in the desktop app', async () => {
 // ---------- The computer's side ----------
 const relay = await startRelay('talk-chief')
 const kit = await startKit('talk-chief', {
-  env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio' } },
+  env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TALK_UNHEARD_MS: '15000' } },
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
@@ -325,14 +362,17 @@ const person = asPerson(kit, { cookieOnly: true }) // Bridge AI's own page (a wi
 const logOf = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 const chiefGot = () => logOf('chief-got.log')
 // The Chief of Staff's own command, as it runs it in its folder, in its Main thread: { out, code, ms }.
-const bridge = (...args) => new Promise((resolve) => {
+let command = null // (the last one started)
+const bridgeAt = (kit, args) => new Promise((resolve) => {
   const at = Date.now()
   const c = spawn(process.execPath, [path.join(ROOT, 'chief', 'bin', 'bridge'), ...args], { cwd: path.join(kit.data, 'chief'), env: { ...process.env, BRIDGE_URL: kit.url, BRIDGE_HOME: kit.data, BRIDGE_THREAD: 'main' } })
   let out = ''
   c.stdout.on('data', (d) => { out += d })
   c.stderr.on('data', (d) => { out += d })
+  command = c
   c.on('close', (code) => resolve({ out, code, ms: Date.now() - at }))
 })
+const bridge = (...args) => bridgeAt(kit, args)
 const sends = async () => (await kit.api('/fleet')).talkSends || []
 const queued = async (pane) => ((await kit.api('/fleet')).queue?.[pane] || []).map((x) => x.text)
 let chief = null
@@ -379,9 +419,30 @@ try {
     await person(`/talk/sends/${s2.id}`, { do: 'now' })
     const o2 = await c2
     ok(o2.code === 0 && o2.ms < 2500 && /Queued for/.test(o2.out) && (await queued(pay)).some((x) => x.startsWith('Run the billing test')), 'Send now: it goes at once', o2)
-    // Nothing pressed: three seconds.
-    const o3 = await bridge('send', pay, 'Run the docs test')
-    ok(o3.code === 0 && o3.ms >= 2800 && (await queued(pay)).some((x) => x.startsWith('Run the docs test')), 'nothing pressed: it goes after three seconds', o3.ms)
+    // Nothing pressed: three seconds from when it's been heard.
+    const c3 = bridge('send', pay, 'Run the docs test')
+    const s3 = await until(async () => (await sends())[0], 6000, 100)
+    await person(`/talk/sends/${s3.id}`, { do: 'said' })
+    const o3 = await c3
+    ok(o3.code === 0 && o3.ms >= 2800 && (await queued(pay)).some((x) => x.startsWith('Run the docs test')), 'nothing pressed: it goes three seconds after it\'s been heard', o3.ms)
+    // Nobody heard it, and the command gave up waiting: it stays, and the Chief of Staff is told what became of it.
+    const cN = bridge('send', pay, 'Run the tidy test')
+    const sN = await until(async () => (await sends())[0], 6000, 100)
+    await person(`/talk/sends/${sN.id}`, { do: 'ask' })
+    command.kill(); await cN
+    await sleep(3600)
+    ok((await sends())[0]?.waits === true && !(await queued(pay)).some((x) => x.startsWith('Run the tidy test')), 'one nobody heard: it doesn\'t go by itself', await sends())
+    const nN = chiefGot().length
+    await person(`/talk/sends/${sN.id}`, { do: 'now' })
+    ok(!!(await until(async () => (await queued(pay)).some((x) => x.startsWith('Run the tidy test')), 6000, 100)) && !!(await until(() => chiefGot().slice(nN).find((x) => /This has gone to payments now, so don't send it again \("Run the tidy test"\)/.test(x.text)), 15000, 200)), 'Send now, its command long gone: it goes, and the Chief of Staff is told', chiefGot().slice(nN).map((x) => x.text.slice(0, 160)))
+    // What it hands out next for the same words is held too: telling it that wasn't something new to do.
+    const cS = bridge('send', pay, 'Run the lint test')
+    const sS = await until(async () => (await sends())[0], 5000, 100)
+    ok(sS?.brief === 'Run the lint test' && !(await queued(pay)).some((x) => x.startsWith('Run the lint test')), 'told that, what it hands out next is held and said first, as the first was', sS)
+    if (sS) await person(`/talk/sends/${sS.id}`, { do: 'stop' })
+    await cS
+    await person('/talk', { text: 'tell payments to run the billing test' }) // (said out loud again)
+    await until(() => chiefGot().find((x) => x.text.startsWith('(Said out loud) tell payments to run the billing')), 15000, 200)
     // new and delegate too.
     const c4 = bridge('new', '--cwd', path.join(kit.home, 'payments'), '--space', 'Docs', '--name', 'docs writer', 'Write the docs')
     const s4 = await until(async () => (await sends())[0], 6000, 100)
@@ -444,7 +505,7 @@ try {
       const list = [{ name: 'Ava', voiceURI: 'com.apple.voice.premium.en-US.Ava', lang: 'en-US', localService: true, default: true }]
       const synth = {
         getVoices: () => list,
-        speak: (u) => { window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), window.__sayMs || 300); synth.last = u },
+        speak: (u) => { if (window.__sayFail) { setTimeout(() => u.onerror?.({ error: 'synthesis-failed' }), 50); return } window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), window.__sayMs || 300); synth.last = u },
         cancel: () => { window.__cancels++; if (synth.last) { clearTimeout(synth.last.__t); synth.last.onend?.() } },
         addEventListener() {}, removeEventListener() {},
       }
@@ -475,7 +536,7 @@ try {
   }
   const toChief = async (pg) => { await pg.waitForSelector('.rail-nav-btn', { timeout: 20000 }); await pg.locator('.rail-chief').click(); await pg.locator('.ask-bar').waitFor({ timeout: 15000 }) }
 
-  // The top bar's Talk: the card, its answer aloud, then a follow-up with no press.
+  // The top bar's Talk: the card, its answer aloud, then nothing listening.
   for (const mode of ['light', 'dark']) {
     await part(`${mode}: Talk in the top bar`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode, before })
@@ -500,10 +561,10 @@ try {
       ok(!!got, `${mode}: let go: said to the Chief of Staff`, chiefGot().slice(n0).map((x) => x.text.slice(0, 60)))
       ok(!!(await until(async () => (await spoken(p)).includes('Noted.'), 15000, 200)) && /How is the payments agent doing/.test(await card(p).locator('.talk-you').innerText()) && /Noted\./.test(await card(p).locator('.talk-answer').innerText()), `${mode}: your words and its answer in the card, its answer read aloud`, await spoken(p))
       await shot(p, `${tag}talk-chief-card-${mode}`)
-      // Listening for a follow-up, with no press; nothing said: it ends.
-      ok(!!(await until(async () => /Listening for a follow-up/.test(await lineOf(p)) && await p.locator('.talk-card[data-mic="listening"]').count(), 8000, 100)), `${mode}: then it listens for a follow-up by itself`, await lineOf(p))
-      await shot(p, `${tag}talk-chief-follow-${mode}`)
-      ok(!!(await until(async () => !(await card(p).count()), 14000, 200)), `${mode}: nothing said for a while: the conversation ends`)
+      // One question, so nothing listens after it; the card says how to go on, and goes in a while.
+      ok(!!(await until(async () => /Tap Talk for a conversation, or hold it to ask one more thing/.test(await lineOf(p)), 8000, 100)) && await p.locator('.talk-card[data-mic="idle"]').count() === 1, `${mode}: then the microphone is off, and the card says how to go on`, await lineOf(p))
+      await p.mouse.move(400, 500)
+      ok(!!(await until(async () => !(await card(p).count()), 26000, 200)), `${mode}: left alone, the card goes`)
       ok(real(errors).length === 0, `${mode}: no page errors`, errors)
       await ctx.close()
     })
@@ -535,21 +596,21 @@ try {
     // In its chat: your words, marked as said, never what was copied for it (its pane ids among it).
     const bubble = await until(async () => { const x = await p.locator('.msg.user').last().innerText().catch(() => ''); return /What is blocked/.test(x) ? x : null }, 15000, 200)
     ok(!!bubble && /Said out loud/.test(bubble) && !/copied-|Agents by space|\[w\d+:/.test(bubble), 'in the Chief of Staff\'s chat: your words, marked as said, not the snapshot', bubble)
-    await until(async () => /Listening for a follow-up/.test(await lineOf(p)), 10000, 100)
-    // Someone talks, then stops: what they said goes, with nothing pressed.
+    await until(async () => /Tap Talk for a conversation/.test(await lineOf(p)), 10000, 100)
+    // Held again: one more thing.
     said.push('and the billing one')
     await p.evaluate(() => window.__talking(true))
-    await sleep(1200)
+    await holdOn(p, p.locator('.ask-bar .talk-btn'))
     await p.evaluate(() => window.__talking(false))
     const f = await until(() => chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) And the billing one.')), 15000, 200)
     const first = chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) What is blocked.'))
-    ok(!!f && f.session === first?.session, 'a follow-up said with nothing pressed: to the same Chief of Staff, in the same conversation', f && { first: first?.session, then: f.session })
+    ok(!!f && f.session === first?.session, 'held again: to the same Chief of Staff, in the same conversation', f && { first: first?.session, then: f.session })
     // "Thanks": the end, nothing sent.
-    await until(async () => /Listening for a follow-up/.test(await lineOf(p)), 10000, 100)
+    await until(async () => /Tap Talk for a conversation/.test(await lineOf(p)), 10000, 100)
     const n1 = chiefGot().length
     said.push('thanks')
     await p.evaluate(() => window.__talking(true))
-    await sleep(900)
+    await holdOn(p, p.locator('.ask-bar .talk-btn'), 900)
     await p.evaluate(() => window.__talking(false))
     ok(!!(await until(async () => !(await card(p).count()), 8000, 100)) && chiefGot().length === n1, '"thanks": it ends, and nothing more is sent')
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -623,11 +684,13 @@ try {
     const oE = await cE
     ok(/said stop, so it wasn't sent/.test(oE.out) && !(await queued(pay)).some((x) => x.startsWith('Run the slow test')) && await p.locator('.talk-card[role=dialog]').count() === 1, 'Esc while it\'s held: not sent, the conversation still open', oE.out)
     // Send now, from the other window.
+    await p.evaluate(() => { window.__sayMs = 6000 }) // (not heard yet: only the press can send it)
     const c2 = bridge('send', pay, 'Run the invoice test')
     await until(() => elsewhere.count(), 8000, 100)
     await elsewhere.first().locator('button', { hasText: 'Send now' }).click()
     const o2 = await c2
-    ok(o2.code === 0 && o2.ms < 2600 && (await queued(pay)).some((x) => x.startsWith('Run the invoice test')), 'Send now (from another window): sent at once', o2)
+    ok(o2.code === 0 && o2.ms < 5000 && (await queued(pay)).some((x) => x.startsWith('Run the invoice test')), 'Send now (from another window): sent at once', o2)
+    await p.evaluate(() => { window.__sayMs = 300 })
     // Said "stop".
     const c3 = bridge('send', pay, 'Delete the old tests')
     await row.first().waitFor({ timeout: 8000 })
@@ -676,8 +739,44 @@ try {
     await p.evaluate(() => window.__talking(true))
     await holdOn(p, p.locator('.ask-bar .talk-btn'), 600)
     await p.evaluate(() => window.__talking(false))
-    ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 5000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
+    ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 30000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
     await c6
+    for (const x of await sends()) await person(`/talk/sends/${x.id}`, { do: 'stop' }) // (never heard, so not sent: its row closed)
+    await p.unroute(/\/api\/talk\/sends\//)
+    // One nobody heard never goes by itself: the voice fails, or End is pressed while it's said.
+    const talk = async (words) => {
+      const n = chiefGot().length
+      said.push(words)
+      await p.evaluate(() => window.__talking(true))
+      await holdOn(p, p.locator('.ask-bar .talk-btn'))
+      await p.evaluate(() => window.__talking(false))
+      await until(() => chiefGot().slice(n).find((x) => x.text.startsWith('(Said out loud)')), 15000, 100)
+      await until(async () => (await spoken(p)).at(-1) === 'Noted.', 8000, 50)
+    }
+    const waiting = async (at) => /For payments: .*Not sent yet\. It waits for you to press Send now or Stop\./s.test(await at.first().innerText().catch(() => ''))
+    await talk('delete the old table')
+    await p.evaluate(() => { window.__sayFail = true })
+    const c7 = bridge('send', pay, 'Delete the old export table')
+    ok(!!(await until(async () => (await waiting(row)) && waiting(elsewhere), 8000, 50)), 'the voice failed: it waits for a press, and says so in every window', [await row.first().innerText().catch(() => null), await elsewhere.first().innerText().catch(() => null)])
+    await shot(p, `${tag}talk-chief-waits`); await shot(other.p, `${tag}talk-chief-waits-elsewhere`)
+    await sleep(4500)
+    ok((await sends())[0]?.waits === true && !(await queued(pay)).some((x) => x.startsWith('Delete the old export')), 'and is still there well after three seconds', await sends())
+    await elsewhere.first().locator('button', { hasText: 'Stop' }).click()
+    const o7 = await Promise.race([c7, sleep(5000)])
+    ok(/said stop, so it wasn't sent/.test(o7?.out || ''), 'Stop from a window with no conversation open', o7)
+    await p.evaluate(() => { window.__sayFail = false; window.__sayMs = 3000 })
+    await talk('run the old export')
+    const c8 = bridge('send', pay, 'Run the old export')
+    await until(async () => (await spoken(p)).at(-1)?.startsWith('Sending to payments: Run the old'), 8000, 30)
+    await p.locator('.talk-card .talk-end').click()
+    ok(!!(await until(() => waiting(p.locator('.talk-only-sends .talk-send')), 5000, 50)), 'End while it\'s being said: it\'s in the card, waiting')
+    const o8 = await c8
+    ok(o8.code !== 0 && o8.ms > 13000 && /It wasn't sent: Tester hasn't heard what it was, and pressed neither Send now nor Stop\./.test(o8.out) && !(await queued(pay)).some((x) => x.startsWith('Run the old export')), 'nobody pressed anything: not sent, and the Chief of Staff is told', o8)
+    ok(!!(await until(async () => /Not sent: nobody pressed Send now or Stop for five minutes\./.test(await elsewhere.first().innerText()), 4000, 50)) && await p.locator('.talk-only-sends').count() === 1, 'and every card says so')
+    await shot(p, `${tag}talk-chief-unsent`)
+    await elsewhere.first().locator('button', { hasText: 'Close' }).click()
+    ok(!!(await until(async () => !(await elsewhere.count()) && !(await p.locator('.talk-only-sends').count()), 4000, 50)), 'till it\'s closed, everywhere', [await sends(), await p.locator('.talk-card').innerText().catch(() => null)])
+    await p.evaluate(() => { window.__sayMs = 300 })
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
     await ctx.close()
@@ -697,15 +796,28 @@ try {
       await p.evaluate(() => window.__talking(false))
       return until(async () => (await spoken(p)).slice(n).includes('Noted.'), 15000, 100)
     }
+    const shown = async (words) => {
+      const n = (await spoken(p)).length
+      said.push(words)
+      await p.evaluate(() => window.__talking(true))
+      await holdOn(p, p.locator('.ask-bar .talk-btn'))
+      await p.evaluate(() => window.__talking(false))
+      const there = await until(async () => { const x = await p.locator('.talk-card').innerText(); return /Noted\./.test(x) && /shown here, not read aloud/.test(x) }, 15000, 100)
+      await sleep(1000)
+      return there && !(await spoken(p)).slice(n).includes('Noted.')
+    }
     const never = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await mic()) return false; await sleep(80) } return true }
     const dictate = async (on) => {
       if (on) { await other.p.locator('.composer textarea, textarea[data-composer]').first().click(); await other.p.locator('button[aria-label^="Dictate"], button[title^="Dictate"]').first().click() } else await other.p.keyboard.press('Escape')
       return until(async () => (await kit.api('/fleet')).listening === (on ? 'dictation' : null), 6000, 50)
     }
     ok(!!(await dictate(true)), 'a dictation in another window: the computer knows')
-    ok(!!(await answered('anything on the invoices')) && await never(3000), 'its answer read, it doesn\'t listen on by itself')
+    ok(!!(await shown('anything on the invoices')) && await never(2000), 'Talk held meanwhile: its answer is in the card, not read into the dictation, and says why')
     ok(!!(await dictate(false)), 'the dictation over: known too')
-    ok(!!(await answered('anything on the taxes')) && !!(await listens(p, 6000)), 'and then it listens after an answer again')
+    ok(!!(await answered('anything on the taxes')), 'and then an answer is read aloud again')
+    // (With something about to go, it listens for "stop" by itself.)
+    const c1 = bridge('send', pay, 'Look at the taxes')
+    ok(!!(await listens(p, 9000)), 'something about to go: it listens for "stop"')
     const n1 = chiefGot().length
     said.push('dear maria please delete the draft')
     await dictate(true)
@@ -715,6 +827,7 @@ try {
     ok(chiefGot().length === n1, 'and nothing said then is sent', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
     await p.evaluate(() => window.__talking(false))
     await dictate(false)
+    await c1
     said.length = 0
     // A meeting, recorded in the other window.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1' } }, 'PUT')
@@ -722,7 +835,14 @@ try {
     await until(async () => { await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return other.p.locator('.mt-home').isVisible() }, 10000, 1000)
     await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: {} })))
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === 'meeting', 15000, 100)), 'a meeting recorded in another window: known')
-    ok(!!(await answered('anything on the rent')) && await never(3000), 'Talk pressed still answers, and doesn\'t listen on by itself')
+    // A second, begun after it and paused: the first still records.
+    await sleep(1100)
+    const second = await kit.api('/meetings', { title: 'A second one', call: false })
+    await kit.api(`/meetings/${second.id}/pause`, { on: true })
+    await sleep(1500)
+    ok((await kit.api(`/meetings/${second.id}`)).status === 'paused' && (await kit.api('/fleet')).listening === 'meeting', 'a newer one paused: the first is still being recorded, and known', (await kit.api('/fleet')).listening)
+    await kit.api(`/meetings/${second.id}/stop`, {}).catch(() => {})
+    ok(!!(await shown('anything on the rent')) && await never(2000), 'Talk held still answers, shown and not read into the meeting')
     await other.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === null, 15000, 100)), 'the meeting over: known')
     // (As it was: a phone asks about a provider that's set up.)
@@ -730,6 +850,37 @@ try {
     await kit.api('/providers/openai', {}, 'DELETE')
     ok(real(errors).length === 0, 'no page errors', errors)
     await other.ctx.close(); await ctx.close()
+  })
+
+  // With the desktop app here, a browser tab can't send one, nor say it was heard: any program can make itself a tab.
+  await part('a tab, with the app here', async () => {
+    const k = await startKit('talk-chief-app', { window: true })
+    try {
+      k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
+      fs.writeFileSync(path.join(k.home, 'claude-paste-from'), '1')
+      await k.api('/setup', { name: 'Tester' }); await k.api('/agents/catalog'); await k.api('/chief/launch', {})
+      await until(async () => ((await k.api('/fleet')).agents || []).find((a) => a.chief), 30000, 500)
+      const tab = asPerson(k, { cookieOnly: true }); const app = asPerson(k)
+      const got = () => { try { return fs.readFileSync(path.join(k.home, 'chief-got.log'), 'utf8').includes('(Said out loud) get a helper') } catch { return false } }
+      await app('/talk', { text: 'get a helper on the docs' })
+      await until(got, 15000, 200)
+      const c = bridgeAt(k, ['new', '--cwd', k.home, '--space', 'Docs', '--name', 'docs writer', 'Write the docs'])
+      const held = async () => (await k.api('/fleet')).talkSends?.[0]
+      const s = await until(held, 8000, 100)
+      const now = await tab(`/talk/sends/${s.id}`, { do: 'now' }).then(() => 'sent', (e) => [e.status, e.code])
+      await tab(`/talk/sends/${s.id}`, { do: 'said' })
+      ok(String(now) === '403,person' && (await held())?.waits === true, 'a tab: no Send now, and what it says was heard waits for you', [now, await held()])
+      await app(`/talk/sends/${s.id}`, { do: 'said' })
+      ok((await held())?.waits === true, 'once it waits for a press, a "heard" that comes after doesn\'t end that', await held())
+      await tab(`/talk/sends/${s.id}`, { do: 'stop' })
+      ok(/said stop/.test((await c).out), 'and a tab may always stop it')
+      const c2 = bridgeAt(k, ['new', '--cwd', k.home, '--space', 'Docs', '--name', 'docs writer', 'Write the index'])
+      const s2 = await until(held, 8000, 100)
+      await app(`/talk/sends/${s2.id}`, { do: 'said' })
+      const h = await held()
+      ok(h && !h.waits && !h.unsaid && h.left <= 3000, 'the app\'s own window: heard, and three seconds', h)
+      await tab(`/talk/sends/${s2.id}`, { do: 'stop' }); await c2
+    } finally { k.stop() }
   })
 
   await part('a report said aloud', async () => {
@@ -816,7 +967,8 @@ try {
     const sec = p.locator('.st-talk')
     await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     const words = await sec.innerText()
-    ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Listen for a follow-up/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
+    ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Conversations/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
+    ok(/Tap Talk in the top bar, or the Talk key anywhere/.test(words) && /in any app and just talk, or hold it to ask one thing/.test(words), 'and says a tap is a conversation, held is one question', words)
     ok(/⌃⇧Space/.test(await top.innerText()), 'the top bar\'s Talk shows it', await top.innerText())
     await shot(p, `${tag}talk-key-settings`)
     // Any key: recorded, kept, heard from other apps, and on the button.
@@ -908,6 +1060,8 @@ try {
     await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
     ok(!!(await listens(p)), 'and that one talks, as before')
     await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control')
+    // (Ended, not left open by a page that just goes: for fifteen seconds after that, the phone's answers aren't read aloud.)
+    await p.locator('.talk-card .talk-end').click(); await until(async () => !(await card(p).count()), 4000, 50)
     await kit.you('/settings', { talk: { key: null } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     d.k.stop()
@@ -973,6 +1127,25 @@ try {
     const o = await c
     ok(/said stop, so it wasn't sent/.test(o.out), 'a held send stopped from the phone', o.out)
     ok(await f.locator('.talk-card .talk-btn').isVisible(), 'Talk on the card, to say more')
+    // Talk in the top bar, tapped: one thing at a time on a phone. Conversations are at the computer.
+    await f.locator('.talk-card .talk-end').tap(); await until(async () => !(await f.locator('.talk-card').count()), 4000, 50)
+    const n1 = chiefGot().length
+    said.push('is anything blocked')
+    await f.locator('.topbar .pt-btn').tap()
+    await until(() => f.locator('.talk-card[data-mic="listening"]').count(), 8000, 50)
+    await sleep(1300)
+    ok(!(await f.locator('.pt, .pt-bar, .talk-card[data-state]').count()) && !(await kit.api('/fleet')).talking, 'Talk tapped on a phone: it listens for one thing, and no conversation opens', [await f.locator('.pt, .pt-bar, .talk-card[data-state]').count(), (await kit.api('/fleet')).talking])
+    await f.locator('.topbar .pt-btn, .talk-card .talk-btn').first().tap()
+    ok(!!(await until(() => chiefGot().slice(n1).find((x) => x.text.startsWith('(Said out loud) Is anything blocked')), 20000, 200)), 'tapped again: that goes to the Chief of Staff', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
+    const talk = await f.evaluate(async () => (await (await fetch('/api/config')).json()).talk)
+    const post = (path) => f.evaluate(async (u) => { const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"open":true,"first":true}' }); return [r.status, (await r.json().catch(() => ({}))).code] }, path)
+    const asked = [await post('/api/talk/quick/conv-phone-1'), await post('/api/talk/turn/conv-phone-1/t1')]
+    ok(talk.follow === false && talk.one === true && asked.every((x) => x[0] === 403 && x[1] === 'one') && !(await kit.api('/fleet')).talking, 'and the computer opens none for it, whatever its page asks', [talk, asked])
+    const here = (await kit.you('/config')).talk
+    const mine = await person('/talk/quick/conv-here-1', { open: true, first: true })
+    const on = (await kit.api('/fleet')).talking?.id
+    await person('/talk/quick/conv-here-1', { close: true })
+    ok(here.follow === true && !here.one && mine?.n > 0 && on === 'conv-here-1', 'at the computer, a conversation as ever', [here, mine, on])
     ok(real(errors).length === 0, 'no page errors on the phone', errors)
     await ctx.close()
   })

@@ -239,7 +239,7 @@ try {
   const tabBtn = (v) => p.locator(`.mt-view .seg button[data-view="${v}"]`)
   ok(!!(await until(() => tabBtn('people').isVisible(), 15000)) && !(await tabBtn('insights').count()), 'on: People a tab of Meetings, and no Insights tab (it\'s in Insights)')
   await openInsightsIn(p)
-  ok(!!(await until(async () => /No meetings to add up yet.*Record a meeting and it's added up here: how much time, in which series and with whom/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what it will show')
+  ok(!!(await until(async () => /^After about 5 meetings with notes, this is where you'll see what keeps coming back, and what was promised and hasn't been mentioned since\.$/.test((await meetSec().locator('.fd-none').innerText().catch(() => '')).trim()), 15000)) && !(await meetSec().locator('.nm, .in-empty').count()), 'Insights\' Meetings with no meetings says what it needs, and what it will show: not a number, and no box', await meetSec().innerText().catch(() => ''))
   await openMeetings()
   await tabBtn('people').click()
   ok(!!(await until(async () => /Nobody here yet\..*Record a meeting and the people in it show up here.*After 3 meetings with invites/s.test(await p.locator('.mi-people').innerText().catch(() => '')), 8000)), 'and so does People')
@@ -366,28 +366,32 @@ try {
   ok(/No such person/.test((await err('/meetings/people/nobody'))?.message || ''), 'someone who isn\'t there: said')
 
   // ---------- In the app ----------
+  // (What's found is worked out again once it's a minute old: now, instead of waiting for that.)
+  const asked = await p.evaluate(() => fetch('/api/insights/findings/again', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.json()))
+  ok(asked.basis?.meetings === 8, 'what\'s worth telling goes by the 8 meetings of the last 30 days', asked)
   await p.reload()
   await openInsightsIn(p)
-  const tiles = async () => (await p.locator('.mi-tiles .in-stat-val').allInnerTexts().catch(() => [])).map((x) => x.trim())
+  const tiles = async () => (await p.locator('.mi .nm-figs dd').evaluateAll((all) => all.map((e) => e.firstChild.textContent)).catch(() => [])).map((x) => x.trim())
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   ok(!!(await until(async () => (await tiles()).join('|') === '8|4.8 h|5|31%', 10000)), 'Insights: 8 meetings, 4.8 h, 5 people (M Chen is Mia Chen now), you spoke 31% of the talk', await tiles())
-  const subs = async () => (await p.locator('.mi-tiles .in-stat-sub').allInnerTexts().catch(() => [])).map((x) => x.trim())
+  const subs = async () => (await p.locator('.mi .nm-figs dd small').allInnerTexts().catch(() => [])).map((x) => x.trim())
   const sb = await subs()
-  ok(sb[0] === '1 the 90 days before' && sb[1] === '1 h the 90 days before' && sb[2] === '4 for the first time' && sb[3] === 'of the talk',
-    'each tile says what its number is against: the days before, the people met for the first time; your share with none known before', sb)
-  const head = p.locator('.mi .in-top')
-  ok((await head.getAttribute('data-headline')) === 'series' && /^Weekly payments sync took 57% of your meeting time in the last 90 days\./.test(await head.innerText()) && (await head.innerText()).includes(`You spent the most time with ${ins.people[0].name}: `), 'the most useful of it first, in a line: the series that takes most of the time', await head.innerText())
+  ok(sb[0] === '1 the 90 days before' && sb[1] === '1 h the 90 days before' && sb[2] === 'of the talk' && sb.length === 3,
+    'the figures say what they\'re against: the days before; your share with none known before', sb)
+  // What's worth knowing comes first, or a line that nothing does; never what the numbers say themselves.
+  const says = await p.locator('.mi .fds').innerText()
+  ok((await p.locator('.mi > *').first().getAttribute('data-section')) === 'findings' && !/%|of your meeting time/.test(says) && ((await p.locator('.mi .fd').count()) > 0 || /^Nothing from your meetings needs you/.test(says)), 'what needs you first, not a share of the time', says)
   // The weeks: what this week came to, a scale, the average week, the part in a series.
   const chart = p.locator('.mi-weeks')
   ok(/^This week so far: ([\d.]+ (min|h)|none)/.test(await chart.locator('.in-read').innerText()) && (await chart.locator('.in-line:not(.avg) i').allInnerTexts()).every((x) => /^\d+(\.5)? h$|^\d+ min$/.test(x)) && (await chart.locator('.in-line:not(.avg)').count()) === 2,
     'by week: what this week came to so far, and a line at the top and the middle saying how long', [await chart.locator('.in-read').innerText(), await chart.locator('.in-line i').allInnerTexts()])
-  ok(/^average [\d.]+ (min|h)$/.test(await chart.locator('.in-line.avg i').innerText().catch(() => '')) && (await chart.locator('.in-stack i[data-part="meet"]').count()) === ins.weeks.filter((w) => w.rec > 0).length && (await chart.locator('.in-stack i[data-part="once"]').count()) === ins.weeks.filter((w) => w.seconds > w.rec).length && /In a series\s+One-off/.test(await chart.innerText()),
-    'the average week as a dashed line, and each week\'s time in a series apart from its one-off meetings, with a legend', await chart.innerText().catch(() => ''))
+  ok((await chart.locator('.in-line.avg').count()) === 1 && /average [\d.]+ (min|h)/.test(await chart.locator('[data-average]').innerText().catch(() => '')) && (await chart.locator('.in-stack i[data-part="meet"]').count()) === ins.weeks.filter((w) => w.rec > 0).length && (await chart.locator('.in-stack i[data-part="once"]').count()) === ins.weeks.filter((w) => w.seconds > w.rec).length && /In a series\s+One-off/.test(await chart.innerText()),
+    'the average week as a dashed line, named above it, and each week\'s time in a series apart from its one-off meetings, with a legend', await chart.innerText().catch(() => ''))
   await chart.locator('.in-col').nth(ins.weeks.length - 2).hover()
   ok(/^Week of \w+ \d+: /.test(await chart.locator('.in-read').innerText()), 'and a week pointed at, what it came to', await chart.locator('.in-read').innerText())
   const series = p.locator('.mi [data-section="series"]')
   ok(/57% of the time[\s\S]*Weekly payments sync\s*3 meetings\s*2\.8 h/.test(await series.innerText()), 'where the time goes: 57% in a series, and the series with its time and how many', await series.innerText())
-  ok((await p.locator('.mi [data-section="people"] .in-row').count()) === 5 && /All 5 people/.test(await p.locator('.mi [data-section="people"]').innerText()), 'and who you meet most, the way to all of them beside it')
+  ok((await p.locator('.mi [data-section="people"] .in-row').count()) === 5 && !/All \d+ people/.test(await p.locator('.mi [data-section="people"]').innerText()), 'and who you meet most: all five are there, so no link to all of them')
   const heat = p.locator('.mi-heat')
   ok((await heat.locator('rect.mi-cell').count()) === 7 * 10 && (await heat.locator('rect.mi-cell:not(.l0)').count()) === ins.heat.length, 'when you meet: a square for each weekday and hour from 8 to 6, the hours with meetings shaded', [await heat.locator('rect.mi-cell').count(), ins.heat.length])
   await heat.locator('rect.mi-cell:not(.l0)').first().hover()
@@ -401,11 +405,11 @@ try {
   // Another range picked, its numbers slow to come: the last range's stay, dimmed and said to be
   // loading, not passed off as the new one's; back on 90 days before they come, they never show.
   const answer = Promise.withResolvers()
-  held = { range: 30, answer: answer.promise }
-  await p.locator('.mi-bar button', { hasText: '30 days' }).click()
+  held = { range: 7, answer: answer.promise } // (30, what it opens at, is known already)
+  await p.locator('.mi-bar button', { hasText: '7 days' }).click()
   await until(() => held.got, 8000, 50)
   const mi = p.locator('.mi')
-  const faded = () => p.locator('.mi-tiles').evaluate((e) => Number(getComputedStyle(e).opacity))
+  const faded = () => p.locator('.mi .nm-figs').evaluate((e) => Number(getComputedStyle(e).opacity))
   const dimmed = await until(async () => (await mi.getAttribute('aria-busy')) === 'true' && /Loading…/.test(await p.locator('.mi-bar').innerText()) && (await p.locator('.mi-bar button[aria-selected="true"]').getAttribute('aria-busy')) === 'true' && await faded() < 0.6, 5000)
   ok(!!dimmed && (await subs())[0] === '1 the 90 days before', 'another range picked, its numbers slow to come: the last range\'s stay, dimmed, the range said to be loading', { faded: await faded(), bar: await p.locator('.mi-bar').innerText(), sub: (await subs())[0] })
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
@@ -414,9 +418,9 @@ try {
   await held.got.response().catch(() => null)
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   held = null
-  ok((await subs())[0] === '1 the 90 days before' && (await mi.getAttribute('aria-busy')) !== 'true' && !/Loading…/.test(await p.locator('.mi-bar').innerText()), 'back on 90 days before the 30 came: the 90 days, and the 30 days\' late answer never shows', { sub: (await subs())[0], bar: await p.locator('.mi-bar').innerText() })
+  ok((await subs())[0] === '1 the 90 days before' && (await mi.getAttribute('aria-busy')) !== 'true' && !/Loading…/.test(await p.locator('.mi-bar').innerText()), 'back on 90 days before the 7 came: the 90 days, and the 7 days\' late answer never shows', { sub: (await subs())[0], bar: await p.locator('.mi-bar').innerText() })
   await p.locator('.mi-bar button', { hasText: '30 days' }).click()
-  ok(!!(await until(async () => (await subs())[0] === 'none the 30 days before', 8000)), 'with no meetings in the days before: none', await subs())
+  ok(!!(await until(async () => (await subs()).join('|') === 'of the talk' && (await tiles())[0] === '8', 8000)), 'with no meetings in the days before: nothing to compare with, and nothing said of them', await subs())
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   // (The 30 days have the same 8 meetings: the 90 days are in once the tile says what's before them.)
   await until(async () => (await tiles())[0] === '8' && (await subs())[0] === '1 the 90 days before', 8000)
@@ -429,9 +433,11 @@ try {
     && /none of it scores anyone/.test(await p.locator('.mi-lede').innerText()),
   'in your meetings: each with what it\'s worked out from (a stretch in seconds, not a clock), nothing of attention, and that none of it scores anyone', await p.locator('.mi [data-section="signals"]').innerText())
   ok((await p.locator('.mi-weeks .in-col').count()) === ins.weeks.length, 'a column for each week')
-  await p.locator('.mi-kinds').selectOption('customer')
+  await p.locator('.mi-kinds .ch-btn').click()
+  await p.locator('.mi-kinds [role="menuitemradio"]', { hasText: 'Customer calls' }).click()
   ok(!!(await until(async () => (await tiles())[0] === '1', 8000)) && /Customer calls: Someone invited from another company/.test(await p.locator('.mi-why').innerText().catch(() => '')), 'a kind picked: its numbers, and what makes a meeting that kind', await tiles())
-  await p.locator('.mi-kinds').selectOption('all')
+  await p.locator('.mi-kinds .ch-btn').click()
+  await p.locator('.mi-kinds [role="menuitemradio"]', { hasText: 'All kinds' }).click()
   await until(async () => (await tiles())[0] === '8', 8000)
   await whole(p, `${tag}insights`)
   // From Insights' people to a person's page (in Meetings › People), and on to a meeting.
@@ -489,7 +495,7 @@ try {
   await p.locator('.pal-item[data-id="a:insights"]').click()
   ok(!!(await until(async () => {
     const [sec, body] = await Promise.all([meetSec().boundingBox(), p.locator('.ip .ip-body').boundingBox()])
-    return sec && body && (await meetSec().locator('.mi-tiles').isVisible()) && Math.abs(sec.y - body.y) < 40
+    return sec && body && (await meetSec().locator('.nm-figs').isVisible()) && Math.abs(sec.y - body.y) < 40
   }, 10000)), 'and opens them: Meeting Insights at Insights\' Meetings tab')
   ok(!real(desk.errors).length, 'no page errors', desk.errors)
 
@@ -503,7 +509,7 @@ try {
   const look = async (pg, name) => {
     await openInsightsIn(pg)
     await pg.locator('.mi-bar button', { hasText: 'Year' }).click({ timeout: 15000 })
-    await until(async () => Number((await pg.locator('.mi-tiles .in-stat-val').first().innerText().catch(() => '0')).replace(/\D/g, '')) >= 120, 15000)
+    await until(async () => Number((await pg.locator('.mi .nm-figs dd').first().evaluate((e) => e.firstChild.textContent).catch(() => '0')).replace(/\D/g, '')) >= 120, 15000)
     await whole(pg, `${tag}${name}-insights`)
     await openMeetingsIn(pg)
     await pg.locator('.mt-view .seg button[data-view="people"]').click()
@@ -544,19 +550,19 @@ try {
   await mem.locator('.mm-item .mt-mem-meeting').first().click()
   ok(!!(await until(async () => (await p.locator('.mt-title').count()) > 0, 8000)), 'one opens its meeting')
   // The same in a dark theme.
-  const dark = await page(b, kit.url, { mode: 'dark', store: { 'cc-rail-meetings': true, 'cc-mi-range': '365' } })
+  const dark = await page(b, kit.url, { mode: 'dark', store: { 'cc-rail-meetings': true, 'cc-insights-range': '365' } })
   pages.push(dark)
   await look(dark.p, 'scale-dark')
   ok(!real(dark.errors).length && !real(desk.errors).length, 'no page errors, light or dark', [...desk.errors, ...dark.errors])
 
   // ---------- On a phone ----------
   for (const [width, mode] of [[375, 'light'], [390, 'light'], [390, 'dark'], [430, 'dark']]) {
-    const ph = await page(b, kit.url, { phone: true, mode, store: { 'cc-mi-range': '365' } })
+    const ph = await page(b, kit.url, { phone: true, mode, store: { 'cc-insights-range': '365' } })
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: 860 })
     await tapPlace(ph.p, 'insights')
     await ph.p.locator('.ip.phone .pane-head [data-view="meetings"]').tap()
-    await ph.p.locator('.ip.phone [data-section="meetings"] .mi-tiles').waitFor({ timeout: 15000 })
+    await ph.p.locator('.ip.phone [data-section="meetings"] .nm-figs').waitFor({ timeout: 15000 })
     await ph.p.locator('.mi-heat rect').first().waitFor({ timeout: 10000 })
     let f = await phoneFaults(ph.p, '.ip.phone')
     ok(!Object.keys(f).length, `${width} ${mode}: Insights at Meetings fits the phone`, f)
@@ -597,7 +603,7 @@ try {
   // reload and no waiting for its next look at /config, and Meetings is its list again once the list
   // has come (a Windows runner takes a second or more to read 150 meetings). After a reload, the same.
   await openInsightsIn(p)
-  await meetSec().locator('.mi-tiles').waitFor({ timeout: 10000 })
+  await meetSec().locator('.nm-figs').waitFor({ timeout: 10000 })
   await api('/settings', { meetings: { insights: false } }, 'PATCH')
   ok((await err('/meetings/insights'))?.status === 404, 'turned off again: refused')
   const dropped = async () => !(await meetSec().locator('.mi').count()) && (await meetSec().locator('[data-off]').count()) === 1

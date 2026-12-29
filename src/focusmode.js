@@ -9,7 +9,8 @@ import { t } from './i18n/index.js'
 // Kept on the computer (/api/focus, its settings' focus), not in this browser, so it's the same in
 // every window of the computer and on your phones (they show the computer's window), and in the menu
 // bar's menu; a change anywhere reaches every open window at once (the live feed's config event).
-// Switched from the top bar (computer and phone), ⌘K, the Status menu, Home's line and the menu bar.
+// Switched from the top bar, ⌘K, the Status menu, Home's line, the one card (the menu bar's icon and a
+// phone's) and the phone's More.
 //
 // While it's on:
 //   - Home shows Needs You, and the Now tile only while a meeting is on now or recording, with a line

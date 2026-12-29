@@ -7,8 +7,8 @@
 //   In the app, a computer (1440) and a phone (390) open at once on the same computer: the top bar's
 //   Focus button (there from the start) turns it on with one tap; Home then shows Needs You (and Now
 //   only once a meeting is on now) and a line saying so, the bar its Focus chip and no extras, Status
-//   its switch on; the phone shows the same without being touched (the live feed), and its own
-//   button turns it off again everywhere. ⌘K and Home's line switch it too; unpinned from the bar,
+//   its switch on; the phone shows the same without being touched (the live feed), and Focus
+//   in its card (the Bridge AI icon) turns it off again everywhere. ⌘K and Home's line switch it too; unpinned from the bar,
 //   the button is gone while it's off and the chip still says when it's on.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -83,11 +83,14 @@ try {
   })
 
   await part('the same on the phone', async () => {
-    ok(!!(await until(async () => (await ph.p.locator('.topbar .focus-btn').getAttribute('aria-pressed').catch(() => null)) === 'true', 10000)), 'the phone shows Focus on, without being touched')
     ok(!!(await until(async () => (await tilesOf(ph.p)).join() === 'needs' && await ph.p.locator('.focus-line').isVisible(), 8000)), 'and its Home the same: Needs You, and the line', await tilesOf(ph.p))
     await shot(ph.p, `${tag}focus-phone-on`)
-    await ph.p.locator('.topbar .focus-btn').click()
-    ok(!!(await until(async () => !(await cfgOn()) && (await tilesOf(ph.p)).length > 2, 8000)), 'one tap on the phone turns it off, and its Home is whole again')
+    // (In the card under Bridge AI's icon, src/card/Phone.jsx; More's sheet has it too.)
+    await ph.p.locator('.topbar .card-btn').click()
+    const sw = ph.p.locator('.gcard').getByRole('switch', { name: 'Focus is on' })
+    ok(!!(await until(async () => (await sw.getAttribute('aria-checked').catch(() => null)) === 'true', 8000)), 'the card under its icon has Focus switched on')
+    await sw.click()
+    ok(!!(await until(async () => !(await cfgOn()) && (await tilesOf(ph.p)).length > 2, 8000)), 'a tap there turns it off, and its Home is whole again')
     ok(!!(await until(async () => await pc.p.locator('.topbar .focus-chip').count() === 0 && (await tilesOf(pc.p)).length > 2 && await pc.p.locator('.top-extras').count() === 1, 10000)), 'and on the computer too, without being touched')
   })
 

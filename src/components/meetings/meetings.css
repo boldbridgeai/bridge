@@ -1527,7 +1527,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mi-basis svg { flex: none; position: relative; top: 1px; }
 .mi-bar { justify-content: flex-start; }
 /* Another range picked: the last one's numbers, dimmed, until the new ones come. */
-.mi-stale > :not(.mi-bar) { opacity: .55; transition: opacity .15s; }
+.mi-stale .nm > :not(.nm-head) { opacity: .55; transition: opacity .15s; }
 .mi-loading { display: inline-flex; align-items: center; gap: 5px; }
 .mi-kinds button .muted { font-variant-numeric: tabular-nums; }
 .mi .us-grid { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
@@ -1605,7 +1605,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mi-pspark { flex: none; display: flex; align-items: flex-end; gap: 2px; width: 38px; height: 20px; }
 .mi-pspark i { flex: 1; background: var(--hm-2); border-radius: 1px; }
 .mi-pspark i.none { background: var(--pane-3); }
-.mi-pspark i:last-child:not(.none) { background: var(--series-1); }
+.mi-pspark i:last-child:not(.none) { background: var(--accent); }
 .mi-badge { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--series-3) 20%, transparent); color: var(--ink-2); font-size: 10.5px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
 .mi-badge.quiet { background: var(--pane-3); }
 .mi-back { justify-self: start; }

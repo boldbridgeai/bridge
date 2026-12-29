@@ -4,7 +4,7 @@
 //   panel, the sidebar folds before a panel gives way, and one of two panels waits when both don't fit.
 //   Every page: no strip of icons at the right, on Home, an agent or Meetings; Today's button in the
 //   same place on each, in both of what Settings called Simple and Everything.
-//   An agent: Changes (with its count), Files and Preview open beside its chat, drawn within 100 ms,
+//   An agent: Changes (with its count) and Files open beside its chat, drawn within 100 ms,
 //   and the same button closes them; nothing is asked for while they're closed. Dragged, moved with the arrows
 //   and put back with a double-click; a notification's link opens its file there, however late the agent's
 //   page is; which is open and how wide are kept for each agent and over a

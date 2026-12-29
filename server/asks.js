@@ -35,7 +35,8 @@ export const askText = (a) => (a?.asking ? a.asking.title : null)
 const quote = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')
 export const answerText = (pairs) => pairs.map(({ title, answer }) => `${quote(title)}\n\n${answer}`).join('\n\n')
 
-export function routes(app, { wrap, findAgent, sendPrompt }) {
+// hold(req): an answer of yours waits while an agent has this computer's screen (index.js agentHold).
+export function routes(app, { wrap, findAgent, sendPrompt, hold = () => {} }) {
   app.get('/api/agents/:pane/asks', wrap(async (req) => {
     const a = await findAgent(req.params.pane)
     const q = a.kind === 'codex' ? asksOf(a) : null
@@ -44,6 +45,7 @@ export function routes(app, { wrap, findAgent, sendPrompt }) {
 
   // { answers: [{ id, index, answer }] }: every question still open, in one message.
   app.post('/api/agents/:pane/asks', wrap(async (req) => {
+    hold(req)
     const a = await findAgent(req.params.pane)
     if (a.kind !== 'codex') throw new Error('Only Codex asks questions this way')
     const open = asksOf(a)?.open || []

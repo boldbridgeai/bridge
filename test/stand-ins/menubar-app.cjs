@@ -3,7 +3,8 @@
 // Tray, so nothing ever shows in the menu bar or the system tray of the computer the test runs on.
 // Its page is the kit's own in a main window that's never shown, which its items tell what to do
 // (as main.js tellMain does). Several at once, each as a kind of computer would have it
-// (globalThis.make: a Mac, Windows, Linux with or without a tray).
+// (globalThis.make: a Mac, Windows, Linux with or without a tray; card: with the one card's window,
+// never shown either, for smart-card.mjs).
 const path = require('node:path')
 const { EventEmitter } = require('node:events')
 const { pathToFileURL } = require('node:url')
@@ -24,15 +25,18 @@ const clearI = global.clearInterval
 global.setInterval = function (fn, ms, ...a) { const t = setI(fn, ms, ...a); if (/menubar\.js/.test(new Error().stack || '')) globalThis.repeating.add(t); return t }
 global.clearInterval = function (t) { globalThis.repeating.delete(t); return clearI(t) }
 const menubar = require(path.join(desktop, 'menubar.js'))
+const cardDesk = require(path.join(desktop, 'card.js'))
 
 // Electron's Tray, as far as menubar.js uses it: what it was given, and its clicks.
 class StandInTray extends EventEmitter {
-  constructor(image) { super(); this.image = image; this.title = ''; this.tip = ''; this.menu = null; this.menus = 0; this.titles = 0; this.popped = 0; this.destroyed = false }
-  setImage(i) { this.image = i }
+  constructor(image) { super(); this.image = image; this.title = ''; this.tip = ''; this.menu = null; this.menus = 0; this.titles = 0; this.popped = 0; this.destroyed = false; this.images = 0 }
+  setImage(i) { this.image = i; this.images++ }
+  setIgnoreDoubleClickEvents(v) { this.quickClicks = v }
+  getBounds() { return { x: 700, y: 0, width: 32, height: 24 } }
   setTitle(t) { this.title = t; this.titles++ }
   setToolTip(t) { this.tip = t }
   setContextMenu(m) { this.menu = m; this.menus++ }
-  popUpContextMenu() { this.popped++ }
+  popUpContextMenu(m) { this.popped++; if (m) { this.poppedMenu = m; this.menu = m } }
   destroy() { this.destroyed = true }
 }
 
@@ -86,9 +90,37 @@ globalThis.links = []
 globalThis.did = []
 let focus = null
 
+// The one card's window (desktop/card.js), its page real and its window never shown: what it's told,
+// and when, kept instead (cards: { shows, hides, shownAt, clearAt, bounds }).
+globalThis.cards = {}
+function cardFor(id, platform) {
+  const log = (globalThis.cards[id] = { shows: 0, hides: 0, made: 0, shownAt: 0, clearAt: 0, up: false, said: [], fails: 0 })
+  function CardWin(opts) {
+    log.made++
+    log.options = opts
+    const w = new BrowserWindow({ ...opts, show: false })
+    w.show = () => { log.shows++; log.up = true; log.shownAt = performance.now() }
+    w.hide = () => { log.hides++; log.up = false }
+    w.isFocused = () => log.up
+    const clear = w.setOpacity.bind(w)
+    w.setOpacity = (v) => { log.opacity = v; if (v === 1) log.clearAt = performance.now(); clear(v) }
+    log.win = w
+    return w
+  }
+  const card = cardDesk.create({
+    BrowserWindow: CardWin, platform, preload, URL_BASE, title: 'Bridge AI',
+    screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }), getCursorScreenPoint: () => globalThis.cursor || { x: 5, y: 500 } },
+    ready: () => !globalThis.serverGone, data: () => globalThis.bars[id].b.snapshot(), fail: () => { log.fails++; globalThis.bars[id].b.fail() },
+    now: () => Date.now() + (globalThis.later || 0), web: { backgroundThrottling: false },
+  })
+  log.card = card
+  card.listen(ipcMain, { from: () => true, act: (what, arg) => { log.said.push([what, arg]); return globalThis.bars[id].b.do(what, arg) } })
+  return card
+}
+
 globalThis.bars = {}
 // One menu bar, as on a kind of computer: platform, and on Linux whether the desktop has a tray.
-globalThis.make = (id, { platform = 'darwin', host = true } = {}) => {
+globalThis.make = (id, { platform = 'darwin', host = true, card = false } = {}) => {
   const trays = []
   const b = menubar.create({
     Tray: class extends StandInTray { constructor(i) { super(i); trays.push(this) } },
@@ -100,6 +132,10 @@ globalThis.make = (id, { platform = 'darwin', host = true } = {}) => {
     quit: () => globalThis.did.push(['quit']),
     settingsAt: () => 'Settings › You',
     trayHost: () => host,
+    ...(card ? {
+      card: cardFor(id, platform), talk: () => globalThis.did.push(['talk']),
+      shot: { check: async () => globalThis.shotNo || null, take: () => globalThis.did.push(['shot', globalThis.cards[id].up]), allow: () => globalThis.did.push(['allow']) },
+    } : {}),
   })
   globalThis.bars[id] = { b, trays, mac: platform === 'darwin' }
   return true

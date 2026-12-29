@@ -45,7 +45,7 @@ const SHOWS = {
 }
 // Another computer's two waits, and a bot with three answers waiting.
 const since = new Date().toISOString()
-const wait = (id, about) => ({ id: `${id}@1`, paneId: id, seq: 1, type: 'permission', text: 'Do you want to proceed?', about, qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }], machine: 'm-desk', device: 'Desk', online: true, since, agent: { title: about, kind: 'claude', kindLabel: 'Claude Code', project: 'docs', chief: false } })
+const wait = (id, about) => ({ id: `${id}@1`, paneId: id, seq: 1, type: 'permission', text: 'Do you want to proceed?', about, whole: about, qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }], machine: 'm-desk', device: 'Desk', online: true, since, agent: { title: about, kind: 'claude', kindLabel: 'Claude Code', project: 'docs', chief: false } })
 const NEEDS = { items: [wait('w1:p1', 'npm run release'), wait('w1:p2', 'git push --tags')], devices: [{ id: null, name: 'Here', online: true }, { id: 'm-desk', name: 'Desk', online: true }] }
 const counted = (c) => c.route(/\/api\/needs-you(\?|$)/, (r) => r.fulfill({ json: NEEDS }))
 

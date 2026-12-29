@@ -12,7 +12,7 @@
 //   Chief of Staff. Tapped: it listens on, saying to press it again. On a phone, held with a finger.
 //   (Listening for a follow-up is turned off here: talk-chief.mjs has it.)
 //   Interrupting: Esc stops it at once, and so does pressing Talk again (before it listens).
-//   What's said of an answer (src/voice/ear.js): whole sentences, versions, times, amounts, names, paths
+//   What's said of an answer (shared/talk/ear.js): whole sentences, versions, times, amounts, names, paths
 //   and links as a person says them, code, tables, hashes and the end of a list left to the card, the
 //   same sentences however much of it has come. The sound of each (server/voicesound.js): no quiet of
 //   the engine's own at its ends, as loud as the next, no click.
@@ -23,7 +23,7 @@
 //   natural ones first, the rest under More voices, and the pace. Novelty voices are left out, and
 //   Chrome's two of one name listed once.
 //   The natural voice, where it can run (the rules for each kind of computer): its size said before
-//   anything downloads; loaded while you're still talking; an answer made a sentence at a time and
+//   anything downloads, and a sample of each to hear first; loaded while you're still talking; an answer made a sentence at a time and
 //   played with the same pause between each; Esc fades it out at once. Its process stopping halfway: tried once more, then the
 //   device's own voice reads the rest and says why. Removed: asked for again. With no voice of its own,
 //   the device uses it rather than eSpeak NG.
@@ -54,7 +54,7 @@ for (const [what, m, shown, why] of [
 ok(!vs.fitNatural({ platform: 'darwin', arch: 'x64', os: '14.7', memGB: 8 }, { probe: { ok: false, error: 'Symbol not found' } }).ok, 'nor where sherpa-onnx doesn\'t load')
 
 // ---------- What's said of an answer, and its sound ----------
-const { spoken: said1, forEar, forCard, pieces } = await import('../../src/voice/ear.js')
+const { spoken: said1, forEar, forCard, pieces } = await import('../../shared/talk/ear.js')
 const { ready: levelled, LOUD } = await import('../../server/voicesound.js')
 {
   const year = new Date().getFullYear()
@@ -307,12 +307,15 @@ try {
     const offer = card(p).locator('.talk-voice')
     await offer.waitFor({ timeout: 5000 })
     const words = await offer.innerText()
-    ok(/^To answer aloud, it needs a natural voice: one 145 MB download\.\s+Download\s+Use the basic voice$/.test(words), `${mode}: only a basic voice here: the card offers the natural one in a line, with its size, or the basic one`, words)
+    ok(/^To answer aloud, it needs a natural voice: one 145 MB download\.\s+Download\s+Hear it\s+Use the basic voice$/.test(words), `${mode}: only a basic voice here: the card offers the natural one in a line, with its size, or the basic one`, words)
     await until(async () => /Two agents need you/.test(await card(p).innerText()), 8000, 100)
     await sleep(1200)
     ok(!(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && !(await sounds(p)).length && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), `${mode}: the answer is shown, not read in the basic voice, and nothing downloads until it's asked for`, await p.evaluate(() => window.__said))
     ok(/Two agents need you\.\n• payments asks whether to run the migration\.\n• billing is waiting on a review of PR 42\./.test(await card(p).locator('.talk-answer').innerText()), `${mode}: and it's shown as plain text`, await card(p).locator('.talk-answer').innerText())
     await shot(p, `${tag}talk-voice-offer-${mode}`)
+    await offer.locator('.talk-voice-hear').click()
+    const clip = await until(async () => (await sounds(p))[0], 4000, 50)
+    ok(clip?.dur > 3 && clip.dur < 4.5 && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), `${mode}: Hear it: a few seconds of that voice, before any download`, clip)
     if (mode === 'light') {
       await offer.locator('.talk-plain').click()
       const s2 = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 5000, 100)
@@ -325,7 +328,7 @@ try {
   // The same on a phone, 390 and 320 px wide.
   {
     const { ctx, p, errors } = await open(LOCAL, { phone: true })
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 20000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })
     await listens(p)
@@ -349,6 +352,16 @@ try {
     const { ctx, p, errors } = await open(LOCAL, { store: PICKED })
     const sec = await toSettings(p)
     ok(JSON.stringify(await names(sec)) === '["Samantha"]' && await picked(sec) === 'Samantha' && /Natural voices 10 to choose from, made on your computer\. One download of 145 MB, from Hugging Face\./.test((await sec.locator('.st-natural-ask').innerText()).replace(/\n/g, ' ')), 'Settings › Meetings & Voice › Spoken Answers: this device\'s own voices (never the internet one), and the natural ones to download, with the size', await sec.innerText())
+    // Each of them heard before the download, one at a time.
+    const chips = sec.locator('.voice-chip')
+    ok(JSON.stringify(await chips.allInnerTexts()) === JSON.stringify((await natural()).voices.map((v) => v.name)), 'each of them has a sample to hear first', await chips.allInnerTexts())
+    await chips.nth(0).click()
+    await until(async () => (await sounds(p)).length === 1, 4000, 50)
+    await chips.nth(4).click()
+    const two = await until(async () => { const s = await sounds(p); return s.length === 2 && s[0].stopped != null ? s : null }, 4000, 50)
+    ok(!!two && two.every((s) => s.dur > 3 && s.dur < 4.5) && await chips.nth(4).getAttribute('aria-pressed') === 'true' && await chips.nth(0).getAttribute('aria-pressed') === 'false', 'played, one stopping the other', two)
+    await chips.nth(4).click()
+    ok(await until(async () => (await sounds(p))[1].stopped != null, 2000, 50) && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), 'pressed again it stops; nothing was downloaded')
     await sec.locator('.voice-pace select').selectOption('1.15')
     await sec.locator('.voice-play').first().click()
     const tst = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 3000, 100)
@@ -507,8 +520,12 @@ try {
     const n = await until(async () => { const x = await sounds(p); return x.length > all.length && x.length }, 5000, 50)
     ok(/Reading the answer aloud/.test(await cardLine(p)), 'Again: and it says so')
     await p.keyboard.press('Escape')
-    const cutAt = (await sounds(p)).at(-1)
-    ok(cutAt.stopped != null && !!(await until(async () => !/Reading the answer aloud/.test(await cardLine(p)), 1000, 50)), 'Esc: it stops at once', cutAt)
+    const cutAt = await sounds(p)
+    const quiet = await until(async () => !/Reading the answer aloud/.test(await cardLine(p)), 1000, 50)
+    // (The first sentence is 0.3 s: on a busy computer it may have ended by itself before Esc. Then none comes after it.)
+    await sleep(1200)
+    const later = await sounds(p)
+    ok(!!quiet && cutAt.length < all.length * 2 && later.length === cutAt.length, 'Esc: it stops at once, with the rest not read', later.slice(all.length))
     await sleep(1500)
     ok((await sounds(p)).length === n && await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length) === 0, 'and nothing more is played', await sounds(p))
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -546,7 +563,7 @@ try {
     const before = fs.readFileSync(path.join(kit.bin, 'espeak.log'), 'utf8')
     const { ctx, p, errors } = await open(null, { phone: true, said: 'anything for me' })
     const from = logLines().length
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 15000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 6 })
     await listens(p)
@@ -571,7 +588,7 @@ try {
   {
     const { ctx, p, errors } = await open(LOCAL, { phone: true, said: 'anything for me', store: PICKED })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 15000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 5 })
     await listens(p)

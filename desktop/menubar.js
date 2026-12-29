@@ -1,5 +1,8 @@
 // Bridge AI in the menu bar all day (a Mac), or in the system tray (Windows, and Linux where the
-// desktop shows one): its glyph, and in its menu your next meeting with Join and Take notes, what
+// desktop shows one): its glyph, whose click opens the one card (card.js, src/card/): what needs you
+// with its answers, the meeting that's on or next, what's at work, a box for the Chief of Staff and
+// the quick actions. A right-click opens the menu, and so does a click where there's no card (Linux,
+// whose trays often have only a menu) or it can't come. In the menu your next meeting with Join and Take notes, what
 // needs you (each opening at it in the app), a tool's long job while it runs (how far it's got, Stop,
 // and Tools), Ask Chief of Staff, Start or Stop recording and Open Bridge AI. On unless turned off: Settings › You › Menu Bar (System Tray on Windows and Linux), or
 // Hide from the menu bar in its menu.
@@ -7,6 +10,9 @@
 // floating card, In the menu bar instead, or the card moved up there for a share: floatshare.js
 // place's bar): while a meeting records there, or a call has started, its time or Take notes? is
 // beside the glyph and Pause, Stop and the rest are at the top of the menu, as before.
+//
+// The glyph: a small dot on it while agents or tools work; beside it on a Mac the meeting's time while
+// it records, Take notes? when a call starts, else how many need you, and nothing when none do.
 //
 // Light: nothing here runs on a timer. What it shows is what the app already has:
 //   /api/calls, which main.js asks for the floating card: the meeting recording, a call started, the
@@ -16,7 +22,7 @@
 //     and as the menu closes (so it's current the next time), /api/needs-you, as the inbox reads it,
 //     and /api/passit, for Pass to Your Devices (server/passit.js): Send What I Copied to each of
 //     your devices, and the last few passed; and the tools' jobs as they move (event: tools: jobs()).
-// The meeting's time ticks once a second only while it records up there, as before.
+// The meeting's time ticks once a second only while one records.
 //
 // Focus (src/focusmode.js; /api/calls focus): a switch in the menu, the same one as the app's and
 // your phones'. While it's on, the menu keeps what needs you and a meeting that's on now (or
@@ -37,7 +43,10 @@
 //   notify(title, body)          a quiet notification (Pass It: passed, or waiting)
 //   trayHost()                   Linux: whether the desktop shows a tray (default: linuxTray)
 //   look()                       /api/calls looked at again now (Show in Dock: the Dock icon back)
-// Returns { calls, unbar, fleet, refresh, status, live, tray, template, stop }.
+//   card                         the card's window (card.js): { warm, toggle, close, tidy }; none: the
+//                                menu on every click
+//   shot, talk                   a picture of the screen, and Talk (main.js); shot none: no Screenshot here
+// Returns { calls, unbar, fleet, refresh, jobs, status, live, tray, template, snapshot, do, fail, stop }.
 const path = require('node:path')
 const fs = require('node:fs')
 const { execFile } = require('node:child_process')
@@ -103,13 +112,16 @@ const askLine = (a) => {
 }
 
 // Pass to Your Devices, from /api/passit: where things can go (four at most) and the last three
-// passed. can: this computer's clipboard can be read (else each opens Pass It, with its box).
-function passOf(d) {
+// passed today, each saying when it hasn't gone (as the card has it: src/card/window.jsx passedOf). can:
+// this computer's clipboard can be read (else each opens Pass It, with its box).
+const NOT_GONE = { waiting: 'Waiting', sending: 'Sending', failed: 'Not passed', expired: 'Not passed' }
+function passOf(d, now = Date.now()) {
   if (!d || !Array.isArray(d.targets) || !d.targets.length) return null
-  const recent = (Array.isArray(d.items) ? d.items : []).slice(0, 3).map((i) => {
+  const today = (i) => i.at == null || new Date(i.at).toDateString() === new Date(now).toDateString()
+  const recent = (Array.isArray(d.items) ? d.items : []).filter(today).slice(0, 3).map((i) => {
     const what = i.kind === 'file' || i.kind === 'image' ? i.name : i.preview
     const where = i.fromYou ? `to ${i.to?.name}` : i.from?.name
-    return { id: i.id, label: `${clip(what || 'Something', 40)}  (${where || ''})` }
+    return { id: i.id, state: i.state || null, label: `${clip(what || 'Something', 40)}  (${where || ''})${NOT_GONE[i.state] ? `  · ${NOT_GONE[i.state]}` : ''}` }
   })
   return { can: !!d.clipboard?.read, targets: d.targets.slice(0, 4).map((t) => ({ id: t.id, name: String(t.name || 'Device'), kind: t.kind })), recent }
 }
@@ -269,10 +281,12 @@ function create(o = {}) {
   }
   if (can === null) host()
 
-  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null, jobs: [], awake: false, pass: null }
+  const hasCard = !!o.card && (MAC || platform === 'win32')
+  // raw: /api/needs-you as it answered; map, kinds: the agents and what can be started, for the card.
+  const st = { calls: null, bar: false, instead: false, forShare: false, allDay: false, needs: null, raw: null, map: null, kinds: null, working: false, jobs: [], awake: false, pass: null }
   let tray = null
-  let imaged = null // whether it has its glyph (all day) or only the meeting's time (the bar alone)
-  let glyph = null
+  let imaged = null // the picture it has: 'plain', 'work' (its dot), or 'none', only the meeting's time (the bar alone)
+  const glyphs = {}
   let menu = null
   let kept = [] // the menus before, kept a moment so a click on one still reaches it
   let key = ''
@@ -283,18 +297,31 @@ function create(o = {}) {
   let gone = false
   let tip = null // the tooltip as last set
 
-  const image = () => {
+  // work: with its small dot, while an agent or a tool is at work.
+  const image = (kind) => {
+    if (kind === 'none') return nativeImage.createEmpty()
+    let glyph = glyphs[kind]
     if (glyph) return glyph
+    const work = kind === 'work'
     try {
       // A Mac's: a template image (black and clear, @2x beside it), which macOS colours for the menu
       // bar, light or dark. Windows': the orb, 16 and 32 pixels. Linux's: the orb at 32, as the
       // desktop sizes it itself.
-      glyph = MAC ? nativeImage.createFromPath(path.join(icons, 'menubarTemplate.png'))
-        : platform === 'win32' ? nativeImage.createFromPath(path.join(icons, 'orb.png'))
-          : nativeImage.createFromBuffer(fs.readFileSync(path.join(icons, 'orb@2x.png'))) // private-ok: a picture's @2x name, not an address
+      glyph = MAC ? nativeImage.createFromPath(path.join(icons, work ? 'menubarWorkTemplate.png' : 'menubarTemplate.png'))
+        : platform === 'win32' ? nativeImage.createFromPath(path.join(icons, work ? 'orb-work.png' : 'orb.png'))
+          : nativeImage.createFromBuffer(fs.readFileSync(path.join(icons, work ? 'orb-work@2x.png' : 'orb@2x.png'))) // private-ok: a picture's @2x name, not an address
       if (MAC) glyph.setTemplateImage(true)
     } catch { glyph = nativeImage.createEmpty() }
+    glyphs[kind] = glyph
     return glyph
+  }
+  const pictureNow = () => (!(st.allDay && can === true) ? 'none' : st.working || st.jobs.length ? 'work' : 'plain')
+  // The dot on it as work starts and ends.
+  function paint() {
+    const want = pictureNow()
+    if (!tray || imaged === want) return
+    try { tray.setImage(image(want)) } catch { /* gone */ }
+    imaged = want
   }
 
   // The recording's time, as the server said it last, moved on since (paused: held where it was).
@@ -310,19 +337,20 @@ function create(o = {}) {
   function title() {
     if (!tray) return
     const c = st.calls || {}
-    const r = st.bar ? c.recording : null
+    // (All day: the meeting's time while one records, whichever shows its card.)
+    const r = st.bar || st.allDay ? c.recording : null
     const n = st.allDay ? st.needs?.count || 0 : 0
-    // (Else a tool's job's percent, while one runs.)
+    // (A tool's job: how far it's got, in the tooltip; the dot says something's at work.)
     const f = st.allDay && st.jobs.length ? (() => { const x = st.jobs[0]; return x.fraction != null ? x.fraction : x.total > 1 ? x.done / x.total : null })() : undefined
     const job = f === undefined ? '' : f == null ? '…' : `${Math.round(f * 100)}%`
-    const t = r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(shown())}` : st.bar && c.prompt ? 'Take notes?' : n ? String(n) : job
+    const t = r ? `${r.status === 'paused' ? '❚❚' : '●'} ${clock(shown())}` : st.bar && c.prompt ? 'Take notes?' : n ? String(n) : ''
     if (MAC) { try { tray.setTitle(t, { fontType: 'monospacedDigit' }) } catch { /* gone */ } }
     const said = [name, r ? `${r.status === 'paused' ? 'Paused' : 'Recording'} ${clock(shown())}` : null, n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : null, job ? `${st.jobs[0].name} ${job}` : null].filter(Boolean).join(' · ')
     if (said !== tip) { tip = said; try { tray.setToolTip(said) } catch { /* gone */ } }
   }
-  // Once a second only while a meeting records up here.
+  // Once a second only while a meeting records.
   function ticking() {
-    const on = !!tray && st.bar && !!st.calls?.recording && st.calls.recording.status !== 'paused'
+    const on = !!tray && (st.bar || st.allDay) && !!st.calls?.recording && st.calls.recording.status !== 'paused'
     if (on && !tick) tick = setInterval(title, 1000)
     else if (!on && tick) { clearInterval(tick); tick = null }
   }
@@ -400,6 +428,7 @@ function create(o = {}) {
       o.look?.()
     },
     showApp: () => { count('openApp'); o.showApp?.() },
+    settings: (section = 'all') => show(event('bridge-open-settings', { section })),
     // The Dock icon back (Menu Bar Only off: anyone may turn it off), looked at again at once.
     showDock: async () => {
       try { await api('/mac/dock', { method: 'POST', body: { hidden: false } }) } catch (e) { return say({ type: 'warning', message: "Couldn't put it back in the Dock", detail: `${e?.message || `${name} isn't answering`}. You can turn off Menu Bar Only in ${o.settingsAt?.() || 'Settings › You'}.`, buttons: ['OK'] }) }
@@ -421,6 +450,103 @@ function create(o = {}) {
     quit: () => o.quit?.(),
   }
 
+  // ---------- what the card asks ----------
+  // Each thing the card may do, by name, with what it's about checked here: the card's page says which,
+  // never how. What needs you is answered by the page itself, over the inbox's own routes
+  // (src/components/NeedsYou.jsx). quietly: the card stays (its state comes back as it changes).
+  const ID = /^[\w:.@-]{1,200}$/
+  const idOf = (v) => (typeof v === 'string' && ID.test(v) ? v : null)
+  const agentAt = (a) => { const paneId = idOf(a?.paneId); return paneId ? { paneId, machine: idOf(a.machine), name: String(a?.name || '').slice(0, 200), device: String(a?.device || '').slice(0, 100), kind: idOf(a?.kind) } : null }
+  const CARD = {
+    meeting: (a) => { const id = idOf(a?.id); if (['pause', 'resume', 'keep'].includes(a?.op) && id) act.meeting(a.op, id) },
+    stop: (a) => { const id = idOf(a?.id); if (id) act.stop(id) },
+    dismiss: () => act.meeting('dismiss', null),
+    openMeeting: (a) => { const id = idOf(a?.id); if (id) act.openMeeting({ id }) },
+    meetings: () => act.openMeeting({ list: true }),
+    // (Only where the menu has it: the meeting up here in the floating card's place.)
+    showCard: () => { if (st.bar && !st.instead) act.showCard(st.forShare) },
+    takeNotesForCall: (a) => { const p = st.calls?.prompt; if (p) act.takeNotesForCall(p.app, a?.screen === true ? 'screen' : 'notes') },
+    // (A meeting as the calendar has it here, by its id: never a link the page gives.)
+    join: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); if (m?.join) act.join(m) },
+    takeNotes: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); if (m) act.takeNotes(m) },
+    event: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); count('calendar'); show(event('bridge-open-event', { date: ymd(m ? new Date(m.start) : new Date()), id: m?.id || null })) },
+    calendar: () => act.calendar(),
+    needs: (a) => act.needs(agentAt(a)),
+    // An answer given in the card that wasn't taken, once the card has closed: said, and a click opens Needs
+    // You at it (window.jsx).
+    lost: (a) => { const x = agentAt(a); if (x) o.notify?.(x.name ? `${x.name}: your answer wasn't taken` : "Your answer wasn't taken", clip(String(a.why || 'Open it to answer.'), 200), () => act.needs(x)) },
+    // One at work: its chat, here or on the computer it's on. view: its terminal, to read all it asks.
+    agent: (a) => {
+      const x = agentAt(a)
+      if (!x) return
+      count('openApp')
+      const view = a?.view === 'terminal' ? 'terminal' : 'chat'
+      show(event('bridge-open-agent', x.machine ? { paneId: `remote:${x.machine}:${x.paneId}`, view, remote: { title: x.name, device: x.device, kind: x.kind } } : { paneId: x.paneId, view }))
+    },
+    agents: () => { count('openApp'); show(event('bridge-open-agent', { paneId: 'view:map' })) },
+    tools: () => act.tools(),
+    stopJob: (a) => { const j = st.jobs.find((x) => x.id === a?.id); if (j) act.stopJob(j) },
+    chief: () => act.ask(),
+    // (Sent by the main window, at the Chief of Staff's chat: src/App.jsx.)
+    ask: (a) => { const text = String(a?.text || '').trim().slice(0, 20_000); if (text) { count('ask'); show(event('bridge-ask-chief', { text })) } },
+    talk: () => { count('ask'); o.talk?.() },
+    newAgent: () => { count('openApp'); show(event('bridge-new-agent', {})) },
+    record: () => act.record(),
+    pass: (a) => { const d = (st.pass?.targets || []).find((x) => x.id === a?.id); if (d) act.pass(d, st.pass.can); else act.passed() },
+    usage: () => { count('openApp'); show(event('bridge-open-card', { id: 'gauge' })) },
+    focus: (a) => act.focus(a?.on === true),
+    settings: () => act.settings('menubar'),
+    showApp: () => act.showApp(),
+    showDock: () => act.showDock(),
+    hide: () => act.hide(),
+    quit: () => act.quit(),
+  }
+  const STAYS = new Set(['focus', 'dismiss', 'lost', 'stopJob']) // and a recording's Pause, Resume and Keep recording
+  // Screenshot: what's in the way said back to the card ({ why, fix, allow }), else the card gone and
+  // the picture taken. Asked only as it's pressed.
+  async function shoot(allow) {
+    if (!o.shot) return null
+    if (allow) { o.card?.close(); o.shot.allow(); return null }
+    const no = await o.shot.check().catch((e) => ({ why: e?.message || `${name} couldn't look at the screen.` }))
+    if (no) return no
+    await o.card?.aside()
+    o.shot.take()
+    return null
+  }
+  async function doIt(what, arg) {
+    if (gone) return null
+    if (what === 'shot' || what === 'allowShot') return shoot(what === 'allowShot')
+    if (!Object.hasOwn(CARD, what)) return null
+    if (!STAYS.has(what) && !(what === 'meeting')) o.card?.close()
+    await CARD[what](arg && typeof arg === 'object' ? arg : {})
+    return null
+  }
+  // What the card shows first, before its page has asked for anything itself.
+  const snapshot = () => ({
+    calls: st.calls, needs: st.raw, map: st.map, kinds: st.kinds, jobs: { running: st.jobs, awake: st.awake },
+    pass: st.pass && { can: st.pass.can, targets: st.pass.targets, recent: st.pass.recent },
+    can: { shot: !!o.shot, card: !!(st.bar && !st.instead && st.calls?.recording), dock: !!(st.calls?.mac?.dockHidden && st.calls?.menuBar !== false), hide: st.allDay },
+    word: label, platform,
+  })
+  // The pointer over the icon: the card's window made ready, and the agents looked at (what each is
+  // doing isn't in what the app hears), at most every few seconds.
+  let looked = 0
+  function hover() {
+    if (gone || !o.card?.warm() || Date.now() - looked < 5000) return
+    looked = Date.now()
+    look()
+  }
+  async function look() {
+    try { st.map = await api('/agent-map') } catch { /* the card asks itself */ }
+    // (None anywhere: whether there's one to start.)
+    if (st.map && !st.map.devices?.some((d) => d.agents?.length)) { try { st.kinds = await api('/agent-kinds') } catch { st.kinds = null } }
+  }
+  const popMenu = () => { try { if (menu) tray?.popUpContextMenu(menu) } catch { /* gone */ } }
+  function clicked(bounds) {
+    const at = bounds?.width > 0 ? bounds : (() => { try { return tray.getBounds() } catch { return null } })()
+    if (o.card.toggle(at)) count('opened')
+  }
+
   // The menu, made again only when what it shows changes; while it's open, once it closes.
   function build() {
     if (!tray) return
@@ -440,7 +566,8 @@ function create(o = {}) {
     })
     kept = [menu, ...kept].filter(Boolean).slice(0, 2)
     menu = m
-    try { tray.setContextMenu(m) } catch { /* gone */ }
+    // (With the card, the menu comes on a right-click: set on the icon, macOS would open it on every one.)
+    if (!hasCard) { try { tray.setContextMenu(m) } catch { /* gone */ } }
   }
 
   // There or not: all day where a tray can show, or while the meeting is up here.
@@ -453,16 +580,19 @@ function create(o = {}) {
       ticking()
       return
     }
-    const withGlyph = st.allDay && can === true
     if (!tray) {
-      tray = new Tray(withGlyph ? image() : nativeImage.createEmpty())
-      imaged = withGlyph
+      imaged = pictureNow()
+      tray = new Tray(image(imaged))
+      if (hasCard) {
+        // (Each click counts, a quick second one too, which closes it: macOS would make it a double click.)
+        if (MAC) { try { tray.setIgnoreDoubleClickEvents(true) } catch { /* not here */ } }
+        tray.on('mouse-enter', hover)
+        tray.on('mouse-move', hover)
+        tray.on('click', (e, bounds) => (MAC && e?.ctrlKey ? popMenu() : clicked(bounds)))
+        tray.on('right-click', popMenu)
       // Windows: a click opens the menu too, as a right-click does (Open Bridge AI is in it).
-      if (platform === 'win32') tray.on('click', () => { try { tray?.popUpContextMenu() } catch { /* gone */ } })
-    } else if (imaged !== withGlyph) {
-      try { tray.setImage(withGlyph ? image() : nativeImage.createEmpty()) } catch { /* gone */ }
-      imaged = withGlyph
-    }
+      } else if (platform === 'win32') tray.on('click', () => { try { tray?.popUpContextMenu() } catch { /* gone */ } })
+    } else paint()
     title()
     ticking()
     build()
@@ -481,7 +611,7 @@ function create(o = {}) {
   async function load() {
     if (loading) { more = true; return loading }
     loading = (async () => {
-      try { st.needs = needsOf(await api('/needs-you'), await o.focus()) || { error: true } } catch { st.needs = { error: true } }
+      try { st.raw = await api('/needs-you'); st.needs = needsOf(st.raw, await o.focus()) || { error: true } } catch { st.raw = null; st.needs = { error: true } }
       try { st.pass = passOf(await api('/passit')) } catch { st.pass = null }
     })()
     await loading
@@ -491,6 +621,7 @@ function create(o = {}) {
     if (more) { more = false; return load() }
   }
 
+  let prompted = null // the call last asked about
   let waits = null // the fleet's agents waiting on you, as last told
   return {
     // What /api/calls says (main.js, each time it asks), and where the meeting goes (floatshare.js
@@ -510,12 +641,18 @@ function create(o = {}) {
       st.forShare = !!forShare
       const on = c.menuBar !== false
       if (on !== st.allDay) { st.allDay = on; if (on) refresh() }
+      // A call started: Take notes? is clicked soon after, so the card is made ready for it.
+      if (hasCard && st.bar && c.prompt && prompted !== c.prompt.at) o.card.warm()
+      prompted = c.prompt?.at || null
       ensure()
+      o.card?.tidy(hasCard && !!tray)
     },
     // Show the card: the meeting leaves the menu bar until /api/calls is asked again.
     unbar() { st.bar = false; ensure() },
     // The app's feed: an agent starting or stopping waiting on you, or finishing, looked at now.
     fleet(f) {
+      const working = !f?.down && (f?.agents || []).some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running))
+      if (working !== st.working) { st.working = working; paint() }
       const k = f?.down ? 'down' : (f?.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done').map((a) => `${a.paneId}@${a.seq}:${a.status}`).join(',')
       if (k === waits) return
       waits = k
@@ -527,6 +664,7 @@ function create(o = {}) {
       if (gone || !state) return
       st.jobs = Array.isArray(state.running) ? state.running : []
       st.awake = !!state.awake
+      paint()
       title()
       build()
     },
@@ -541,8 +679,10 @@ function create(o = {}) {
     live,
     tray: () => tray,
     template: () => template({ ...st, word }, act),
+    // For the card (main.js): what it shows first, what it asks, and the menu when it can't come.
+    snapshot, do: doIt, fail: popMenu,
     stop() { gone = true; clearTimeout(soon); clearInterval(tick); tick = null; if (tray) { try { tray.destroy() } catch { /* gone */ } } tray = null },
   }
 }
 
-module.exports = { create, template, needsOf, meetingLine, jobLine, linuxTray, COUNTS, ICONS }
+module.exports = { create, template, needsOf, passOf, meetingLine, jobLine, linuxTray, COUNTS, ICONS }

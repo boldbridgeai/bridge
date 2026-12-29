@@ -13,7 +13,7 @@ import { t, tx, locale } from '../i18n/index.js'
 // or that keeps none, says so on its row. It all stays on this computer.
 const FEATURES = {
   chat: tx('Chat'), meetings: tx('Meeting notes'), assist: tx('AI Assist in meetings'), board: tx('Whiteboards'), dictation: tx('Dictation cleanup'),
-  'voice-edit': tx('Edit by voice'), studio: tx('Studio'), insights: tx('Insights'), pr: tx('Pull requests'), consult: tx('Questions from agents'), subagent: tx('Subagents'), mail: tx('AI Assist in Mail'), files: tx('AI Assist in Files'), tools: tx('Translate in Tools'), 'screen-pilot': tx('Computer Use'), agents: tx("Agents' own work"), other: tx('Other'),
+  'voice-edit': tx('Edit by voice'), studio: tx('Studio'), insights: tx('Insights'), pr: tx('Pull requests'), consult: tx('Questions from agents'), subagent: tx('Subagents'), mail: tx('AI Assist in Mail'), files: tx('AI Assist in Files'), tools: tx('Translate in Tools'), 'screen-pilot': tx('Computer Use'), agents: tx("Agents' own work"), talk: tx('Talk to Chief of Staff'), other: tx('Other'),
 }
 const VIA = { agent: tx('agent'), key: tx('API key'), cloud: tx('cloud'), local: tx('on this computer') }
 const VIA_ICON = { agent: 'bot', key: 'unlock', cloud: 'cloud', local: 'laptop' }
@@ -85,9 +85,11 @@ export default function UsageEverywhere({ days = 30, capped = false }) {
   // (One provider alone: its total and its days are the tab's own, above.)
   const many = new Set((data?.rows || []).filter((r) => r[4] > 0).map((r) => r[1])).size > 1
   const sum = (d) => Object.values(d.by).reduce((a, b) => a + b, 0)
+  // (Claude Code and Codex alone, with nothing to say of them: it's all above.)
+  if (view && !error && !view.total.answers && !data.log?.error && data.sources.every((s) => ['cli:claude', 'cli:codex'].includes(s.id) && !notesFor(s).length)) return null
   const answers = (n) => (n === 1 ? t('1 answer') : t('{n} answers', { n: n.toLocaleString(locale()) }))
   return (
-    <Part id="providers" className="ue" title={t('Every Provider')} end={capped && <span className="muted small">{t('last 90 days')}</span>}>
+    <Part id="providers" className="ue us-card us-every" title={t('Every Provider')} end={capped && <span className="muted small">{t('last 90 days')}</span>}>
       {error && <p className="error-text small" role="alert">{t("Couldn't add up what every provider used: {error}", { error })}</p>}
       {!view && !error && <div className="skeleton-rows"><div /><div /></div>}
       {view && (

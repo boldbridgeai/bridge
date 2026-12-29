@@ -8,7 +8,7 @@
 export const FIRST_LOAD = `(function () {
   var KEY = 'cc-first-load', note, again, q = location.search
   // (The desktop app's small windows over other apps, and the ones never shown, say nothing.)
-  var quiet = /[?&](float|dictate|anywhere|shot|remote)=/.test(q)
+  var quiet = /[?&](float|dictate|anywhere|card|shot|remote)=/.test(q)
   function drawn() { var r = document.getElementById('root'); return !!(r && r.childElementCount) }
   function tries(n) { try { if (n === undefined) { var v = JSON.parse(sessionStorage.getItem(KEY)); return v && Date.now() - v.at < 60000 ? v.n : 0 } sessionStorage.setItem(KEY, JSON.stringify({ n: n, at: Date.now() })) } catch (e) { return 0 } }
   function say(text) {

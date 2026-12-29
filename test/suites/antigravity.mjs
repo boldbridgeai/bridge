@@ -181,9 +181,8 @@ const { ok, done } = checks('antigravity')
   const qCtrlK = notify.question(ctrlKScreen)
   const nyItem = needsyou.itemOf({ paneId: 'w1:p9', seq: 1, kind: 'agy', kindLabel: 'Antigravity CLI', title: 'Audit', cwd: '/tmp/demo', status: 'blocked' }, { q: qCtrlK })
   ok(parsedCtrlK?.shortcuts === true && parsedCtrlK.options[0]?.key === 'ctrl+k' && parsedCtrlK.options[0]?.badge === '⌃K'
-    && qCtrlK?.simple?.[0]?.steps?.[0]?.keys?.[0] === 'ctrl+k'
-    && nyItem?.type === 'permission' && nyItem.answers?.[0]?.n === 'ctrl+k' && nyItem.answers?.[0]?.title === 'Approve',
-  'Ctrl+K approval banner parses into tappable Question options, notify action steps, and a Needs You permission item', { parsedCtrlK, qCtrlK, nyItem })
+    && qCtrlK?.simple?.map((o) => `${o.title} ${o.steps[0].keys[0]}`).join() === 'Cancel esc' && nyItem?.type === 'permission' && nyItem.answers?.map((o) => o.title).join() === 'Cancel' && !nyItem.whole,
+  "Ctrl+K approval banner parses into tappable Question options, and a Needs You permission item to open, with only its Cancel there: it doesn't say all of what it would approve", { parsedCtrlK, qCtrlK, nyItem })
 
   // Gemini CLI subagent log reading.
   const gemFile = path.join(agyHome, 'gemini-session.jsonl')

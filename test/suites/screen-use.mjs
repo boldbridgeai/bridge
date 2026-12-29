@@ -701,6 +701,16 @@ try {
     const tabText = await studio.api(`/panes/${enc(A.pane)}/input`, { steps: [{ text: '\x1b[Z' }] }).catch((e) => e)
     const answer = await studio.api('/needs-you/answer', { paneId: A.pane, choice: 1 }).catch((e) => e)
     ok([tabKeys, tabText, answer].every((r) => r.j?.code === 'agentScreen' && /An agent is using Studio's screen/.test(r.message || '')), 'shift+tab as keys or as the terminal sends it, and an answer from Needs You: wait for someone at Studio', [tabKeys.message, tabText.message, answer.message])
+    // Every other place an answer, an Allow or something of yours goes out from, pressed in Studio's own
+    // window (agent-hold reads the server for one that doesn't ask).
+    const PRESSED = [
+      ['/cloud/agents/none/approve', { key: 'x' }], [`/agents/${enc(A.pane)}/asks`, { answers: [] }], ['/chief/tasks/none/reply', { text: 'yes' }], ['/meetings/none/work/none/approve', {}], ['/meetings/none/work/none/answer', { text: 'yes' }],
+      [`/agents/${enc(A.pane)}/push`, {}], [`/agents/${enc(A.pane)}/pr`, {}], ['/ai-consent', { provider: { id: 'openai', name: 'OpenAI' } }], ['/quota/allow/none', {}], ['/problems/send', { id: 'none' }],
+      [`/panes/${enc(A.pane)}/keys`, { keys: ['shift+tab'] }], [`/panes/${enc(A.pane)}/text`, { text: '\x1b[Z' }],
+    ]
+    const byHand = []
+    for (const [p, body] of PRESSED) { const r = await asApp(p, body); if (r.status !== 403 || r.code !== 'agentScreen') byHand.push([p, r.status, r.code || r.error]) }
+    ok(!byHand.length, 'a cloud agent\'s Allow, an answer to Codex, to a task or about a meeting, a push, a pull request, a provider allowed, a report sent, and shift+tab in any terminal: each waits for someone at Studio', byHand)
     const sock = await termSocket(`${studio.url}/api/panes/${enc(A.pane)}/attach?cols=120&rows=40`, { authorization: `Bearer ${studio.key}` })
     sock.send({ type: 'input', data: '\x1b[Z' })
     const held = await until(() => sock.said.find((m) => m.type === 'held'), 5000, 100)

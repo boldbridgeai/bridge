@@ -20,6 +20,9 @@
 #   Windows app built from the branch it's run on (Windows only); on every kind of machine, or only
 #   macOS, Windows or Linux; or only the Windows installer, run over and over on one machine, to count
 #   how often it ends badly (what's too rare for one run to show).
+# Weekly too, and by hand on its own (Only these machines: Menu bar card): the menu bar's card from the
+# branch it's run on, opened by a real click on a Mac's menu bar (scripts/realcard.mjs), with how long
+# that takes and what the window kept ready costs in memory. It installs no release.
 name: Fresh install
 
 on:
@@ -50,7 +53,7 @@ on:
       only:
         description: Only these machines
         type: choice
-        options: [all, macOS, Windows, Linux, 'Windows installer, over and over']
+        options: [all, macOS, Windows, Linux, 'Windows installer, over and over', 'Menu bar card']
         default: all
       times:
         description: How many times (Windows installer, over and over)
@@ -1547,9 +1550,63 @@ jobs:
   # did: each machine whose job failed (or was refused, as GitHub's retired macOS machines are), the
   # steps that failed and what it found wrong (its errors, as findings.txt says them). After a
   # release, a red Fresh install is then said once where the run opens, not left in a job no one opens.
+  # The menu bar's card in a real window, which no other test opens: in a pull request's its icon is a
+  # stand-in, and nothing clicks it. The app is this branch's, run as it is here, not a release.
+  mac-card:
+    name: Menu bar card (macOS 15)
+    needs: release
+    if: ${{ !inputs.build && (inputs.only == 'Menu bar card' || github.event_name == 'schedule') }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install and build
+        run: |
+          npm ci --no-audit --no-fund
+          npm --prefix desktop ci --no-audit --no-fund
+          node desktop/node_modules/electron/install.js
+          npm run build
+          npx playwright-core install chromium
+          swiftc -swift-version 5 -O scripts/macdesk.swift -o "$RUNNER_TEMP/macdesk"
+
+      # The suites' own Electron parts, which are left out where Electron isn't installed. (First: the
+      # clicks after them move the Mac's own pointer and leave another app's window up.)
+      - name: The card's suites
+        run: node test/run.mjs smart-card menu-bar float-card-window --lanes 1 --browser chromium
+
+      - name: Clicked in the menu bar, timed, and looked at
+        if: ${{ !cancelled() }}
+        env:
+          MACDESK: ${{ runner.temp }}/macdesk
+        run: node scripts/realcard.mjs
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: menu-bar-card
+          path: |
+            out
+            test/.out/**/*.log
+          if-no-files-found: ignore
+          include-hidden-files: true # (test/.out)
+          retention-days: 14
+
   summary:
     name: What failed
-    needs: [release, mac, mac-dmg, linux, linux-other, build-win, windows, windows-exe, windows-again]
+    needs: [release, mac, mac-dmg, linux, linux-other, build-win, windows, windows-exe, windows-again, mac-card]
     if: ${{ always() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     env:

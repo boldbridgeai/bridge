@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom'
 import Icon from './Icon.jsx'
 import { Handle } from './layout.jsx'
 import { besideFits, besideWidth, BESIDE_MIN, CHAT_MIN } from './room.js'
-import { setBeside, useBesideOf, useRoomOf } from './besideStore.js'
+import { setBeside, useBesideOf, useRoomOf, isAlone } from './besideStore.js'
 import { t } from '../i18n/index.js'
 import './beside.css'
 
@@ -51,16 +51,16 @@ export function useBeside(id, { on = true, has = null } = {}) {
   useLayoutEffect(() => { if (on) measure(false) }, [on, id, at, kept.over, kept.t, measure])
   // Opened where there was no room, and now there is: beside the chat, and no longer in its place.
   useEffect(() => { if (at && kept.over === 'room' && room.fits) setBeside(id, { over: null }) }, [id, at, kept.over, room.fits])
-  const over = !!at && (kept.over === 'full' || (kept.over === 'room' && !room.fits))
+  const over = !!at && (isAlone(at) || kept.over === 'full' || (kept.over === 'room' && !room.fits))
   const beside = !!at && !over && room.fits
   const shown = over || beside ? at : null
   const open = (v) => {
     const w = box.current?.clientWidth
-    setBeside(id, { at: v, over: over && kept.over === 'full' ? 'full' : !w || besideFits(w) || told.could ? null : 'room', t: Date.now() })
+    setBeside(id, { at: v, over: over && kept.over === 'full' ? 'full' : isAlone(v) || !w || besideFits(w) || told.could ? null : 'room', t: Date.now() })
   }
   const close = () => setBeside(id, { at: null, over: null })
   return {
-    on, id, ref, box, at, shown, over, whole: over && kept.over === 'full', beside, ...room, w: kept.w, open, close,
+    on, id, ref, box, at, shown, over, whole: over && kept.over === 'full', alone: isAlone(at), beside, ...room, w: kept.w, open, close,
     toggle: (v) => (shown === v ? close() : open(v)),
     full: (yes) => setBeside(id, { over: yes ? 'full' : besideFits(box.current?.clientWidth || 0) ? null : 'room', t: Date.now() }),
     size: (w) => setBeside(id, { w }),
@@ -139,7 +139,7 @@ export function BesideSplit({ b, name, main, view, home, children }) {
             <b>{name}</b>
             <span className="beside-more" ref={setHead} />
             {b.over
-              ? b.fits && <button type="button" className="win-btn" onClick={() => b.full(false)} title={t('Beside {name}', { name: main })} aria-label={t('Beside {name}', { name: main })}><Icon name="shrink" size={13} /></button>
+              ? b.fits && !b.alone && <button type="button" className="win-btn" onClick={() => b.full(false)} title={t('Beside {name}', { name: main })} aria-label={t('Beside {name}', { name: main })}><Icon name="shrink" size={13} /></button>
               : (
                 <>
                   <button type="button" className="win-btn" onClick={() => b.full(true)} title={t('Full size')} aria-label={t('{name}: full size', { name })}><Icon name="maximize" size={13} /></button>

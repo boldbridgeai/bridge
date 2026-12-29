@@ -1080,7 +1080,7 @@ const stopping = new Map() // id -> timer
 // not every meeting there is. Worked out from them all the first time.
 let active = null
 const isLive = (m) => m.status === 'recording' || m.status === 'paused'
-const recordingNow = () => {
+export const recordingNow = () => {
   active ||= new Set(list().filter(isLive).map((m) => m.id))
   const out = []
   for (const id of active) { let m = null; try { m = readMeta(id) } catch { /* not a meeting */ } if (m && isLive(m)) out.push({ ...m }); else active.delete(id) }

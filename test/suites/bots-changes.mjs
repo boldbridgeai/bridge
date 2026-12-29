@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-changes')
@@ -232,7 +232,7 @@ try {
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true]]) {
     await part(`Needs You and Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
-      await p.locator('.needs-chip').click({ timeout: 15000 })
+      await openNeeds(p)
       const item = p.locator('.ny-item.t-slack', { hasText: 'Fix the title' }).first()
       await item.waitFor({ timeout: 10000 })
       const words = await item.innerText()
@@ -250,6 +250,33 @@ try {
       await ctx.close()
     })
   }
+  // A change longer than what the inbox is given of it: read whole there, and Approve waits for its end.
+  await part('a long change', async () => {
+    // (A message is read to 4,000 characters: many small files, so their diff is longer than it.)
+    const files = Array.from({ length: 16 }, (_, i) => `[edit n${String(i + 1).padStart(2, '0')}.md Note ${i + 1} ${'and so on '.repeat(13)}${i === 15 ? 'THE LAST WORDS' : ''}]`).join(' ')
+    await slack.ask({ user: 'U0DANA', text: `${M} Rewrite the notes ${files} [answer Rewritten.]` })
+    const d = await draftOf('Rewrite the notes')
+    const whole = await kit.api(`/bots/questions/${d.id}/change`).catch((e) => ({ error: e.message }))
+    ok(d.change.diffCut === true && !d.change.diff.includes('THE LAST WORDS') && /THE LAST WORDS/.test(whole.diff || ''), 'its draft says its diff is only the start, and the whole of it is there to read', { cut: d.change.diffCut, had: d.change.diff.length, whole: whole.diff?.length ?? whole.error })
+    const dm = await until(async () => (await posted()).map((x) => (x.channel === 'D0OWNER' ? JSON.stringify(x.blocks || []) : '')).find((x) => x.includes('Rewrite the notes') && x.includes('bb_approve')), 10000)
+    ok(/Only the start of the diff fits here: Needs You in Bridge AI has all of it/.test(dm || ''), 'your direct message in Slack says it has only the start, by its Approve', dm?.slice(-600))
+    for (const [name, size] of [['computer', {}], ['phone, 390 px', { phone: true, width: 390, height: 700 }], ['phone, 320 px', { phone: true, width: 320, height: 568 }]]) {
+      const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky', ...size })
+      await openNeeds(p)
+      const item = p.locator('.ny-item.t-slack', { hasText: 'Rewrite the notes' }).first()
+      const box = item.locator('.ny-change').first(), yes = item.locator('button', { hasText: 'Approve and open a pull request' })
+      await until(async () => /THE LAST WORDS/.test(await box.textContent().catch(() => '')), 20000, 200)
+      await box.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+      await p.waitForTimeout(500)
+      const at = { off: await yes.isDisabled(), more: await box.evaluate((e) => e.scrollHeight - e.clientHeight), side: await box.evaluate((e) => e.scrollWidth - e.clientWidth), says: await item.getByText('Scroll to the end to answer Yes').count() }
+      await shot(p, `${tag}bots-changes-long-${size.width || 'desktop'}`)
+      await box.evaluate((e) => { e.scrollTop = e.scrollHeight })
+      const on = await until(async () => !(await yes.isDisabled()), 4000, 100)
+      ok(at.off && at.more > 40 && at.side <= 1 && at.says === 1 && !!on, `${name}: Approve waits until the end of it has been on show, and says so`, { ...at, on: !!on })
+      ok(errors.length === 0, `${name}: no page errors`, errors)
+      await ctx.close()
+    }
+  })
   ok((await kit.api('/bots/b1/activity')).integrity?.ok && events().some((e) => e.type === 'pr.opened'), 'all of it in its record, whole')
   ok(git(ORIGIN, 'rev-parse', 'main') === MAIN && git(APP, 'rev-parse', 'main') === MAIN, 'and at the end, main is as it was, here and on the remote')
   void sleep

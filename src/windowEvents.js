@@ -18,6 +18,7 @@ const ASKS = new Set([
   'bridge-open-dictations', 'bridge-open-board', 'bridge-open-studio', 'bridge-open-settings', 'bridge-open-manual',
   'bridge-open-filemap', 'bridge-open-card', 'bridge-open-event', 'bridge-needs-you', 'bridge-view-screen',
   'bridge-add-account', 'bridge-sign-in', 'bridge-new-routine', 'bridge-new-agent', 'bridge-meeting-start', 'bridge-meeting-op', 'bridge-watch-screen', 'bridge-tool',
+  'bridge-ask-chief', 'bridge-open-talk',
 ])
 const AT_MOST_MS = 60_000 // never drawn (a crash screen, a device not let in): let go then
 const MOST = 50

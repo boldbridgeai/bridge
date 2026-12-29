@@ -39,8 +39,15 @@ export const phoneApp = (() => {
     : !bundled.includes('cloud') ? null : native ? () => native.post({ type: 'open', name: 'cloud' }) : android ? () => android.openBundled('cloud') : null
   return { start: typeof relayPage.start === 'function' ? () => relayPage.start() : () => relayComputers.add(), cloud }
 })()
-// ...which shows the agents at work on the phone's lock screen (older relay pages can't).
-export const relayActivity = relayPage?.activity || null
+// ...which shows the agents at work on an Android phone's lock screen (older relay pages can't). Not an
+// iPhone's: its card can't be kept current once the app is closed, and the Mac it's paired with shows it
+// in its menu bar too, beside Bridge AI's own icon (mobile/LOCK-SCREEN-CARD.md).
+const iphone = (() => { try { return window.parent !== window && window.parent.bridgeNative?.post ? window.parent.bridgeNative : null } catch { return null } })()
+export const relayActivity = iphone ? null : relayPage?.activity || null
+// One an earlier version left up on an iPhone goes as Bridge AI opens there. (The app takes down every
+// card that isn't the named computer's, and puts up none for a state that's over: no computer has no name.)
+const noCard = { type: 'activity', state: { computer: '', working: 0, blocked: 0, finished: 0, agents: [], ended: true } }
+export const clearLockCard = () => { try { iphone?.post(noCard) } catch { /* an app from before the card */ } }
 // ...and the app's own QR code scanner ({ pair, link }: src/scan.js; none in a browser, or an older app).
 export const relayScan = relayPage?.scan || null
 // What the phone sent while your computer was offline, and how each is doing ({ list, subscribe, dismiss }).

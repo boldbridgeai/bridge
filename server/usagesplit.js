@@ -224,13 +224,17 @@ export function attributor(kind) {
   const only = ids.size === 1 ? [...ids][0] : null
   const known = knownOf(kind)
   const evs = new Map()
-  return (sid, b0) => {
-    if (!evs.has(sid)) evs.set(sid, known(sid))
-    const ev = evs.get(sid)
+  const evOf = (sid) => { if (!evs.has(sid)) evs.set(sid, known(sid)); return evs.get(sid) }
+  const at = (sid, b0) => {
+    const ev = evOf(sid)
     if (only && ev.spans.every(([id]) => id === only) && [...ev.firsts.keys()].every((id) => id === only)) return only
     const who = whoRan(ev, b0, b0 + STEP)
     return who && ids.has(who) ? who : '?'
   }
+  // Every account known to have run a conversation at all, whenever that was: two in one five minutes are
+  // Not known there, and still two (sides.js).
+  at.ever = (sid) => [...evOf(sid).firsts.keys()].filter((id) => ids.has(id))
+  return at
 }
 
 // ---------- The split ----------

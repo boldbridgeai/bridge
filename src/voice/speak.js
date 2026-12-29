@@ -8,8 +8,9 @@
 import { api, apiUrl } from '../api.js'
 import { currentLang, tx } from '../i18n/index.js'
 import { plainError } from '../../shared/failures.js'
-import { pieces } from './ear.js'
-import { unlockSound, playSound, soundOf } from './player.js'
+import { pieces } from '../../shared/talk/ear.js'
+import { untilThere } from './link.js'
+import { unlockSound, playSound, soundOf, clipOf } from './player.js'
 
 // { voice: the one picked on this device (its voiceURI, which in Chrome is its name; 'natural', one the
 // computer makes; or 'espeak'), natural: which of those (its key: server/voicespeak.js), rate }
@@ -104,15 +105,30 @@ export function choice(h = here(), p = read()) {
   if (h.natural) return null
   return plain(h)
 }
+// ...and in a conversation (converse.js): the computer's natural voice, where it's here and no other was picked by
+// hand, ahead of the device's own, as only the page's own sound can be told from yours while it speaks.
+export const choiceTalking = (h = here(), p = read()) => (!p.voice && h.natural?.have ? { kind: 'natural', voice: naturalKey(h, p) } : choice(h, p))
 // This device's basic voice (else the computer's eSpeak NG): what reads when nothing better can.
-function plain(h) { return h.system?.[0] ? { kind: 'system', voice: h.system[0] } : h.espeak ? { kind: 'espeak' } : null }
+export function plain(h = here()) { return h.system?.[0] ? { kind: 'system', voice: h.system[0] } : h.espeak ? { kind: 'espeak' } : null }
 
-// With nothing to read with but a voice that has to be downloaded first: { id, mb, downloading (its
+// With nothing to read with but a voice that has to be downloaded first: { id, mb, name (the voice), downloading (its
 // percent, or null), error, plain (there's a basic voice here to use instead) }, else null.
 export function offer(h = here(), p = read()) {
   if (choice(h, p) || !h.natural) return null
   const dl = h.natural.downloading
-  return { id: h.natural.id, mb: h.natural.mb, downloading: dl && !dl.error ? dl.percent : null, error: dl?.error || null, plain: !!plain(h) }
+  return { id: h.natural.id, mb: h.natural.mb, name: h.natural.voices[0]?.name || null, downloading: dl && !dl.error ? dl.percent : null, error: dl?.error || null, plain: !!plain(h) }
+}
+// A sample of one of the computer's voices, before its download: made with the same voice (voice/samples), played
+// by the page. sampleOf(name): whether there is one; hear(name, onEnd) plays it, and gives what stops it.
+const SAMPLES = import.meta.glob('./samples/*.mp3', { eager: true, query: '?url', import: 'default' })
+export const sampleOf = (name) => SAMPLES[`./samples/${String(name || '').toLowerCase()}.mp3`] || null
+export function hear(name, onEnd = () => {}) {
+  let s = null
+  let over = false
+  const end = (why = null) => { if (over) return; over = true; s?.stop(); onEnd(why) }
+  unlockSound()
+  clipOf(sampleOf(name)).then(async (b) => { if (over) return; s = await playSound(b); if (over) { s.stop(); return } await s.done; end() }).catch((e) => end(e.message))
+  return () => end()
 }
 export const download = (id) => api('/voice/natural', { method: 'POST', body: { id } })
 // "Use the basic voice": picked by hand from then on, as one picked in Settings is.
@@ -124,24 +140,44 @@ export function usePlain(h = here()) { const v = plain(h); if (v) setPrefs({ voi
 const PAUSE = 0.28
 const PAUSE_PARA = 0.5
 const AHEAD = 2 // sentences made while one is heard
+const NEAR = 12 // characters
 const FAILED_MS = 60_000 // the natural voice not tried again this long after it stopped working
 
 let failedAt = 0
 let failedWhy = null
-async function make(text, voice, signal) {
-  const p = read()
-  const body = JSON.stringify({ text, lang: currentLang() || 'en', engine: voice.kind, voice: voice.voice ?? 0, rate: Number(p.rate) || 1 })
-  const res = await fetch(apiUrl('/voice/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal })
-  if (!res.ok) throw new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status }))
-  return soundOf(await res.arrayBuffer())
+// Short things said often, made ahead and kept (ready), so they're heard at once: what's asked for -> its sound.
+const kept = new Map()
+export async function ready(texts, voice = choice()) {
+  if (voice?.kind !== 'natural') return
+  for (const x of texts) {
+    const k = bodyOf(x, voice)
+    if (kept.has(k)) continue
+    if (kept.size > 40) kept.clear()
+    const sound = await make(x, voice).catch(() => null)
+    if (!sound) return
+    kept.set(k, sound)
+  }
 }
+const bodyOf = (text, voice) => JSON.stringify({ text, lang: currentLang() || 'en', engine: voice.kind, voice: voice.voice ?? 0, rate: Number(read().rate) || 1 })
+async function make(text, voice, signal) {
+  const body = bodyOf(text, voice)
+  if (kept.has(body)) return kept.get(body)
+  // (The computer out of reach a moment, from a phone: asked for again once it's there, not a voice that failed.)
+  return untilThere(async () => {
+    const res = await fetch(apiUrl('/voice/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal })
+    if (!res.ok) throw Object.assign(new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status })), { status: res.status })
+    return soundOf(await res.arrayBuffer())
+  }, () => !signal?.aborted)
+}
+// For what the computer reads with its answer (converse.js): the voice picked, as it's asked for; null: this
+// device's own reads it.
+export const askWith = (v) => (!v || v.kind === 'system' || Date.now() - failedAt < FAILED_MS ? null : { lang: currentLang() || 'en', engine: v.kind, voice: v.voice ?? 0, rate: Number(read().rate) || 1 })
 
 // As you press Talk: this device may make sound from now on (a phone only lets a page from a tap),
 // and the computer's natural voice is loaded while you're still speaking, so the answer's first
 // sentence doesn't wait for it.
 let warmed = 0
-export function unlock() {
-  const c = choice()
+export function unlock(c = choice()) {
   const s = synth()
   if (s && voices().length && c?.kind !== 'natural') { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u) } catch { /* not needed here */ } }
   unlockSound()
@@ -153,15 +189,25 @@ export function unlock() {
 // ended(how): 'heard' to its end, 'stopped' before that, or 'failed'.
 // stop() at once, the rest dropped; busy(). heard(): what's been heard since it last began, word for word as
 // it was said (a sentence cut short: the part that was). voice: read with this one rather than the one picked (Settings' samples).
-// onState(speaking, stopped) as it starts and once it's all been heard (or stopped: stopped true);
-// onNote(why): the natural voice stopped working, so this device's did; onError(why): the rest wasn't heard.
-export function speaker({ onState = () => {}, onNote = () => {}, onError = () => {}, voice = null } = {}) {
+// choose(): which voice, when none is given. add's ended(how): 'heard' to its end, 'stopped' before that, or 'failed'. lately(ms): the words
+// read aloud in the last that many ms, about; device():
+// whether the device's own voice reads, which isn't the page's sound (the microphone's echo cancelling can't tell it).
+// hold(): quiet at once, its place kept, and nothing new begun, till go() (a conversation's, as someone starts
+// to talk: converse.js); held().
+// onState(speaking, stopped) as it starts and once it's all been heard (or stopped: stopped true); onSound() as
+// each piece of sound begins; onNote(why): the natural voice stopped working, so this device's did; onError(why):
+// the rest wasn't heard.
+export function speaker({ onState = () => {}, onSound = () => {}, onNote = () => {}, onError = () => {}, voice = null, choose = choice } = {}) {
   let queue = [] // [{ text, para, sound: a promise of it, as it's made }]
-  let now = null // what's heard now: { text, heard(), stop() }
+  let now = null // what's heard now: { text, heard(), stop(), pause(), resume() }
+  let wait = null // held: { p, go }, a promise of its going on
   let on = false
   let run = 0
   let said = []
   let making = null
+  let own = false // the device's own voice reads: not the page's sound
+  const log = [] // the last few things read: { text, heard(), secs, end (performance.now(), once over) }
+  const noted = (text, s) => { const x = { text, heard: s.heard, secs: s.seconds || text.length / 15, end: null }; log.push(x); if (log.length > 6) log.shift(); s.done.then(() => { x.end ??= performance.now() }) }
   const over = (list, how) => { for (const x of list) x?.ended?.(how) }
   const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
   // (Each asked for once the one before is in: asked for together, the second could be made first, and
@@ -175,6 +221,8 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
     }
   }
 
+  const begun = () => { if (!now?.begun) return; now.begun = false; onSound() }
+
   async function go() {
     const me = ++run
     making = new AbortController()
@@ -187,9 +235,10 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
         if (!server) await how()
         if (me !== run) return
         // (Stopped working a moment ago: the device's own again, and said again.)
-        if (!voice && !fallen && Date.now() - failedAt < FAILED_MS && choice()?.kind === 'natural') { fallen = instead(); if (fallen) onNote(failedWhy) }
-        const v = voice || fallen || choice()
+        if (!voice && !fallen && Date.now() - failedAt < FAILED_MS && choose()?.kind === 'natural') { fallen = instead(); if (fallen) onNote(failedWhy) }
+        const v = voice || fallen || choose()
         if (!v) throw new Error('')
+        own = v.kind === 'system'
         if (v.kind === 'natural') {
           ahead(v)
           const x = queue[0]
@@ -209,13 +258,16 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
             }
           }
           if (me !== run) return
+          if (wait) { await wait.p; end = 0; if (me !== run) return }
           // (Something to say first came in while this one was made: that, then this.)
           if (queue[0] !== x) continue
           queue.shift()
           ahead(v)
           const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
           if (me !== run) { s.stop(); over([x], 'stopped'); return }
-          now = { text: x.text, heard: s.heard, stop: s.stop, of: [x] }
+          now = { text: x.text, secs: s.seconds, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, of: [x], begun: true }
+          noted(x.text, s)
+          if (wait) s.pause(); else begun()
           await s.done
           if (me !== run) return
           over([x], 'heard')
@@ -224,13 +276,16 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
         } else {
           // The device's own voices (and eSpeak NG) pause by themselves between sentences, and would
           // take a moment to start each: all there is so far, in one go.
+          if (wait) { await wait.p; if (me !== run) return }
           const text = queue.map((x) => x.text).join(' ')
           const of = queue
           queue = []
           now = { text, heard: () => 0, stop: () => {}, of }
           const s = v.kind === 'espeak' ? await playSound(await make(text, v, making.signal)) : await system(text, v.voice)
           if (me !== run) { s.stop(); return }
-          now = { text, heard: s.heard, stop: s.stop, of }
+          now = { text, secs: s.seconds || text.length / 15, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, of, begun: true }
+          noted(text, s)
+          if (wait) s.pause?.(); else begun()
           await s.done
           if (me !== run) return
           if (s.error) throw new Error(s.error)
@@ -253,12 +308,13 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
   }
   return {
     add(what, { first = false, ended = null } = {}) {
-      const list = pieces(what, currentLang() || 'en').filter((x) => x.text)
+      // (With its sound, or on its way with it: the pieces it was made in.)
+      const list = (Array.isArray(what) && what[0]?.piece ? what.map((x) => ({ ...x })) : pieces(what, currentLang() || 'en')).filter((x) => x.text)
       if (!list.length) { ended?.('failed'); return }
       if (ended) list.at(-1).ended = ended
       queue = first ? [...list, ...queue] : [...queue, ...list]
       if (!on) go()
-      else if (queue.length <= AHEAD && making && (voice || choice())?.kind === 'natural' && Date.now() - failedAt > FAILED_MS) ahead(voice || choice())
+      else if (queue.length <= AHEAD && making && (voice || choose())?.kind === 'natural' && Date.now() - failedAt > FAILED_MS) ahead(voice || choose())
     },
     stop() {
       if (now) { const part = cutAt(now.text, now.heard()); if (part) said.push(part) }
@@ -269,9 +325,42 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
       const s = now
       now = null
       s?.stop()
+      const w = wait
+      wait = null
+      w?.go()
       state(false, true)
       over(left, 'stopped')
     },
+    hold() {
+      if (wait) return
+      wait = {}
+      wait.p = new Promise((resolve) => { wait.go = resolve })
+      now?.pause?.()
+    },
+    go() {
+      const w = wait
+      if (!w) return
+      wait = null
+      now?.resume?.()
+      begun()
+      w.go()
+    },
+    held: () => !!wait,
+    lately(ms) {
+      const t = performance.now()
+      const out = []
+      for (const x of log) {
+        const left = ms - (x.end == null ? 0 : t - x.end)
+        if (left <= 0) continue
+        const at = Math.min(1, x.heard()) * x.text.length
+        // (Give or take a word: how far it's got is by the length of its sound, not word for word.)
+        const from = x.text.lastIndexOf(' ', Math.max(0, at - left * x.text.length / (x.secs * 1000) - NEAR)) + 1
+        const to = x.text.indexOf(' ', at + NEAR)
+        out.push(x.text.slice(from, to < 0 ? undefined : to))
+      }
+      return out.join(' ')
+    },
+    device: () => own,
     busy: () => on,
     heard: () => [...said, now ? cutAt(now.text, now.heard()) : ''].filter(Boolean).join(' '),
   }
@@ -304,5 +393,7 @@ async function system(text, v) {
   s.speak(u)
   out.heard = () => at / text.length
   out.stop = () => { out.stopped = true; s.cancel() }
+  out.pause = () => s.pause()
+  out.resume = () => s.resume()
   return out
 }

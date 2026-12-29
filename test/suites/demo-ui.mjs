@@ -61,18 +61,32 @@ try {
   // (The demo has its agents, so the places are under More.)
   if (!(await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').count())) await p.click('.rail-nav .rail-more')
   await p.click('.rail-nav .rail-nav-btn[data-place="insights"]')
-  const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /Your agents merged \d+ pull requests/.test(x) && /Your Year/.test(x) && x }, 8000)
-  ok(!!yours && /Agents at Work/.test(yours) && /Worth Trying/.test(yours) && await p.locator('.ip [data-section="days"] .in-col').count() === 7 && !/NaN|undefined|hour week/.test(yours), 'Insights opens at Overview: what a made-up week got done, its days and what\'s worth trying', (yours || '').slice(0, 400))
+  const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /Written (\w+day|\w{3} \d+) by Opus 5\.5, from 91 conversations and 33 meetings/.test(x) && /Your Year/.test(x) && x }, 8000)
+  const parts = await p.locator('.ip .rp > section').evaluateAll((all) => all.map((e) => e.dataset.section))
+  ok(!!yours && parts.join() === 'glance,areas,well,wrong,rules,tries,prompts,meets' && await p.locator('.ip .rp-wrong').count() === 4 && await p.locator('.ip .rp-glance [data-part]').count() === 4 && await p.locator('.ip [data-section="days"] .in-col').count() === 30 && !/NaN|undefined|hour week/.test(yours), 'Insights opens at Overview: a made-up month\'s report in full, then its numbers', [parts, (yours || await p.locator('.ip .ip-body').innerText()).slice(0, 400)])
+  await p.locator('.ip [data-rule="own"] [data-does="rule"]').click()
+  await p.locator('.ip [data-rule="own"] .fd-rule .btn.primary').click()
+  ok(!!(await until(async () => /Saved in acme-shop's memory\./.test(await p.locator('.ip [data-rule="own"][data-saved]').innerText().catch(() => '')), 5000)), 'a rule of the report added there, and said on it', await p.locator('.ip [data-rule="own"]').innerText())
+  for (const [id, n] of [['7', 7], ['90', 0], ['365', 0], ['30', 30]]) {
+    await p.locator(`.ip [data-period="${id}"]`).click()
+    const w = await until(async () => { const x = await p.locator('.ip .nm').innerText(); const k = await p.locator('.ip [data-section="days"] .in-col').count(); return (n ? k === n : /Hours a week/.test(x) && k > 3) && x }, 5000)
+    ok(!!w && !/NaN|undefined/.test(w), `its numbers over ${id} days`, (w || await p.locator('.ip .nm').innerText()).slice(0, 300))
+  }
+  await p.locator('.ip [data-rule="told"] [data-does="rule"]').click()
+  await p.locator('.ip [data-rule="told"] .fd-rule .btn.primary').click()
+  ok(!!(await until(async () => /Saved in acme-shop's memory\./.test(await p.locator('.ip [data-rule="told"][data-saved]').innerText().catch(() => '')), 5000)), 'and one the rules found', await p.locator('.ip [data-section="rules"]').innerText())
+  await p.locator('.ip .in-more-btn').click()
   await p.locator('.ip [data-suggestion="answers"] .mn-more-btn').click()
   await p.locator('.ip [data-suggestion="answers"] .menu button', { hasText: 'Not Now' }).click()
   ok(!!(await until(async () => !(await p.locator('.ip [data-suggestion="answers"]').count()), 4000)), 'and a suggestion put away goes')
   await p.locator('.ip .ip-body').evaluate((e) => { e.scrollTop = 0 })
   await shot(p, `${tag}demo-insights-overview`)
   await p.click('.ip .pane-head [data-view="meetings"]')
-  await p.waitForSelector('.ip [data-section="meetings"] .mi-tiles', { timeout: 8000 }).catch(() => {})
+  await p.waitForSelector('.ip [data-section="meetings"] .nm-figs', { timeout: 8000 }).catch(() => {})
+  ok(/has come up in \d Checkout launch sync meetings in a row/.test(await p.locator('.ip [data-finding="again"]').innerText().catch(() => '')), 'and an action item that keeps coming back')
   await p.click('.mi .in-more-btn').catch(() => {})
   const mi = await p.locator('.mi').innerText().catch(() => '')
-  ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi [data-empty]').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))
+  ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi .fd-none').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))
   // Open Models: its list, with what each needs, filtered as on a computer.
   await p.click('.rail-nav .rail-nav-btn[data-place="models"]')
   await p.waitForSelector('.om .om-row', { timeout: 8000 }).catch(() => {})
@@ -228,7 +242,7 @@ try {
       const num = (sel, re = /^\s*(\d+)/) => { const m = re.exec(document.querySelector(sel)?.textContent || ''); return m ? Number(m[1]) : 0 }
       const head = document.querySelector('.hm-title h2')?.textContent || ''
       // (Home shows one computer's: its heading says so, with every computer's number beside it.)
-      return { head: /need/.test(head) ? num('.hm-all') || num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
+      return { head: /need/.test(head) ? num('.hm-all') || num('.hm-title h2') : null, chip: num(phone ? '.topbar .card-btn-n' : '.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
     }, phone)
     const same = (x) => x.head === x.chip && (phone ? x.tab === x.head : x.side === x.head)
     await until(async () => (await counts()).head != null, 10000)

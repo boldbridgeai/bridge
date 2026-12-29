@@ -203,7 +203,7 @@ export function HandOn({ id, run, onMsg, onDone }) {
 
 // Start an agent on an item: the project it's likely about picked (and why), the agent you start
 // with, on its own branch in a git project, and what it will be told (yours to change). Start.
-function StartAgent({ id, item, onStarted, onCancel }) {
+export function StartAgent({ id, item, onStarted, onCancel }) {
   const [prep, setPrep] = useState(null)
   const [err, setErr] = useState(null)
   const [kinds, setKinds] = useState(null)
@@ -256,6 +256,7 @@ function StartAgent({ id, item, onStarted, onCancel }) {
     <form ref={box} className="mt-start" role="group" aria-label={t('Start an agent')} onSubmit={say(go)}>
       <label className="mt-start-row"><span>{t('Project')}</span>
         <select value={where} onChange={(e) => setWhere(e.target.value)} aria-label={t('Project')}>
+          {!where && <option value="" disabled>{t('Pick a project')}</option>}
           {prep.projects.length > 0 && <optgroup label={t('Likely')}>{prep.projects.map((p) => <option key={p.path} value={p.path}>{p.name} · {why(p.why[0])}</option>)}</optgroup>}
           {rest.length > 0 && <optgroup label={t('Your projects')}>{rest.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}</optgroup>}
           <option value=":other">{t('Another folder…')}</option>

@@ -767,7 +767,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       case 'write.failed': { const w = e.change ? st.writes.get(e.change) : null; if (w && w.state !== 'applied') Object.assign(w, { state: 'failed', error: e.error || null }) } break
       // (A bot that only reads, handing a change to files on to the bot that makes them.)
       case 'handed': Object.assign(q, { state: 'handed', handed: e.to || null }); break
-      case 'change.proposed': q.change = { mode: e.mode, branch: e.branch, base: e.base, files: e.files || [], stat: e.stat || '', diffFile: e.diffFile || null, diff: e.diff || '', dir: e.dir || null, top: e.top || null, remote: e.remote || null, from: e.from || null, pr: null, sid: e.sid || null, before: e.before || null, head: e.head || null }; break
+      case 'change.proposed': q.change = { mode: e.mode, branch: e.branch, base: e.base, files: e.files || [], stat: e.stat || '', diffFile: e.diffFile || null, diff: e.diff || '', diffChars: e.diffChars ?? null, dir: e.dir || null, top: e.top || null, remote: e.remote || null, from: e.from || null, pr: null, sid: e.sid || null, before: e.before || null, head: e.head || null }; break
       case 'change.approved': if (q.change) q.change.approved = { by: e.by, at: e.at }; break
       case 'change.failed': if (q.change) q.change.failed = e.error; q.problem = oneLine(e.error, 300); break
       case 'pr.opened': if (q.change) q.change.pr = { url: e.url, number: e.number || null }; break
@@ -2140,7 +2140,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       for (const f of said.files) {
         let holds = null
-        try { holds = botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
+        try { holds = await botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
         if (holds) { blocked.push({ name: f.name, why: holds }); continue }
         fs.writeFileSync(path.join(dir, f.name), f.content, { mode: 0o600 })
         outFiles.push({ name: f.name, size: Buffer.byteLength(f.content) })
@@ -2162,7 +2162,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         const got = await changes.collect({ ...tree, dir: h.cwd || tree.dir }, { checked, message: `${bot.name}: ${oneLine(q.text, 60)}\n\nAsked by ${q.from?.name || 'someone'} in ${where(q.place)} (${labelOf(q)}), made by ${bot.name}, ${ownerName(bot)}'s bot in Bridge AI.` })
         if (got.changed) {
           const diffFile = b.trace.keep('changes', `${q.id}-${q.runs.length}.diff`, got.diff)
-          record(id, 'change.proposed', at(q, { mode: bot.changes, branch: tree.branch, base: tree.base, files: got.files.slice(0, 200), stat: got.stat, diffFile, diffHash: keyOf(got.diff), diff: clip(got.diff, 4000), dir: h.cwd || tree.dir, top: tree.top, remote: tree.remote, from: tree.from, ...(s ? { sid: s.id, before: run.change?.start || null, head: got.head || null } : {}) }))
+          record(id, 'change.proposed', at(q, { mode: bot.changes, branch: tree.branch, base: tree.base, files: got.files.slice(0, 200), stat: got.stat, diffFile, diffHash: keyOf(got.diff), diff: clip(got.diff, 4000), diffChars: got.diff.trim().length, dir: h.cwd || tree.dir, top: tree.top, remote: tree.remote, from: tree.from, ...(s ? { sid: s.id, before: run.change?.start || null, head: got.head || null } : {}) }))
           holdChange = true
         } else if (!s) await changes.tidy({ ...tree, dir: h.cwd || tree.dir })
       } catch (e) {
@@ -3997,7 +3997,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (got.kind === 'file') {
       const st = await fs.promises.stat(got.real).catch(() => null)
       if (!st) return no('it isn\'t there any more')
-      if (st.size <= 25 * 1048576) { const holds = botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
+      if (st.size <= 25 * 1048576) { const holds = await botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
     }
     const made = !!boxReal && botattach.within(got.real, boxReal)
     if (made && got.kind !== 'file') return no('only a file it made goes, not a folder')
@@ -4203,6 +4203,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       : q.share?.state === 'waiting' ? { kind: 'share', q: q.id }
       : q.state === 'answering' && q.ask ? { kind: 'limit', q: q.id }
         : q.state === 'screened' ? { kind: 'screen', q: q.id } : null)
+  // Whether the diff said of a change is only its start (one from before diffChars: as long as it's cut to).
+  const diffIsCut = (c) => (c.diffChars != null ? c.diffChars > String(c.diff || '').length : String(c.diff || '').length > 3900)
   const pushView = (p) => (p ? { id: p.id, title: p.title, summary: p.summary, head: p.head, code: String(p.head || '').slice(0, 8), branch: p.branch, files: p.files || [], stat: p.stat || '', state: p.state, at: p.at, by: p.by || null, pr: p.pr || null, error: p.error || null } : null)
   async function sessionItem(s, up) {
     const bot = keptOf(s.bot)
@@ -4347,7 +4349,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       draft: q.draft ?? null, needsOwner: !!q.needsOwner, why: q.why || null, problem: q.problem || null, refused: q.refused || null, sources: q.sources || [],
       auto: !!q.auto, edited: !!q.edited, held: !!q.held, told: !!q.told, sentText: q.sentText || null, sentAt: q.sentAt || null, decidedAt: q.decidedAt || null,
       files: (q.outFiles || []).map((f) => ({ name: f.name, size: f.size, ...(f.from ? { from: f.from } : {}), ...(f.kept ? { kept: f.kept } : {}) })), warn: q.warn || null, try: !!q.try, queued: q.state === 'queued' || q.state === 'starting', stopped: q.state === 'stopped', ownerAsked: !!q.ownerAsked,
-      change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff, files: q.change.files, pr: q.change.pr, approved: !!q.change.approved, failed: q.change.failed || null } : null,
+      change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff, diffCut: diffIsCut(q.change), files: q.change.files, pr: q.change.pr, approved: !!q.change.approved, failed: q.change.failed || null } : null,
       attached: (q.files || []).map((f) => ({ name: f.name, size: f.size })),
       limit: waitsAtLimit(q) ? limitView(q) : null,
       // (A change to files, a request held before it started, a question handed on to another bot.)
@@ -4813,6 +4815,17 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return [...b.st.writes.values()].reverse().map((w) => { const q = b.st.questions.get(w.q); return { ...writeView(w), asked: q?.text ?? null, from: q?.from || null, place: q?.place || null, conv: q?.conv || null } })
     },
     undoWrite,
+    // The whole diff of a change that waits for you (its view has the start of it): the one kept beside
+    // the record, or null when it isn't there any more.
+    changeDiff(qid) {
+      for (const b of bots.values()) {
+        const c = b.st.questions.get(String(qid || ''))?.change
+        if (!c) continue
+        const d = c.diffFile ? b.trace.readKept(c.diffFile)?.toString('utf8') ?? null : null
+        return d && d.length >= changes.DIFF_MAX ? `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})` : d
+      }
+      return null
+    },
     async write(id, cid) {
       const b = bots.get(id)
       const w = b?.st.writes.get(String(cid || ''))

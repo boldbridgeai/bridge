@@ -1,0 +1,21 @@
+/* The one card's button at the start of a phone's top bar (PhoneButton.jsx). */
+.card-btn { position: relative; flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; min-width: 40px; padding: 0 8px; margin-left: -6px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); color: var(--ink); font-size: 14px; }
+.card-btn:active, .card-btn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.card-btn-mark { position: relative; display: grid; }
+.card-btn-mark img { display: block; width: 24px; height: 24px; border-radius: 7px; }
+.card-btn-work { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--working); box-shadow: 0 0 0 2px var(--pane-2); }
+.card-btn-n { min-width: 9px; padding-right: 3px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--needs); }
+.card-btn-time { display: inline-flex; align-items: center; gap: 6px; padding-right: 3px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card-btn-time > i { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; }
+.card-btn.paused .card-btn-time > i { background: var(--ink-3); }
+/* On a theme's own frame (Forest's green bar, a wallpaper): the count filled as the top bar's chip is, the
+   dot in the frame's ink, and the frame's own shade while it's open. A color of their own wouldn't read there. */
+:root[data-chrome] .card-btn-n { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 13px; line-height: 20px; text-align: center; background: var(--needs-fill); color: #fff; }
+:root[data-chrome] .card-btn-work { background: var(--ink); box-shadow: 0 0 0 2px var(--chrome); }
+:root[data-chrome] .card-btn:active, :root[data-chrome] .card-btn[aria-expanded="true"] { border-color: var(--ink-3); background: var(--pane-3); }
+
+/* The card, under the bar: the page behind it dimmed, and a tap there closes it. */
+.card-back { position: fixed; inset: 0; z-index: 140; padding: calc(var(--safe-top, 0px) + 58px) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); background: rgb(10 14 22 / .32); display: flex; justify-content: center; align-items: flex-start; }
+html[data-theme="dark"] .card-back { background: rgb(0 0 0 / .5); }
+.card-back > .gcard { max-width: 460px; --gc-max: calc(100dvh - var(--safe-top, 0px) - 58px - 12px - env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: no-preference) { .card-back { animation: card-back .12s ease-out; } @keyframes card-back { from { background-color: transparent; } } }

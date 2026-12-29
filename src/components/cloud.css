@@ -11,6 +11,7 @@
 .state-tag.st-failed { color: #e34948; background: color-mix(in srgb, #e34948 12%, transparent); }
 .cloud-note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); background: var(--pane-2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
 .cloud-note.warn { color: var(--needs); }
+.blocked-screen.cloud-allows { margin: 0 12px 10px; border-radius: 8px; }
 .cloud-ask { display: flex; align-items: center; gap: 12px; padding: 0 12px 11px; }
 .cloud-ask p { margin: 0; flex: 1; min-width: 0; font-size: 13px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cloud-composer textarea:disabled { opacity: .55; }

@@ -122,7 +122,6 @@ const apps = native
       name: (n) => native.post({ type: 'name', name: n }),
       paired: () => {}, // the app saves it with the pairing
       other: () => false, // a link to another relay pairs right here (setRelay)
-      activity: (state) => native.post({ type: 'activity', state }),
     }
   : android
     ? {
@@ -669,8 +668,13 @@ shared = sharedOf(native ? native.shared : (() => { try { return JSON.parse(wind
 
 // ---------- agents at work, on the lock screen (the apps) ----------
 // Bridge AI tells this page about its agents (bridgeRelay.activity). While any are working or
-// waiting on you, the apps show them on the lock screen: a Live Activity on iPhone, a notification
-// on Android. The ones that ran meanwhile stay on it as finished, until all are done.
+// waiting on you, the Android app shows them on the lock screen, in a notification it keeps current.
+// The ones that ran meanwhile stay on it as finished, until all are done.
+// Not on an iPhone: iOS stops the app soon after it's left, so its card (a Live Activity) said how
+// things were then, and the Mac it's paired with showed it in its menu bar, beside Bridge AI's own icon
+// (mobile/LOCK-SCREEN-CARD.md). One left up goes here: the app takes down every card that isn't the
+// named computer's, and puts up none for a state that's over.
+if (native) native.post({ type: 'activity', state: { computer: '', working: 0, blocked: 0, finished: 0, agents: [], ended: true } })
 const lock = { agents: new Map(), sent: '', session: undefined }
 function activity(agents, view) {
   if (!apps?.activity || !Array.isArray(agents) || away) return // what it last sent isn't news
@@ -720,10 +724,17 @@ function activity(agents, view) {
 
 // The lock screen card was tapped: show that agent.
 let openOnLoad = null
+let talkOnLoad = false
 window.bridgeOpenAgent = (paneId) => {
   const w = appShown && $('app').contentWindow
   if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
   else openOnLoad = paneId
+}
+// Talk, listening at once (bridgeai://talk: a widget, the lock screen, a shortcut).
+window.bridgeOpenTalk = () => {
+  const w = appShown && $('app').contentWindow
+  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-talk'))
+  else talkOnLoad = true
 }
 
 // ---------- the link ----------
@@ -1139,6 +1150,7 @@ async function onData(buf) {
     try { done = await phoneFinish(state, paired.device, msg, { hostKey: paired.hostKey, pair }) } catch (e) { return refused(paired.hostKey ? 'not-checked' : e.message) }
     clearTimeout(helloTimer)
     session = done.session
+    linkChanged()
     // First, sealed: what this phone says about itself (the computer believes nothing in the clear).
     send(K.ABOUT, 0, { name: deviceName() }).catch(() => {})
     answers = msg.ping === 1
@@ -1405,8 +1417,12 @@ function movedAway(m) {
   $('pair-again').hidden = false
 }
 
+// Whether the computer can be reached, for what's going on in Bridge AI's page (a conversation: src/voice/link.js).
+const linkSubs = new Set()
+function linkChanged() { for (const f of [...linkSubs]) try { f() } catch { linkSubs.delete(f) /* its page is gone */ } }
 function dropSession(msg) {
   session = null
+  linkChanged()
   waiting = null
   clearTimeout(holding)
   holding = null
@@ -1762,6 +1778,8 @@ const computersApi = {
 }
 window.bridgeRelay = {
   WebSocket: RelaySocket,
+  // up(): connected to it now. ask(): it seems to have gone quiet, so it's asked now, not in a while.
+  link: { up: () => !!session, ask: () => askComputer(), subscribe: (f) => { linkSubs.add(f); return () => linkSubs.delete(f) } },
   activity,
   unpair: async () => { await pairing.del(); await offline.clear(); reloadPage() },
   // What this phone sent while the computer was offline, and how each is doing (offline.js).
@@ -1928,8 +1946,9 @@ function showApp() {
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
-  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : `/${location.search}`
+  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
   openOnLoad = null
+  talkOnLoad = false
   const n = ++shown
   const load = () => {
     if (!appShown || n !== shown) return

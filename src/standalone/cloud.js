@@ -34,7 +34,7 @@ export function cloudApi(f, { keys, mute }) {
   on('GET', '/cloud/agents/:pane', ({ p, query }) => f.open(f.need(p.pane), { fresh: query.get('refresh') === '1' }))
   on('POST', '/cloud/agents/:pane/send', ({ p, body }) => f.send(f.need(p.pane), body?.text))
   on('POST', '/cloud/agents/:pane/stop', ({ p }) => f.stop(f.need(p.pane)))
-  on('POST', '/cloud/agents/:pane/approve', ({ p }) => f.approve(f.need(p.pane)))
+  on('POST', '/cloud/agents/:pane/approve', ({ p, body }) => f.approve(f.need(p.pane), body?.key))
   on('POST', '/cloud/agents/:pane/seen', ({ p }) => f.seen(f.need(p.pane)))
   on('DELETE', '/cloud/agents/:pane/held/:id', ({ p }) => f.dropHeld(f.need(p.pane), p.id))
   on('DELETE', '/cloud/agents/:pane', ({ p }) => f.remove(f.need(p.pane)))

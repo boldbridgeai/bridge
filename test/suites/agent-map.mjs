@@ -139,7 +139,7 @@ try {
   await until(async () => {
     const pub = (await c.api('/needs-you')).items.find((i) => i.paneId === fin.paneId && !i.machine && i.qid)
     if (!pub) return tries.length > 0 // gone since: it took after all
-    const r = await c.api('/needs-you/answer', { paneId: pub.paneId, seq: pub.seq, qid: pub.qid, n: '1' })
+    const r = await c.api('/needs-you/answer', { paneId: pub.paneId, seq: pub.seq, qid: pub.qid, n: '1', shown: pub.whole })
     tries.push(r.ok ? 'ok' : [r.why, r.what].filter(Boolean).join(': '))
     return r.ok
   }, 30000, 600)
