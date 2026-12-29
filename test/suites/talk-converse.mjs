@@ -482,7 +482,7 @@ try {
         if (r.request().method() === 'POST') { o.posts++; return r.fulfill({ json: { ok: true, paneId: chief, turn: `m${o.posts}`, at: 1000 } }) }
         return r.fulfill({ json: { chief: { paneId: chief, status: 'idle', queued: 0 }, sends: o.sends, reports: o.reports } })
       })
-      await ctx.route('**/api/talk/sends/*', (r) => { o.did.push(r.request().postDataJSON().do); return r.fulfill({ json: { sends: o.sends } }) })
+      await ctx.route('**/api/talk/sends/*', (r) => { o.did.push(r.request().postDataJSON().do); if (o.did.at(-1) === 'ask') o.sends = o.sends.map((s) => ({ ...s, waits: true })); return r.fulfill({ json: { sends: o.sends } }) })
     } })
     const home = T.p.locator('.mt-home')
     await until(async () => { await T.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return home.isVisible() }, 10000, 1000)
@@ -501,11 +501,12 @@ try {
     o.reports = [{ id: 'mr', texts: ['The billing helper finished the export.'] }]
     await sleep(6000)
     ok((T.voice.asked?.length || 0) === n, 'nothing is read aloud into it, a send or a report', T.voice.asked?.slice(n))
-    ok(!o.did.some((x) => x !== 'wait') && await T.p.locator('.talk-card').getByRole('button', { name: /Stop/ }).first().isVisible(), 'the send that can\'t be said isn\'t told as said (the computer holds it), with Stop in the card', o.did)
+    ok(o.did.includes('ask') && !o.did.includes('said') && /For travel: Look at flights\s*Not sent yet\. It waits for you to press Send now or Stop\./.test(await card()), 'the send that can\'t be said waits for a press, and the card says so', [o.did, await card()])
     ok(/billing helper finished/.test(await card()), 'and the report is in the card')
     await shot(T.p, 'talk-converse-meeting-send')
     await T.p.locator('.mt-recbar button', { hasText: 'Pause' }).first().click()
-    ok(!!(await until(() => T.voice.asked?.slice(n).some((x) => /Sending to travel/.test(x)), 6000, 50)), 'the recording paused: the send is said then, before it goes', T.voice.asked?.slice(n))
+    await sleep(1500)
+    ok(!o.did.includes('said') && /Not sent yet/.test(await card()), 'the recording paused: it still waits', o.did)
     o.sends = []
     await T.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
     await T.close()

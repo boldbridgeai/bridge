@@ -38,7 +38,7 @@ import { createRequire } from 'node:module'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServiceWorker, phoneNotes, phoneSaw, asPerson, TEST, ROOT, OUT, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, done } = checks('talk-chief')
-const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const part = async (name, fn) => { if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
 // ---------- shared/talk/words.js on its own ----------
 const { saysEnd, saysStop, saysNo, onlyNo } = await import('../../shared/talk/words.js')
@@ -666,11 +666,13 @@ try {
     const oE = await cE
     ok(/said stop, so it wasn't sent/.test(oE.out) && !(await queued(pay)).some((x) => x.startsWith('Run the slow test')) && await p.locator('.talk-card[role=dialog]').count() === 1, 'Esc while it\'s held: not sent, the conversation still open', oE.out)
     // Send now, from the other window.
+    await p.evaluate(() => { window.__sayMs = 6000 }) // (not heard yet: only the press can send it)
     const c2 = bridge('send', pay, 'Run the invoice test')
     await until(() => elsewhere.count(), 8000, 100)
     await elsewhere.first().locator('button', { hasText: 'Send now' }).click()
     const o2 = await c2
-    ok(o2.code === 0 && o2.ms < 2600 && (await queued(pay)).some((x) => x.startsWith('Run the invoice test')), 'Send now (from another window): sent at once', o2)
+    ok(o2.code === 0 && o2.ms < 5000 && (await queued(pay)).some((x) => x.startsWith('Run the invoice test')), 'Send now (from another window): sent at once', o2)
+    await p.evaluate(() => { window.__sayMs = 300 })
     // Said "stop".
     const c3 = bridge('send', pay, 'Delete the old tests')
     await row.first().waitFor({ timeout: 8000 })
@@ -721,6 +723,7 @@ try {
     await p.evaluate(() => window.__talking(false))
     ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 30000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
     await c6
+    for (const x of await sends()) await person(`/talk/sends/${x.id}`, { do: 'stop' }) // (never heard, so not sent: its row closed)
     await p.unroute(/\/api\/talk\/sends\//)
     // One nobody heard never goes by itself: the voice fails, or End is pressed while it's said.
     const talk = async (words) => {
@@ -754,7 +757,7 @@ try {
     ok(!!(await until(async () => /Not sent: nobody pressed Send now or Stop for five minutes\./.test(await elsewhere.first().innerText()), 4000, 50)) && await p.locator('.talk-only-sends').count() === 1, 'and every card says so')
     await shot(p, `${tag}talk-chief-unsent`)
     await elsewhere.first().locator('button', { hasText: 'Close' }).click()
-    ok(!!(await until(async () => !(await elsewhere.count()) && !(await p.locator('.talk-only-sends').count()), 4000, 50)), 'till it\'s closed, everywhere')
+    ok(!!(await until(async () => !(await elsewhere.count()) && !(await p.locator('.talk-only-sends').count()), 4000, 50)), 'till it\'s closed, everywhere', [await sends(), await p.locator('.talk-card').innerText().catch(() => null)])
     await p.evaluate(() => { window.__sayMs = 300 })
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
