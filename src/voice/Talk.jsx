@@ -301,6 +301,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
       {!s.ended && (
         <div className="tk-acts">
           {c.lost ? <button type="button" className="btn" onClick={micAgain}><Icon name="repeat" size={14} /> {t('Try again')}</button>
+            : c.paused === 'call' ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Talk Anyway')}</button>
             : c.asking || c.leaving != null ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Keep going')}</button>
               : <button type="button" className={`btn tk-mute${c.muted ? ' on' : ''}`} aria-pressed={!!c.muted} disabled={!!c.paused} onClick={() => muteTalk(!c.muted)}><Icon name={c.muted ? 'mic' : 'mic-off'} size={14} /> {c.muted ? t('Unmute') : t('Mute')}</button>}
           {c.half && c.state === 'speaking' && !s.sends.length && <button type="button" className="btn talk-stop" onClick={stopVoice}><Icon name="stop" size={12} /> {t('Stop')}</button>}
@@ -325,14 +326,14 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
   // (In the desktop app: the same, small, over other apps while its microphone is on, or lost. Not while a dictation or a
-  // meeting has it.)
+  // meeting has it; paused for a call, it's there to say so, with Talk Anyway.)
   const c = s.conv
-  const over = !phone && (c ? !c.paused : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
+  const over = !phone && (c ? !c.paused || c.paused === 'call' : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
   const overState = c ? stateOf(s) : 'listening'
   const overLabel = c ? labelOf(s) : t('Listening')
   const overLine = over ? (c ? convLine(s, c) : s.sends.some((x) => !x.waits) ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
   useEffect(() => {
-    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
+    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), anyway: c?.paused === 'call', sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.app])

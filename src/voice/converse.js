@@ -99,7 +99,7 @@ export function converse(o) {
   let pcm = null
   let over = false
   let muted = false
-  let paused = null // 'meeting' | 'dictation' | 'talk' | 'unseen'
+  let paused = null // 'meeting' | 'dictation' | 'talk' | 'call' | 'unseen'
   let lost = null // why the microphone is gone
   let half = null // listens only once it has finished speaking: 'cant' (the browser), 'voice' (whose voice), 'heard' (it heard itself)
   let turn = null // what's being said now
@@ -505,8 +505,8 @@ export function converse(o) {
     if (!still && !muted && !paused && !held && now - goneAt > BACK_MS && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
       askStill()
     }
-    // (Paused for something else, it waits for that to end.)
-    const busy = (paused && paused !== 'unseen') || still || turn || held || voice.busy() || o.sends().length || gone
+    // (Paused for something else, it waits for that to end; for a call, a few minutes for Talk Anyway.)
+    const busy = (paused && paused !== 'unseen' && paused !== 'call') || still || turn || held || voice.busy() || o.sends().length || gone
     if (busy) last = now
     const most = muted || paused ? AWAY_MS : o.working() || reading ? quietMs * 2 : quietMs
     const left = most + leaveMs - (now - last)

@@ -212,6 +212,7 @@ let meeting = false
 // server/listening.js), or a call app has ('call': its name in st.call; the others' voices aren't yours): a conversation pauses, it never listens by itself, nothing's read into it, and what it had
 // begun to hear goes nowhere. Holding Talk is still yours to do.
 let elsewhere = null
+let callOk = null // the app whose call Talk Anyway was pressed for: till the conversation ends
 let talkWas = false // ('talk' there from before the conversation here)
 export function setListening(what = null, by = null, call = null, at = 0) {
   if (by === micId) myAt = at
@@ -219,7 +220,7 @@ export function setListening(what = null, by = null, call = null, at = 0) {
   newest()
   // (A browser with a microphone open may be this very page, so there only an app's call counts.)
   const app = call && onThisComputer() && (desktopApp() || !call.browser) ? call.app : null
-  const now = (by === micId ? null : what) || (app ? 'call' : null) // (this page's own: known here already)
+  const now = (by === micId ? null : what) || (app && app !== callOk ? 'call' : null) // (this page's own: known here already)
   if ((st.call || null) !== app) set({ call: app })
   if (now === elsewhere) return
   elsewhere = now
@@ -322,6 +323,7 @@ function ended(why) {
   if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(why); return }
   conv?.stop()
   conv = null
+  if (why !== 'working') askAgain()
   set({ conv: null, ended: why })
   // (What was about to go doesn't, by itself: nothing hears a "stop" now. Taken over, it's the other device's to say,
   // and the rest isn't read into its microphone.)
@@ -341,7 +343,15 @@ function ended(why) {
   if (why !== 'working') close()
 }
 export const muteTalk = (on) => conv?.mute(on)
-export const stayTalking = () => conv?.stay()
+// Keep going; or, paused for a call, Talk Anyway: it listens and speaks as ever, whatever that app has a microphone for.
+export function stayTalking() {
+  if (conv?.paused() !== 'call') { conv?.stay(); return }
+  callOk = st.call
+  elsewhere = null
+  pauses()
+}
+// (The conversation over, so is that: the next one asks again.)
+function askAgain() { if (callOk && st.call === callOk && !elsewhere) elsewhere = 'call'; callOk = null }
 export const micAgain = () => conv?.again()
 function dropFollow() {
   const m = micState()
@@ -382,6 +392,7 @@ export function endTalk(why = null) {
   clearTimeout(closing)
   conv?.stop()
   conv = null
+  askAgain()
   pressed = 0
   later = []
   const goes = (s) => bye && announced.has(s.id) && !askedToWait.has(s.id)
