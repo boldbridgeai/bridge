@@ -700,6 +700,33 @@ await part('two sides, with a provider\'s key', async () => {
   } finally { await s.kit.stop?.(); await model.close() }
 })
 
+// The same, as it happens: Codex started in Work's space, and its tab moved to another while it's open.
+await part('moved while it\'s open', async () => {
+  const model = await reportModel({ write: plainly }), WORK = 'claude-aaaa0001'
+  const s = await begin('moved', model, ({ home, data }) => {
+    fs.mkdirSync(path.join(home, 'code', 'dock'), { recursive: true })
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true }); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'stand-in' } }))
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' } }))
+  })
+  try {
+    s.kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8')); await s.kit.api('/agents/catalog?fresh=1')
+    const fleet = () => s.kit.api('/fleet'), agent = (id) => until(async () => (await fleet()).agents?.find((x) => x.paneId === id && x.sessionId), 40000, 300)
+    const a = await s.kit.api('/agents/launch', { kind: 'codex', cwd: path.join(s.home, 'code', 'dock'), prompt: 'Look at the quoll table', label: 'One', newSpace: 'Office' })
+    const office = await until(async () => (await fleet()).workspaces?.find((x) => x.label === 'Office'), 30000)
+    await s.kit.api(`/workspaces/${encodeURIComponent(office.id)}/account`, { kind: 'claude', account: WORK })
+    const is = await agent(a.paneId)
+    // (Looked at each half a minute with nobody's window open.)
+    await new Promise((go) => setTimeout(go, 33000))
+    await s.kit.api(`/tabs/${encodeURIComponent(is.tabId)}/move`, { newSpace: 'Garden' })
+    ok(!!await until(async () => (await fleet()).agents?.find((x) => x.sessionId === is.sessionId && x.workspace === 'Garden'), 20000, 300), 'Codex\'s tab, moved to another space', (await fleet()).agents?.map((x) => [x.sessionId, x.workspace]))
+    await new Promise((go) => setTimeout(go, 33000))
+    let j = null
+    await s.kit.restart(() => { j = read(path.join(s.kit.data, 'activity.json')) })
+    const w = j?.where?.[`codex:${is.sessionId}`]
+    ok(eq(w?.s.map((x) => [x[1], x[2] || '']).filter(([n, on]) => n !== 'Office' || on), [['Office', WORK], ['Garden', '']]), 'its conversation is known to have been in both', w || j)
+  } finally { await s.kit.stop?.(); await model.close() }
+})
+
 await part('each week that fails', async () => {
   const model = await reportModel({ write: plainly })
   const s = await begin('weekly', model, ({ home }) => { for (let i = 0; i < 4; i++) talk(home, path.join(home, 'code', 'harbor'), 1 + i, [[`Fix the page ${i + 1}`], ['No, it is still broken'], ['Good, keep that']]) }, { env: { BRIDGE_MYTIME_WEEKS_MS: '1200' } })
