@@ -117,7 +117,7 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     await w.go()
     const { p } = w
     ok(await p.locator('.rp-side .ch-btn').count() === 1 && await w.says(p.locator('.rp-side .ch-btn')) === 'Personal', 'one small picker, by the account\'s own name', await w.says(p.locator('.rp-end')))
-    ok(/1 conversation isn't in any report: it ran on two accounts, or Bridge AI can't tell which\./.test(await w.says(p.locator('.rp-head'))), 'and one that ran on both is in neither, which is said', await w.says(p.locator('.rp-head')))
+    ok(await w.says(p.locator('.rp-head [data-unknown]')) === '1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s. 1 was in spaces or on accounts of more than one side.', 'and one that ran on both is in neither, which is said, with why', await w.says(p.locator('.rp-head')))
     await w.press(w.row.locator('[data-write="first"]'))
     await visible(w.dlg.locator('[data-goes]'))
     ok(/Claude Code is asked on your account Personal, and on no other\./.test(await w.says(w.dlg)) && /Keys and passwords Bridge AI recognizes are taken out first/.test(await w.says(w.dlg)), 'what goes: through which account, and that recognized keys are taken out', await w.says(w.dlg))

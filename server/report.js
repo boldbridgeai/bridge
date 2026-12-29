@@ -94,7 +94,7 @@ const readable = (sessions, { on, from } = insights.words()) => sessions.flatMap
   if (!(s.active >= 60000) || !(s.you >= 2) || talk.length < 2) return []
   return [{ s, key: `${s.kind}:${s.sessionId}`, sid: s.sessionId, kind: s.kind, label: insights.labelOf(s.kind), place: s.place || insights.placeName(s.cwd), dir: insights.folderOf(s.cwd), cwd: s.cwd, file: s.file || null, start: s.start, end: s.end, active: s.active, name: clip(plain(s.prompts?.[0]) || s.place, 90), talk, mergedIds: Object.keys(s.made?.m || {}), merged: Object.keys(s.made?.m || {}).length, prs: Object.keys(s.made?.o || {}).length, commits: Object.keys(s.made?.c || {}).length }]
 })
-const talksOf = (sessions, side) => { const at = sides.sorter(); return readable(sessions).filter((c) => at(c.s) === side.id).sort((a, b) => a.end - b.end).map(({ s, ...c }, i) => ({ ...c, id: `c${i + 1}` })) }
+const talksOf = (sessions, side) => { const at = insights.whose(); return readable(sessions).filter((c) => at(c.s) === side.id).sort((a, b) => a.end - b.end).map(({ s, ...c }, i) => ({ ...c, id: `c${i + 1}` })) }
 // (Your words are read with their times from 3.31 on: a list kept from before has none of them yet.)
 const sigOf = (c) => crypto.createHash('sha1').update(JSON.stringify(c.talk.map((x) => [x[1], x[2]]))).digest('hex').slice(0, 16)
 const unread = (talks, all) => talks.filter((c) => all[c.key]?.sig !== sigOf(c))
@@ -415,16 +415,17 @@ export async function view({ side: at = null, acted = [] } = {}) {
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
   const is = SET(side.id)
   // Which sides there are to choose between: those with a conversation or a report on them.
-  const at_ = sides.sorter(all), readsAll = all.length > 1 ? readable(scan.sessions) : []
+  const at_ = insights.whose(all), readsAll = all.length > 1 ? readable(scan.sessions) : []
   const n = new Map()
-  for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1) }
+  let two = 0
+  for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1); if (k === null && at_.why(c.s) === 'two') two++ }
   const list = all.length > 1 ? all.filter((x) => x.id === side.id || n.get(x.id) || kept(x.id)).map((x) => ({ id: x.id, name: x.name })) : []
   return {
     report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null,
     ...(is.weekly && (is.tries?.n || 0) > WAITS.length && !jobs.has(side.id) ? { gaveUp: is.tries.at } : {}),
     ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null, on: { writes: r.ran?.writes.on || null, takes: r.ran?.takes.on || null } } } : {}),
     words: insights.words().on, reads: mine.length, new: r ? mine.filter((c) => c.end > Date.parse(r.at)).length : null, old: side.id === sides.MAIN && before ? { at: before.generatedAt } : null,
-    side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null) } : {}),
+    side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null), two } : {}),
   }
 }
 export function choice({ side = null, weekly, asked } = {}) {
