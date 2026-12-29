@@ -352,12 +352,13 @@ export function routes(app, wrap, o) {
   app.post('/api/insights/story/rule', wrap(async (req) => {
     await person(req)
     const is = report.ruleAt(req.body?.i, sideOf(req).id)
-    if (!is || is.at !== String(req.body?.at || '')) throw fail('That isn\'t in the report any more', 404)
+    // (was: the rule as it was shown, so the one kept is that one, whatever has gone from the report since.)
+    if (!is || is.at !== String(req.body?.at || '') || (req.body?.was != null && String(req.body.was) !== is.x.text)) throw fail('That isn\'t in the report any more', 404)
     const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 200)
     if (!text) throw fail('Say what the rule is', 400)
     const { to } = await keepRule(req, is.x.where ? [is.x.where] : [], text, projMemory.canKeep(req))
     const saved = { ...to, text }
-    report.ruleSaved(req.body.i, is.at, { ...saved, at: new Date().toISOString() }, sideOf(req).id)
+    report.ruleSaved(is.x.text, is.at, { ...saved, at: new Date().toISOString() }, sideOf(req).id)
     return { ...(await story(req)), saved }
   }))
   // Kept as a rule: in the memory of each of these places, or in About You with none. -> { to: where it
