@@ -438,6 +438,8 @@ await part('whose conversations', async () => {
     const all = JSON.stringify(value), n = (await s.me('/insights/you')).spans['30'].agents.sessions
     ok(n >= 4, 'and the time they took still counts', [n, all.slice(0, 80)])
     ok(!/omar\.haddad|priya@|Priya|kestrel\.example/i.test(sent) && /Kestrel weekly/.test(sent), 'nobody\'s name or address goes with a meeting', /.{0,60}(omar\.haddad|priya).{0,30}/i.exec(sent)?.[0])
+    const says = ['README.md', 'shared/manual.md'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).filter((x) => /your meetings were called, who was in them/.test(x) || !/your meetings were called and their action items, not who was in them/.test(x))
+    ok(!says.length, 'which is what the README and the manual say', says.length)
     ok(/Kestrel/.test(JSON.stringify(v.report)) && /bilby/.test(JSON.stringify(v.report)), '(a meeting and a message are in the report)', v.report.dropped)
 
     // Gone, and gone from it at the next look, on the disk too.
