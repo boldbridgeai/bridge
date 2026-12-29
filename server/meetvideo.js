@@ -21,7 +21,8 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { DATA, IS_MAC, IS_WIN, writeFileAtomic } from './paths.js'
 import { freeBytes } from './machine.js'
-import { elapsed } from './meetings.js'
+import { elapsed, trashHome } from './meetings.js'
+import * as trash from './trash.js'
 import { SIZES as MADE_AT, BEFORE } from '../shared/screensizes.js'
 
 const DIR = path.join(DATA, 'meetings')
@@ -264,11 +265,33 @@ export function remove(id, vid) {
     const v = list(id).find((x) => x.id === String(vid))
     if (!v) throw new Error('No such video')
     if (v.state === 'recording') throw new Error('It\'s still recording. Stop watching the screen first.')
-    await fs.promises.rm(file(id, vid), { force: true })
-    save(id, all(id).filter((x) => x.id !== v.id))
-    return { ok: true }
+    const vs = all(id)
+    const n = vs.findIndex((x) => x.id === v.id)
+    const f = path.basename(file(id, vid))
+    const e = trash.put('video', { title: meetingOf(id)?.title || '', data: { meeting: id, of: meetingOf(id)?.title || '', video: vs[n], n, file: fs.existsSync(path.join(dirOf(id), f)) ? f : null } })
+    trash.orNot(e, gone)
+    return { ok: true, kept: e.id }
   })
 }
+function gone(e) {
+  const { meeting: id, video } = e.data
+  if (meetingOf(id) && all(id).some((x) => x.id === video.id)) save(id, all(id).filter((x) => x.id !== video.id))
+  trash.finished(e.id)
+}
+trash.register('video', {
+  root: () => path.join(DIR, '.trash'),
+  files: (e) => (e.data.file ? [{ from: path.join(dirOf(e.data.meeting), e.data.file), to: e.data.file }] : []),
+  finish: gone,
+  can: trashHome,
+  back: (e, dir) => inLane(`${e.data.meeting}/${e.data.video.id}`, async () => {
+    const { meeting: id, video, n, file: f } = e.data
+    if (f && fs.existsSync(path.join(dir, f))) trash.move(path.join(dir, f), path.join(dirOf(id), f))
+    const vs = all(id)
+    if (!vs.some((x) => x.id === video.id)) { vs.splice(Math.min(Math.max(n, 0), vs.length), 0, video); save(id, vs) }
+    return { meeting: id }
+  }),
+  view: (e) => ({ of: e.data.of, meeting: e.data.meeting, seconds: e.data.video.seconds || 0 }),
+})
 
 // Shown in Finder (or the Explorer, or the folder it's in).
 export function reveal(id, vid) {

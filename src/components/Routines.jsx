@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { Card, Updated } from './Trackers.jsx'
 import { api, usePoll, fmtRelative, refetch } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { useFeature } from '../trials.js'
 import { parse, tidy, toText, describe, next, EXAMPLE } from '../../shared/schedule.js'
 import { makeRoutine, nameFrom, shortDir } from './routineDraft.js'
@@ -122,8 +123,9 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
       <label><span>{t('Name')}</span><input value={f.name} onChange={set('name')} placeholder={t('Weekly dependency check')} required autoFocus={!initial?.name} /></label>
       <label><span>{t('Command')}</span>
         {beta
-          ? <textarea className="mono" rows={3} value={f.command} onChange={set('command')} placeholder={t('/review or a task description')} required />
+          ? <textarea className="mono" rows={3} value={f.command} onChange={set('command')} placeholder={initial?.hint || t('/review or a task description')} required autoFocus={!!initial?.hint} />
           : <input className="mono" value={f.command} onChange={set('command')} placeholder={t('/review or a task description')} required />}
+        {initial?.last && <small className="muted small">{initial.last}</small>}
       </label>
       {beta && (
         <div className="r-form-row">
@@ -145,7 +147,7 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
         <label className="r-check"><input type="checkbox" checked={f.timed} onChange={(e) => setF({ ...f, timed: e.target.checked })} />
           <span><b>{computer ? t('Runs by itself on {computer}', { computer }) : t('Runs by itself')}</b> <span className="muted">{t('At the times below, while Bridge AI is open there. One missed while that computer was off or asleep runs when it\'s back, up to 12 hours late.')}</span></span></label>
       )}
-      {beta && f.timed && <div className="r-field"><span>{t('When it runs')}</span><SchedulePicker text={f.schedule} onText={(schedule) => { setErr(null); setF((x) => ({ ...x, schedule })) }} since={initial?.since} /></div>}
+      {beta && f.timed && <div className="r-field"><span>{t('When it runs')}</span><SchedulePicker text={f.schedule} onText={(schedule) => { setErr(null); setF((x) => ({ ...x, schedule })) }} since={initial?.since} />{initial?.note && f.schedule === initial.schedule && <p className="muted small">{initial.note}</p>}</div>}
       <div className="r-form-row">
         {!(beta && f.timed) && (
           <label><span>{t('Repeats')}</span>
@@ -222,8 +224,8 @@ function RoutineRow({ r, editing, onChanged, onOpenAgent, setFlash, beta, comput
         await api(`/routines/${r.id}`, { method: 'PATCH', body: { paused: !r.paused } })
         setFlash(r.paused ? t('{name} runs again from its next time', { name: r.name }) : t('{name} is paused; it won\'t run until you resume it', { name: r.name }))
       } else if (kind === 'delete') {
-        if (!window.confirm(t('Remove the routine "{name}"? Its history stays in your Claude Code transcripts.', { name: r.name }))) return
-        await api(`/routines/${r.id}`, { method: 'DELETE' })
+        await removeKept(`/routines/${r.id}`, r.name, { changed: () => onChanged(), pathOf: (x) => `/routines/${x.routine}` })
+        return
       }
       onChanged()
     } catch (e) { setFlash(e.message); if (kind === 'run') onChanged() } finally { setBusy(null) }
@@ -420,8 +422,7 @@ function IdeaRow({ it, onChanged, setFlash }) {
     try { const r = await api(`/ideas/${it.id}/send`, { method: 'POST', body: { shown: it.raw } }); setFlash(r.queued ? t('Queued for your chief of staff. Once it gets to it, it plans it and checks with you.') : t('Sent to your chief of staff; it will plan it and check with you')); onChanged() } catch (e) { setFlash(e.message); if (e.code === 'changed') onChanged() } finally { setBusy(false) }
   }
   const del = async () => {
-    if (!window.confirm(`${t('Delete this idea?')}\n\n${it.text}`)) return
-    await api(`/ideas/${it.id}`, { method: 'DELETE' }); onChanged()
+    try { await removeKept(`/ideas/${it.id}`, it.text, { changed: () => onChanged() }) } catch (e) { setFlash(e.message) }
   }
   if (edit) {
     return (

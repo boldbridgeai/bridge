@@ -572,6 +572,9 @@ const keep = (id, s) => {
 // as each last said in its summary: those it keeps out (keepOut), or, with a guardrail set there,
 // the only ones it lets in (letIn), so one it hasn't let in yet sees nothing of it either. What this
 // one shows of them, it hides from that device.
+// Linked, and one of yours: not one a program linked, or that linked back with a code of this one's, and
+// nobody has kept yet.
+export const isYours = (id) => { const m = byId(id); return m?.state === 'linked' && !m.held && !m.unkept }
 const hides = (s, deviceId) => !!s && (s.keepOut?.includes(deviceId) || (Array.isArray(s.letIn) && !s.letIn.includes(deviceId)))
 export const keptFrom = (deviceId) => new Set(deviceId ? conf.machines.filter((m) => hides(kept.get(m.id), deviceId)).map((m) => m.id) : [])
 // for: the device of this computer's that asks (its id here), from whom what a computer that keeps it
@@ -1334,11 +1337,11 @@ const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-app
 // Chief of Staff): marked the same way, or as from nobody it can tell ('none': a browser tab, a program),
 // so a computer older than this, which marks none of them, is told apart and asked to update.
 const SAID_ROUTES = /^\/api\/(bots|routines|memory|connections)(\/|$)|^\/api\/(agents\/launch|agents\/[^/]+\/(asks|continue)|panes\/[^/]+\/attach-pass|chief\/(launch|tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
-// Your own time and what Insights makes of it (index.js /api/insights/you), and the write-up made with
-// it (/api/insights, /run): a computer says and answers it only for a Bridge AI page, so one of this
+// Your own time and what Insights makes of it (index.js /api/insights/you), what it found, and the
+// report (/api/insights/findings, /story): a computer says and answers it only for a Bridge AI page, so one of this
 // computer's going there is marked as that (x-bridge-person: page, for a window, a browser tab let in
 // or a phone of its). A program holding this computer's key isn't, and gets nothing of it.
-const PAGE_ROUTES = /^\/api\/insights(\/(you|here|run)(\/|$)|$)/
+const PAGE_ROUTES = /^\/api\/insights(\/(you|here|findings|story)(\/|$)|$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req, max = MAX_BODY) => {

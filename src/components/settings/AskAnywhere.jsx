@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, usePoll } from '../../api.js'
+import { removeKept } from '../trash/kept.js'
 import Icon from '../Icon.jsx'
 import PermissionFix, { UpdateApp } from '../PermissionFix.jsx'
 import { useSettings, useSwitch, SaveNote } from './General.jsx'
 import { More } from './Advanced.jsx'
 import { BetaSwitch, useBeta } from './Beta.jsx'
-import { keyLabel, keyFromEvent, parseKey, keyString } from '../../../shared/dictation/keys.js'
+import { keyLabel, keyFromEvent, parseKey, keyString, isEditing } from '../../../shared/dictation/keys.js'
 import { defaultShortcut, appShortcut } from '../../../shared/ask/platform.js'
 import { whenSaid } from '../../ask/when.js'
 import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
@@ -54,6 +55,7 @@ export default function AskAnywhere() {
       if (!k) return
       const c = canon(k, plat)
       setPicking(null)
+      if (isEditing(c, plat)) { setSaid(t('{key} can\'t be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.', { key: keyLabel(c, plat) })); return }
       if (c === dictKey) { setSaid(t('{key} is the dictation key. Pick another.', { key: keyLabel(c, plat) })); return }
       if (c === canon(appShortcut(plat), plat)) { setSaid(t('{key} shows and hides Bridge AI. Pick another.', { key: keyLabel(c, plat) })); return }
       setSaid(null)
@@ -164,7 +166,7 @@ function Reminders() {
               <span className="ask-rem-t" title={r.app ? t('Made in {app}', { app: r.app }) : undefined}>{r.text}</span>
               <span className={`muted small${r.fired ? ' ask-late' : ''}`}>{r.at ? whenSaid(r.at) : t('No time')}</span>
               <button type="button" className="link-btn small" onClick={() => act(r.id, { method: 'PATCH', body: { at: tomorrow() } })}>{t('Tomorrow')}</button>
-              <button type="button" className="dp-x" onClick={() => act(r.id, { method: 'DELETE' })} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>
+              <button type="button" className="dp-x" onClick={() => { setErr(null); removeKept(`/reminders/${encodeURIComponent(r.id)}`, r.text, { changed: () => refresh() }).catch((e) => setErr(e.message)) }} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>
             </li>
           ))}
         </ul>

@@ -6,7 +6,8 @@ import { Routines, Ideas } from './Routines.jsx'
 import { Agenda, useCalendarHere } from './Agenda.jsx'
 import { Inbox } from './Inbox.jsx'
 import { CalendarView } from '../lazy.jsx'
-import MailView, { useMail } from './MailView.jsx'
+import { useMail } from './mail/parts.jsx'
+import { MailView } from '../lazy.jsx'
 import MarketsView from './MarketsView.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { openToday, takeToday } from './today.js'
@@ -23,15 +24,6 @@ export const TABS = [
   ['mail', 'mail', tx('Mail')],
   ['markets', 'trend', tx('Markets')],
 ]
-const CARDS = [
-  ['calendar', tx('Schedule')],
-  ['mail', tx('Inbox')],
-  ['today', tx('Brief')],
-  ['repeat', tx('Routines')],
-  ['bulb', tx('Ideas')],
-  ['gauge', tx('Quota')],
-  ['sun', tx('Weather')],
-]
 
 export { openToday }
 // The tab it was on, or the overview for one that's gone (Usage, until 3.30).
@@ -42,7 +34,6 @@ export const todayTabOf = (id) => (TABS.some(([x]) => x === id) ? id : 'overview
 export const useMailHere = () => usePoll('/config', 10 * 60 * 1000).data?.mail !== false
 // The same for the calendar (useCalendarHere). here: mail; cal: the calendar.
 const shownTabs = (here, cal) => TABS.filter(([id]) => (here || id !== 'mail') && (cal || id !== 'calendar'))
-const shownCards = (here, cal) => CARDS.filter(([id]) => (here || id !== 'mail') && (cal || id !== 'calendar'))
 
 export function showCard(id) {
   store.set(`cc-card-${id}`, true)
@@ -107,42 +98,14 @@ export function TodayBody({ wide, onOpenAgent, tab, setTab, stackClass = 'dock-s
 // Each tab's part of Bridge AI, for usage stats' time in each (activeTime.js); the rest is Today.
 const AREA = { mail: 'mail', calendar: 'calendar' }
 
-export default function Dock({ minimized, simple, maximized, onMinimize, onMaximize, onOpenAgent }) {
+// On a computer: beside the page, or full size (App.jsx), from its button in the top bar (Agenda.jsx
+// TodayButton), which puts it away again, as its Close does.
+export default function Dock({ maximized, onClose, onMaximize, onOpenAgent }) {
   const [at, setTab] = useShared('cc-today-tab', 'overview')
   const tab = todayTabOf(at)
-  const here = useMailHere()
-  const cal = useCalendarHere()
-  // The simple layout: one button, and the panel opens on its overview.
-  if (minimized && simple) {
-    return (
-      <aside className="dock is-min" aria-label={t('Today')}>
-        <button className="strip-btn" onClick={() => { setTab('overview'); onMinimize() }} title={t('Today: your schedule, mail, usage, routines and more')} aria-label={t('Show Today panel')}><Icon name="today" size={17} /></button>
-      </aside>
-    )
-  }
-  if (minimized) {
-    // Icon strip: tabs first, then the overview cards. Clicking one restores the panel there.
-    const go = (t, card) => {
-      onMinimize()
-      if (card) setTimeout(() => showCard(card), 40)
-      else setTimeout(() => openToday(t), 40)
-    }
-    return (
-      <aside className="dock is-min" aria-label={t('Today')}>
-        <button className="win-btn" onClick={onMinimize} title={t('Show Today panel')} aria-label={t('Show Today panel')}><Icon name="panel-right" size={16} /></button>
-        {shownTabs(here, cal).slice(1).map(([id, icon, label]) => (
-          <button key={id} className="strip-btn" onClick={() => go(id)} title={t(label)} aria-label={t(label)}><Icon name={icon} size={17} /></button>
-        ))}
-        <span className="strip-sep" />
-        {shownCards(here, cal).map(([id, label]) => (
-          <button key={id} className="strip-btn" onClick={() => go('overview', id)} title={t(label)} aria-label={t(label)}><Icon name={id} size={17} /></button>
-        ))}
-      </aside>
-    )
-  }
   return (
-    <aside className={`pane dock tab-${tab}`} data-area={AREA[tab] || 'today'} aria-label={t('Today')}>
-      <PaneHeader icon="today" title={t('Today')} minimized={false} maximized={maximized} onMinimize={onMinimize} onMaximize={onMaximize}>
+    <aside id="today" className={`pane dock tab-${tab}`} data-area={AREA[tab] || 'today'} aria-label={t('Today')}>
+      <PaneHeader icon="today" title={t('Today')} maximized={maximized} onMaximize={onMaximize} onClose={onClose}>
         {maximized && <TodayTabs tab={tab} setTab={setTab} />}
       </PaneHeader>
       {!maximized && <TodayTabs tab={tab} setTab={setTab} compact />}

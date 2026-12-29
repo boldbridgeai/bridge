@@ -49,7 +49,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
-import { checks, until, browser, page, shot, startDiscord, startTeams, startModel, phoneFaults, windowFetch, IS_WIN, IS_MAC, TEST } from '../lib/harness.mjs'
+import { checks, until, browser, page, shot, startDiscord, startTeams, startModel, phoneFaults, windowFetch, IS_WIN, IS_MAC, TEST, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot, askOnce } from '../lib/bots.mjs'
 
 const { ok, skip, done } = checks('bots-files')
@@ -441,7 +441,7 @@ try {
     {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
       await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
-      await p.locator('.needs-chip').click({ timeout: 15000 })
+      await openNeeds(p)
       const card = p.locator(`.ny-item.t-folder[data-folder="${CT('team')}"]`).first()
       await card.waitFor({ timeout: 15000 })
       ok(new RegExp(`stopped reading ${RT('team')}`).test(await card.innerText()) && new RegExp(RT('elsewhere')).test(await card.innerText()), 'on a phone: in Needs You, saying where it leads', await card.innerText())
@@ -587,7 +587,7 @@ try {
     // Held for you, in Needs You on a phone, with its files as any answer's are.
     const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
     await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
-    await p.locator('.needs-chip').click({ timeout: 15000 })
+    await openNeeds(p)
     const card = p.locator('.ny-item.t-slack', { hasText: 'from a model' }).first()
     await card.waitFor({ timeout: 15000 })
     const words = await until(async () => { const w = await card.innerText(); return /With .*UCB_All_Resumes\.pdf/.test(w) ? w : null }, 10000) || await card.innerText()

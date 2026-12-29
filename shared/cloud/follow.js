@@ -23,6 +23,7 @@ export const paneOf = (t) => `${PREFIX}${t.provider}:${t.id}`
 export const isCloud = (pane) => String(pane || '').startsWith(PREFIX)
 const last4 = (k) => (k.length >= 16 ? k.slice(-4) : '')
 export const keyView = (k) => (k ? { set: true, last4: last4(k) } : null)
+const LONGEST = 20_000 // what it asks to do, longer than this, isn't shown whole
 const err = (message, status) => Object.assign(new Error(message), { status })
 
 // ---------- Status in the fleet ----------
@@ -32,7 +33,7 @@ export const fleetStatus = (t) => (t.status === 'working' || t.status === 'block
 
 // Fold what the provider said into our record. Returns whether anything shown changed.
 export function apply(t, fresh) {
-  const before = JSON.stringify([fleetStatus(t), t.title, t.prUrl, t.branch, t.summary, t.ask, t.state])
+  const before = JSON.stringify([fleetStatus(t), t.title, t.prUrl, t.branch, t.summary, t.ask, t.state, t.allows?.key || null])
   const was = t.status
   for (const k of ['status', 'state', 'url', 'urlLabel', 'prUrl', 'branch', 'updatedAt', 'ask', 'approveLabel']) if (fresh[k] !== undefined) t[k] = fresh[k]
   // A quick look (no conversation) has no preview: keep the last one.
@@ -45,12 +46,14 @@ export function apply(t, fresh) {
     if (last) { t.summary = last.text.replace(/\s+/g, ' ').trim().slice(0, 220); t.summaryTs = last.ts || null }
     if (t.status === 'blocked' && !fresh.ask && last) t.ask = t.summary
   }
-  if (t.status !== 'blocked') { t.ask = null; t.approveLabel = null }
+  // What it waits for you to allow: { text, key }. (A quick look doesn't read it: kept.)
+  if (fresh.allows !== undefined) t.allows = fresh.allows?.text && fresh.allows.key ? { text: String(fresh.allows.text), key: String(fresh.allows.key) } : null
+  if (t.status !== 'blocked') { t.ask = null; t.approveLabel = null; t.allows = null }
   t.error = null
-  const after = JSON.stringify([fleetStatus(t), t.title, t.prUrl, t.branch, t.summary, t.ask, t.state])
+  const after = JSON.stringify([fleetStatus(t), t.title, t.prUrl, t.branch, t.summary, t.ask, t.state, t.allows?.key || null])
   if (after === before) return false
   // seq: a new state, or a new question while it's still waiting, is news (notifications).
-  if (fleetStatus(t) !== JSON.parse(before)[0] || (t.status === 'blocked' && t.ask !== JSON.parse(before)[5])) t.seq = (t.seq || 0) + 1
+  if (fleetStatus(t) !== JSON.parse(before)[0] || (t.status === 'blocked' && (t.ask !== JSON.parse(before)[5] || (t.allows?.key || null) !== JSON.parse(before)[7]))) t.seq = (t.seq || 0) + 1
   return true
 }
 
@@ -124,7 +127,7 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
         const prev = known.get(pane)
         let fresh = await c.get(t.id, { messages: false, known: prev })
         // Something moved: read the conversation too (for the preview, and what it's asking).
-        const moved = !prev || prev.state !== fresh.state || prev.updatedAt !== fresh.updatedAt || prev.status !== fresh.status
+        const moved = !prev || prev.state !== fresh.state || prev.updatedAt !== fresh.updatedAt || prev.status !== fresh.status || String(prev.pending || '') !== String(fresh.pending || '')
         if (moved || (t.status === 'working' && Date.now() - (t.readAt || 0) > 60_000)) { fresh = await c.get(t.id, { messages: true, known: prev }); t.readAt = Date.now() }
         else if (prev?.messages) fresh = { ...fresh, messages: prev.messages }
         known.set(pane, fresh)
@@ -180,7 +183,9 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
           url: t.url || null, urlLabel: t.urlLabel || null, prUrl: t.prUrl || null, state: t.state || '', failed: t.status === 'failed', ask: t.ask || null,
           error: t.error || healthOf(t.provider).error || null, held: (t.held || []).length,
           canSend: !!c?.send, canStop: !!c?.stop, holds: !!i.holdWhileWorking,
+          // (allows: all of what a yes would let it do, with its key; none, and there's no yes from here.)
           canApprove: !!c?.approve && t.status === 'blocked' && !!t.approveLabel, approveLabel: t.approveLabel || null,
+          allows: t.allows && t.allows.text.length <= LONGEST ? t.allows : null,
           startedAt: t.createdAt || null,
         },
       }
@@ -207,7 +212,7 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
     if ((h.rejected || Date.now() < h.until) && prev?.messages) return prev
     const p = (async () => {
       let d = prev?.messages && !fresh ? await c.get(t.id, { messages: false, known: prev }) : null
-      const moved = !d || prev.state !== d.state || prev.updatedAt !== d.updatedAt || prev.status !== d.status || Date.now() - (t.readAt || 0) > 60_000
+      const moved = !d || prev.state !== d.state || prev.updatedAt !== d.updatedAt || prev.status !== d.status || String(prev.pending || '') !== String(d.pending || '') || Date.now() - (t.readAt || 0) > 60_000
       if (moved) { d = await c.get(t.id, { messages: true, known: prev }); t.readAt = Date.now() } else d = { ...d, messages: prev.messages }
       known.set(pane, d)
       if (apply(t, d)) { save(); onChange() }
@@ -327,16 +332,21 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
     save(); onChange()
     return { ok: true, stopped: true }
   }
-  async function approve(t) {
+  // key: what it's for, as it was on show (allows): that, and nothing it asked since.
+  async function approve(t, key) {
     const c = client(t.provider)
     if (!c?.approve) throw new Error("This provider doesn't have plans to approve")
-    await c.approve(t.id)
-    t.status = 'working'; t.ask = null; t.seq = (t.seq || 0) + 1
+    if (!key) throw err('Nothing was allowed. Update Bridge AI on this device to see what it asks, then allow it.', 409)
+    // (It asks something else by now: looked at again at once, to show it.)
+    try { await c.approve(t.id, String(key)) } catch (e) { if (e?.status === 409) { t.readAt = 0; t.nextAt = 0; known.delete(paneOf(t)); details.delete(paneOf(t)); soon(t.provider, 300, t) } throw e }
+    t.status = 'working'; t.ask = null; t.allows = null; t.seq = (t.seq || 0) + 1
     details.delete(paneOf(t))
     save(); onChange(); soon(t.provider, 2500, t)
     return { ok: true }
   }
   const seen = (t) => { if (!t.seen) { t.seen = true; save(); onChange() } return { ok: true } }
+  // (And not after all: Undo.)
+  const unseen = (t) => { if (t.seen) { t.seen = false; save(); onChange() } }
   const dropHeld = (t, id) => { t.held = (t.held || []).filter((x) => x.id !== id); save(); onChange(); return { ok: true } }
   // No longer followed here. The agent itself stays with the provider.
   function remove(t) {
@@ -436,6 +446,6 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
     // One look at every agent due one now, without planning the next (the phone's background check).
     async once() { for (const id of Object.keys(ADAPTERS)) if (has(id)) await tick(id, { once: true }).catch((e) => noteError(id, e)) },
     soon, find, need, has, fleetAgents, space, previews, search, open, providerView, providers, check, reset, forget,
-    send, stop, approve, seen, dropHeld, remove, launch, repos, branches, models, agentRoute, noteError,
+    send, stop, approve, seen, unseen, dropHeld, remove, launch, repos, branches, models, agentRoute, noteError,
   }
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import './memory.css'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
+import { did } from '../../undo.js'
 import { t } from '../../i18n/index.js'
 import { SourceLink, NoteFields, useDone } from './notes.jsx'
 import { openProjectMemory } from './open.js'
@@ -31,7 +32,8 @@ export default function UsedMemories({ pane, thread = null }) {
   const drop = (n) => act(async () => {
     await api(url(n), { method: 'DELETE' })
     setWrong(null)
-    setDone({ text: t('Dropped "{title}".', { title: n.title }), undo: () => act(() => api(`${url(n)}?undo=1`, { method: 'DELETE' })), ms: 15_000 })
+    const text = t('Dropped "{title}".', { title: n.title })
+    setDone({ text, undo: did({ text, back: t('{title} is back.', { title: n.title }), undo: async () => { setDone(null); try { await api(`${url(n)}?undo=1`, { method: 'DELETE' }) } finally { refresh(); refetch('/memory') } } }, { quiet: true }), ms: 15_000 })
   })
   return (
     <div className="mu-used">

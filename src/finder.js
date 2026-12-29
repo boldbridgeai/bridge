@@ -172,6 +172,7 @@ export async function openThread(r, { openOn, carry }) {
 export const cantResume = (r) => (r.cant === 'folder' ? t('Its log doesn\'t say which folder it ran in, so it can\'t be resumed from here.') : t('{agent} can\'t resume a conversation, so it can only be read about here.', { agent: r.kindLabel || t('Agent') }))
 // Off the list of closed agents, on its own computer (its conversation stays). Its id is that computer's
 // word: only one of the shape archive.js gives, so it can't name another route.
+export const askAt = (machine, path, body) => ask(machine, path, { method: 'POST', body })
 export async function forgetThread(r) {
   if (!ARCHIVE_ID.test(r.archiveId || '')) throw new Error(t('It couldn\'t be taken off the list.'))
   return ask(r.machine, `/archive/${encodeURIComponent(r.archiveId)}`, { method: 'DELETE' })

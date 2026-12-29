@@ -36,7 +36,7 @@
 //   stays that place's.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN, asPerson } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN, asPerson, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-approvals')
@@ -252,6 +252,28 @@ try {
     const integrity = (await kit.api('/bots/b1/activity')).integrity
     ok(integrity?.ok && integrity.blanked > 3, 'and the record\'s chain still holds', integrity)
     ok((await convs('b1')).some((c) => c.from?.id === 'U0DANA' && !c.asked), 'Activity still lists her conversations, without her words')
+    // And what you had deleted of it, which waits in Recently Deleted: counted; when it can't go, she's told so.
+    const bin = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory' && x.title === 'Dana is moving house') // (not the ones about anything else)
+    const drop = async (text) => { const x = await kit.app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text }); await kit.app(`/bots/b1/memory/${x.id || x.item?.id}`, null, 'DELETE') }
+    const forget = async () => { const q = await slack.ask({ user: 'U0DANA', text: `${M} !forget me` }); return (await until(async () => (await inThread(q.ts))[0], 10000))?.text }
+    const last = () => events().filter((e) => e.type === 'forgotten').at(-1)
+    await drop('Dana is moving house')
+    if (process.platform !== 'win32') {
+      fs.chmodSync(path.join(kit.data, '.trash'), 0o500)
+      const no = await forget()
+      fs.chmodSync(path.join(kit.data, '.trash'), 0o700)
+      ok(/^Not all of it: I couldn't delete 1 thing/.test(no || '') && last()?.left === 1 && last().memory === 0 && (await bin()).length === 1, 'when what you had deleted of it can\'t go: she\'s told it isn\'t all gone, and the record says so', [no, last()])
+    }
+    if (process.platform !== 'win32') {
+      // (Out of the list, and its file still here, as one something has open is: each time she asks.)
+      const { id } = (await bin())[0], at = path.join(kit.data, '.trash', id)
+      fs.chmodSync(at, 0o500)
+      const said = [await forget(), await forget()]
+      fs.chmodSync(fs.existsSync(at) ? at : `${at}.gone`, 0o700)
+      ok(said.every((x) => /^Not all of it: I couldn't delete 1 thing/.test(x || '')) && last().left === 1 && !(await bin()).length, 'taken off the list, with its file still here: she isn\'t told Done the second time either', [said, last()])
+    }
+    const yes = await forget()
+    ok(/^Done: .*\(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])
   })
 
   // ---------- Limits per person, and pause ----------
@@ -396,7 +418,7 @@ try {
     await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
     await slack.ask({ user: 'U0DANA', text: `${M} Shorten the FAQ for a phone [work 16] [answer Shorter.]` })
     await slack.ask({ user: 'U0SAM', text: `${M} Check the FAQ links from a phone [work 30] [answer Fine.]` })
-    await p.locator('.needs-chip').click({ timeout: 15000 })
+    await openNeeds(p)
     const one = p.locator('.ny-item.t-limit', { hasText: 'Shorten the FAQ for a phone' })
     const two = p.locator('.ny-item.t-limit', { hasText: 'Check the FAQ links from a phone' })
     await one.waitFor({ timeout: 20000 })
@@ -610,6 +632,14 @@ try {
       await ctx.close()
     })
   }
+  // ---------- Deleted, then its activity history ----------
+  await part('its activity history deleted', async () => {
+    const helpers = () => (JSON.parse(fs.readFileSync(path.join(kit.data, 'chief-helpers.json'), 'utf8')).helpers || []).filter((h) => h.list)
+    const before = helpers().filter((h) => h.brief !== '(forgotten)').length
+    await kit.app('/bots/b1', null, 'DELETE')
+    await kit.app('/bots/b1/history', null, 'DELETE')
+    ok(before > 3 && helpers().length && helpers().every((h) => h.brief === '(forgotten)' && !h.said), 'what each of its answers was asked and said goes from the helpers\' record too', [before, helpers().filter((h) => h.brief !== '(forgotten)' || h.said).map((h) => [h.brief.slice(0, 80), h.said]).slice(0, 3)])
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))

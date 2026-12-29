@@ -9,11 +9,13 @@ import Subagents from './Subagents.jsx'
 import ChiefTasks, { ChiefBoard } from './ChiefTasks.jsx'
 import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { expectOf } from './questionParse.js'
+import { expectOf, inChat, newAt } from './questionParse.js'
 import AskCard from './AskCard.jsx'
+import { useMoving, useShown, Exact } from './AllOf.jsx'
+import { shown as seenAs } from '../../shared/unseen.js' // (what wouldn't show as it is, as its code)
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
-import Composer, { carryDraft } from './Composer.jsx'
+import Composer, { addToDraft, carryDraft } from './Composer.jsx'
 import { useScreenGate, ScreenUseBar, NOT_ASKED } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
 import { SubagentModelsChip } from './SubagentModelsPicker.jsx'
@@ -23,6 +25,8 @@ import { addAccount } from '../addaccount.js'
 import { leftOf, nameOf } from './AccountMenu.jsx'
 import CloudConsole from './CloudConsole.jsx'
 import { useEnter, EnterHint } from './EnterHint.jsx'
+import { BesideButtons, BesideSplit, useBeside } from './Beside.jsx'
+import { carryBeside, isBeside, takeFile } from './besideStore.js'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
 import { useRead } from '../readit.js'
@@ -43,12 +47,14 @@ import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
 import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
+import { useFolders, useFolderShown } from '../folders.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
 import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 import { unpaste } from '../../shared/plaintext.js'
+import { undoable } from '../undoable.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -465,7 +471,7 @@ function LiveActivity({ paneId, local = null }) {
 
 // A message waiting for the agent to be free, in the order they'll go: change it or take it back
 // until it goes. Changing it holds the agent's messages until you're done (two minutes at most).
-function QueuedMsg({ q, agent, actions }) {
+function QueuedMsg({ q, agent, actions, next = false }) {
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const ready = !!q.id && !q.sending && !q.local
@@ -485,6 +491,14 @@ function QueuedMsg({ q, agent, actions }) {
   // Enter as in the message box (src/enter.js), saving the change: from the end of it, or ⌘Enter. A
   // phone's keyboard on the screen makes a new line, as before, and Save saves.
   const enter = useEnter(draft, () => { if (!busy) save() }, { onScreen: 'newline' })
+  // Send Anyway, on the next to go: held for a question that has no card here to answer it on. The
+  // server says whether it's offered (never to a browser tab), and asks who it is again when it's pressed.
+  const stuck = next && ready && !q.failed && !q.pick && !editing && !isWorking(agent) && (waitsOnYou(agent) || !!q.why)
+  const { data: anyway } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/queue/anyway`, 2000, { enabled: stuck })
+  // (What its screen shows, as the card under the chat has it: it goes only while that's still there.)
+  const { data: on } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900, { enabled: stuck && !!anyway?.offer })
+  const name = agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind
+  const sendAnyway = async () => { setBusy(true); await actions.anyway(q, onCard.get(agent.paneId) ?? on?.ansi ?? ''); setBusy(false) }
   return (
     <div ref={ref} className={`msg user queued ${editing ? 'editing' : ''}`}>
       <div className="msg-text">
@@ -499,15 +513,21 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button>{stuck && anyway?.offer && <><button className="link" disabled={busy} onClick={sendAnyway}>{t('Send Anyway')}</button><small className="queued-anyway">{t('What\'s typed could answer a question on {name}\'s screen.', { name })}</small></>}</>}
       </div>
     </div>
   )
 }
+
+// Held because its agent waits on an answer from you (server/promptsafe.js), as a message, or as its
+// state in the agents' list says it (Codex's own question takes a message: asks.js).
+const FOR_ANSWER = /^a question (?:is waiting|came up) for your answer$/
+// (takes: it says so with nothing to answer, its box free, and takes a message.)
+const waitsOnYou = (a) => !a.takes && (a.asking ? a.asking.status : a.status) === 'blocked'
 
 // going: this agent's messages on their way from here or just answered (sendbox.js); queued: what
 // your computer holds for it; delivered: what it sent it lately, until the chat shows each.
@@ -888,7 +908,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
-        {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
+        {held.map((q, i) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} next={i === 0} />)}
       </div>
       {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
       {left && (
@@ -944,10 +964,14 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
-function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
+// What an agent's card shows now: its screen as read, for Send Anyway on the message over it (QueuedMsg).
+const onCard = new Map()
+function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
-  const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`, 900)
-  const q = parseScreen(data?.ansi)
+  const [said, setSaid] = useState(null) // why the last answer wasn't given
+  const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900)
+  useEffect(() => { if (data?.ansi != null) onCard.set(agent.paneId, data.ansi); return () => { onCard.delete(agent.paneId) } }, [agent.paneId, data?.ansi])
+  const q = inChat(parseScreen(data?.ansi))
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
   const tail = plain.split('\n').filter((l) => l.trim() && !/^[─━\s]+$/.test(l)).slice(-12).join('\n')
@@ -955,34 +979,58 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
   // the key for it at the row's end.
   const menu = agent.kind === 'grok' && !q ? [...tail.matchAll(/^\s*(\S.*?\S)\s{2,}([a-z])\s*$/gm)].slice(-2).map((m) => ({ label: m[1], key: m[2] })) : []
   const byKey = /\bquit$/i.test(menu.at(-1)?.label || '') ? menu : [] // (each ends in its Quit)
-  // (Drawn in the middle of its terminal: only its words, down to the menu.)
-  const asked = byKey.length ? tail.split('\n').map((l) => l.trim()) : null
-  const shown = asked ? asked.slice(0, asked.findIndex((l) => l.startsWith(byKey[0].label))).join('\n') : tail
+  // (What it asks can't be told from the rest: every line that was read, not its last few, and a key that
+  // may say yes waits until all of it has been on show, as an answer does. Its way out never does.)
+  // (Grok Build's is drawn in the middle of its terminal: only its words, down to the menu.)
+  const lines = plain.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^[─━\s]+$/.test(l))
+  const upTo = byKey.length ? lines.findLastIndex((l) => l.trim().startsWith(byKey[0].label)) : -1
+  const every = seenAs(upTo < 0 ? lines.join('\n') : lines.slice(0, upTo).map((l) => l.trim()).join('\n'))
+  const whole = useShown(q ? null : every, { look: data })
+  const wait = !data || !whole.seen
+  const { moving, over } = useMoving(q ? newAt(q) : whole.id)
+  const onKey = (k) => { over(); press(k) }
+  const why = wait ? t('Scroll to the end to answer Yes') : undefined
   const send = async (steps, picked) => {
     setBusy(true)
+    over()
     // Which question it answers, and what you picked: with your computer offline, the phone keeps
     // the answer for it, and it's only given if the same question is still waiting.
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     // A menu without numbers is answered with arrows from where its pointer is: that has to match too.
     const expect = expectOf(q, steps)
-    try { await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } }) } catch { /* the screen poll shows what happened */ }
+    setSaid(null)
+    try {
+      const r = await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } })
+      if (r?.changed) {
+        // Not typed: it moved on. Said here, over what it asks now, or under the chat if it asks nothing.
+        const words = t("It isn't asking that any more.")
+        const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`).catch(() => null)
+        if (now && !parseScreen(now.ansi)) onNote?.(words)
+        else setSaid(words)
+        refresh?.()
+      }
+    } catch (e) { if (e.code !== 'consentDeclined') setSaid(e.message) }
     setTimeout(() => { refresh?.(); setBusy(false) }, 450)
   }
   return (
     <div className="blocked-card" role="alert">
       <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Needs You') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
-      {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
+      {said && <p className="blocked-why" role="status">{said}</p>}
+      {moving && !said && <p className="blocked-why" role="status">{t('What it shows keeps changing, so it can\'t be read to its end here. Open in Terminal to answer.')}</p>}
+      {q ? <Question key={newAt(q)} q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
-          <pre className="blocked-screen">{shown || t('Loading…')}</pre>
+          <pre {...whole.box} className={`blocked-screen ${whole.cls}`}>{whole.top}{every ? <Exact text={every} /> : t('Loading…')}{whole.end}</pre>
+          {whole.hint}
           <div className="blocked-actions">
-            {agent.kind === 'agy' && <button className="btn primary" onClick={() => onKey(['ctrl+k'])}><kbd>⌃K</kbd> {t('Approve')}</button>}
+            {agent.kind === 'agy' && <button className="btn primary" disabled={wait} title={why} onClick={() => onKey(['ctrl+k'])}><kbd>⌃K</kbd> {t('Approve')}</button>}
             {agent.kind === 'agy' && <button className="btn" onClick={() => onKey(['alt+j'])}><kbd>⌥J</kbd> {t('Next')}</button>}
-            {agent.kind === 'gemini' && <button className="btn" onClick={() => onKey(['ctrl+y'])}><kbd>⌃Y</kbd> {t('Auto-approve')}</button>}
-            {byKey.length > 0 ? byKey.map((x) => <button key={x.key} className="btn" onClick={() => onKey([x.key])}>{x.label}</button>) : <>
-              {['1', '2', '3'].map((k) => <button key={k} className="btn" onClick={() => onKey([k])}>{k}</button>)}
-              <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} onClick={() => onKey(['enter'])}>Enter</button>
+            {agent.kind === 'gemini' && <button className="btn" disabled={wait} title={why} onClick={() => onKey(['ctrl+y'])}><kbd>⌃Y</kbd> {t('Auto-approve')}</button>}
+            {byKey.length > 0 ? byKey.map((x) => <button key={x.key} className="btn" disabled={wait && !/^(?:no|quit|cancel|exit)\b/i.test(x.label)} onClick={() => onKey([x.key])}>{x.label}</button>) : <>
+              {['1', '2', '3'].map((k) => <button key={k} className="btn" disabled={wait} title={why} onClick={() => onKey([k])}>{k}</button>)}
+              <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} disabled={wait} title={why} onClick={() => onKey(['enter'])}>Enter</button>
               <button className="btn" onClick={() => onKey(['esc'])}>Esc</button>
+              {[['up', '↑'], ['down', '↓'], ['tab', 'Tab']].map(([k, label]) => <button key={k} className="btn" onClick={() => onKey([k])}>{label}</button>)}
             </>}
           </div>
         </>
@@ -1010,20 +1058,24 @@ export function MateEmpty({ onLaunch, launching, error, code }) {
 const VIEWS = [['chat', 'chat', tx('Chat')], ['tasks', 'columns', tx('Tasks')], ['terminal', 'terminal', tx('Terminal')], ['files', 'folder', tx('Files')], ['changes', 'branch', tx('Changes')], ['preview', 'play', tx('Preview')]]
 
 // ⌃` (Ctrl+` elsewhere): Chat ⇄ Terminal in any agent, as Codex's app has it, from the message box,
-// the chat or the terminal itself (Terminal.jsx lets it through). From Files, Changes or Preview it
-// goes to the terminal, and back to where you were.
+// the chat or the terminal itself (Terminal.jsx lets it through). What's open beside them stays; from
+// Files, Changes or Preview in the chat's place it goes to the terminal, and back to where you were.
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const SWITCH_KEY = MAC ? '⌃`' : 'Ctrl+`'
 export const isSwitchKey = (e) => e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')
 
 function readViews() { try { return JSON.parse(localStorage.getItem('cc-agent-views') || '{}') } catch { return {} } }
+const keepView = (paneId, view) => { try { localStorage.setItem('cc-agent-views', JSON.stringify({ ...readViews(), [paneId]: view })) } catch { /* private mode */ } }
 // The view an agent opens on: the one it was left on, else Chat, or Terminal where Bridge AI can't read
-// its conversation.
-const viewOf = (agent) => (agent && readViews()[agent.paneId]) || (agent?.caps?.chat ? 'chat' : 'terminal')
+// its conversation. beside: where Files, Changes and Preview are beside it (Beside.jsx), not one of these.
+const viewOf = (agent, beside = false) => {
+  const v = agent && readViews()[agent.paneId]
+  return (v && !(beside && isBeside(v)) ? v : null) || (agent?.caps?.chat ? 'chat' : 'terminal')
+}
 // Show an agent's Chat, where its question card is (opening a "needs you" notification), or another
 // of its views (the chief of staff's Tasks, from the sidebar).
 export function showView(paneId, view) {
-  try { localStorage.setItem('cc-agent-views', JSON.stringify({ ...readViews(), [paneId]: view })) } catch { /* private mode */ }
+  keepView(paneId, view)
   setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view } })), 60)
 }
 export const showChat = (paneId) => showView(paneId, 'chat')
@@ -1047,6 +1099,7 @@ function GoneNote({ agent, name }) {
 // Carry Chat / Terminal / Files view selection when an agent restarts in place into a new paneId.
 export function carryAgentView(from, to) {
   if (!from || !to || from === to) return
+  carryBeside(from, to)
   try {
     const v = readViews()
     if (!v[from]) return
@@ -1065,14 +1118,29 @@ export default function Console(props) {
 // another thread in its place. steer: a bot's session (bots/SessionView.jsx), its Chat and Terminal
 // only, where what you send is Step in ({ send(text), stop(), placeholder }): it goes through the
 // session, which tells it the owner stepped in, never typed straight in, and Stop stops its turn.
-function AgentConsole({ agent, variant = 'focus', simple = false, controls = {}, onBack, onOpenInHerdr, onPopOut, extraActions, queued = [], delivered = [], agents, onThread, steer = null }) {
+function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenInHerdr, onPopOut, extraActions, queued = [], delivered = [], agents, onThread, steer = null }) {
   // (Drawn on its own view from the first: starting on Chat, one with none flashed it before its Terminal.)
-  const [view, setViewRaw] = useState(() => viewOf(agent))
+  // main: the conversation (Chat, Terminal, the chief of staff's Tasks). Beside it, on a computer's
+  // layout, Files, Changes or Preview (Beside.jsx); on a phone each of those is a main view too.
+  const sides = variant !== 'mobile' && !steer
+  const [main, setMain] = useState(() => viewOf(agent, sides))
+  const besides = useBeside(agent?.paneId, { on: sides, has: (v) => isBeside(v) && !agent?.plainChat })
+  // view: what has the conversation's place.
+  const view = besides.over ? besides.at : main
   const [openPath, setOpenPath] = useState(null)
   const setView = (v) => {
-    setViewRaw(v)
-    try { localStorage.setItem('cc-agent-views', JSON.stringify({ ...readViews(), [agent.paneId]: v })) } catch { /* private mode */ }
+    if (sides && isBeside(v)) { besides.open(v); return }
+    setMain(v)
+    keepView(agent.paneId, v)
+    if (besides.over) besides.close()
   }
+  // Left on one of them by an older version or a phone's layout, or a link that opens it: beside.
+  useLayoutEffect(() => {
+    const v = agent && readViews()[agent.paneId]
+    if (!sides || !v || !isBeside(v)) return
+    keepView(agent.paneId, main)
+    if (!agent.plainChat) besides.open(v)
+  }, [agent?.paneId, sides]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where it is, when that's quick to say (most are in the agent's folder, or where its
   // conversation worked); else Files opens it as written and says what it finds (FindFile).
   const openFromChat = async (raw) => {
@@ -1100,6 +1168,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // before it. { original, back, undoFiles }, and prefill puts the text in the box.
   const [editTarget, setEditTarget] = useState(null)
   const [prefill, setPrefill] = useState(null)
+  const picture = useRef(null)
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   // After Undo this reply: the message it went back to, offered to edit and send again.
   const [undone, setUndone] = useState(null)
   useEffect(() => { setEditTarget(null); setUndone(null) }, [agent?.paneId])
@@ -1110,7 +1181,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const [moving, setMoving] = useState(false) // Move to another folder…
   const paneRef = useRef(null)
   const outbox = useOutbox(agent?.paneId)
-  const places = usePoll('/places', 15000, { quiet: 60000 })
+  const folderOf = useFolders()
+  useFolderShown(agent?.plainChat ? null : agent?.paneId, agent?.cwd, paneRef)
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
   // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
   const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
@@ -1132,19 +1204,21 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const screenGate = useScreenGate(agent?.paneId, setFlash)
   // The sidebar's "Browse folder" asks an open agent to switch views.
   useEffect(() => {
-    const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) setOpenPath(e.detail.path) } }
+    const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) { takeFile(agent.paneId); setOpenPath(e.detail.path) } } }
     window.addEventListener('cc-set-view', on)
     return () => window.removeEventListener('cc-set-view', on)
   })
+  // (Asked for before this was here to hear it.)
+  useEffect(() => { const p = takeFile(agent?.paneId); if (p) setOpenPath(p) }, [agent?.paneId])
 
   useEffect(() => {
     setFlash(null)
-    setViewRaw(viewOf(agent))
+    setMain(viewOf(agent, sides))
   }, [agent?.paneId, agent?.kind])
   // ⌃`: Chat ⇄ Terminal (SWITCH_KEY), for the agent you're in: the one the key was pressed in, or with
   // nothing focused, the first one showing. Typing goes where it lands: the terminal, or the message box.
-  const before = useRef('chat') // the view to go back to from the terminal
-  useEffect(() => { if (view !== 'terminal') before.current = view }, [view])
+  const before = useRef({ view: 'chat' }) // the view to go back to from the terminal, and whether it was full size
+  useEffect(() => { if (view !== 'terminal') before.current = { view, whole: besides.whole } }, [view, besides.whole])
   useEffect(() => {
     if (!agent || controls.minimized) return undefined
     const on = (e) => {
@@ -1154,7 +1228,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       if (!pane || (inside ? inside !== pane : [...document.querySelectorAll('.pane.console:not(.is-min)')].find((el) => el.offsetParent) !== pane)) return
       e.preventDefault()
       if (view === 'terminal') {
-        setView(before.current || 'chat')
+        const back = before.current
+        setView(back.view)
+        if (back.whole) besides.full(true)
         if (variant !== 'mobile') setTimeout(() => pane.querySelector('.composer textarea')?.focus(), 40)
       } else { setView('terminal'); setTermFocus(Date.now()) }
     }
@@ -1164,9 +1240,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // Which view, for Back and Forward (src/backForward.js): each is a place of the agent's tab.
   useEffect(() => { if (agent?.paneId) sayPlace(agent.paneId, view, t(VIEWS.find(([v]) => v === view)?.[2] || '')) }, [agent?.paneId, view])
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), flash.length > 60 ? 8000 : 3000); return () => clearTimeout(t) }, [flash])
-  // Its first-run screens have their own card (FirstRun.jsx), so no raw keys for those.
+  // Its first-run screens have their own card (FirstRun.jsx), so no raw keys for those; nor has Chat any
+  // for a question, whose own card has its answers (and which of them can be given from there).
   const firstRunNow = showsFirstRun(agent)
-  useEffect(() => { if (agent?.status === 'blocked' && !agent.asking && !firstRunNow) setKeysOpen(true) }, [agent?.status, !!agent?.asking, firstRunNow]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (agent?.status === 'blocked' && !agent.asking && !firstRunNow && view === 'terminal') setKeysOpen(true) }, [agent?.status, !!agent?.asking, firstRunNow, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // In the Terminal tab, what you type below shows up live in the agent's own input line (only
   // the difference is sent: backspaces, then new text). Sending replaces that line with your
@@ -1261,10 +1338,13 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
+      if (way === 'steer') setFlash(r?.queued && FOR_ANSWER.test(r.reason || '') ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
-      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
+      // It waits on an answer from you: typed in now, your message would have been the answer.
+      const asks = r?.queued && FOR_ANSWER.test(r.reason || '')
+      if (asks) setFlash(t('Held, not lost: {name} is waiting for your answer. Answer it, and your message goes in after that.', { name: agent.kindLabel || agent.kind }))
+      else if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (queued or sent).
       return r || true
@@ -1299,7 +1379,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // A queued message, before it goes (QueuedMsg). A change that comes too late (it went as it was)
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
-    remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
+    remove: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Taken back: it won\'t be sent.'), back: t('It\'s waiting to be sent again.') }) } catch (e) { setFlash(e.message) } },
+    anyway: async (m, screen) => { try { await api(`/agents/${pid}/queue/${m.id}/anyway`, { method: 'POST', body: { text: m.text, screen } }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {
@@ -1381,7 +1462,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     try { await api(`/tabs/${encodeURIComponent(agent.tabId)}/rename`, { method: 'POST', body: { label } }) } catch (e) { setFlash(e.message) }
   }
   const shown = renaming ? <NameInput value={title} onDone={rename} /> : canRename ? <span className="console-title" onDoubleClick={() => setRenaming(true)} title={agent.ownTitle && agent.ownTitle !== title ? t('{title}\nDouble-click to rename', { title: agent.ownTitle }) : t('Double-click to rename')}>{title}</span> : title
-  const g = places.data?.[agent.cwd]
+  const g = folderOf(agent.cwd)
   // The account it's on, in the message box's model chip, whose menu continues the conversation on
   // another one: there when there's another to go to, or it isn't on your usual login.
   const curAcct = onAccount || nameOf(accts.find((x) => x.id === curId) || usual) || null
@@ -1394,10 +1475,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       <span className="sub-where">{where}</span>
       {/* The chief's and the chats' folders are Bridge AI's own: nothing to browse there. */}
       {!agent.chief && !agent.plainChat && (
-        <button className="path-chip" onClick={() => setView('files')} title={`${tildePath(agent.cwd)}\n${t('Click to browse; right-click to copy')}`} aria-current={view === 'files' ? 'page' : undefined}
+        <button className="path-chip" onClick={() => setView('files')} title={`${tildePath(agent.cwd)}\n${t('Click to browse; right-click to copy')}`} aria-current={view === 'files' || besides.shown === 'files' ? 'page' : undefined}
           onContextMenu={async (e) => { e.preventDefault(); setFlash(await copyText(agent.cwd) ? t('Path copied') : t('Couldn\'t copy it here: {path}', { path: agent.cwd })) }}>
           <Icon name="folder" size={10} /> <span>{tildePath(agent.cwd)}</span>
-          {g && <span className="pc-git"><Icon name="branch" size={10} />{g.branch}{g.dirty > 0 && <b>+{g.dirty}</b>}</span>}
+          {g && <span className="pc-git"><Icon name="branch" size={10} /><span className="cut">{g.branch}</span>{g.dirty > 0 && <b>+{g.dirty}</b>}</span>}
         </button>
       )}
       {/* Its worktree's Conductor setup: running, failed, or not run yet (Conductor.jsx). */}
@@ -1406,13 +1487,15 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   )
 
   // ⋯: what isn't the conversation itself. The same in ⌘K while this agent is in front.
-  // The views this agent has: a plain chat has no project; on the simple layout, neither has the chief
-  // of staff to show. Only the chief of staff has Tasks. On a phone the header has room to tap for
-  // two (and the one you're in); the others are under ⋯, by name.
-  const views = agent ? VIEWS.filter(([id]) => !((agent.plainChat || (simple && agent.chief)) && (id === 'files' || id === 'changes' || id === 'preview')) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')) : []
-  const inHead = ([id]) => variant !== 'mobile' || id === 'chat' || id === 'terminal' || id === view
+  // The views this agent has: a plain chat has no project. Only the chief of staff has Tasks. On a
+  // phone the header has room to tap for two (and the one you're in); the others are under ⋯, by name.
+  // On a computer Files, Changes and Preview have buttons of their own there, and open beside the
+  // chat: under ⋯ for the chief of staff, whose folder is Bridge AI's own, and where the header is short.
+  const views = agent ? VIEWS.filter(([id]) => !(agent.plainChat && isBeside(id)) && (id !== 'tasks' || agent.chief) && (!steer || id === 'chat' || id === 'terminal')) : []
+  const inHead = ([id]) => (sides ? !isBeside(id) || (!agent.chief && (id === 'changes' || !besides.tight)) : id === 'chat' || id === 'terminal' || id === view || variant !== 'mobile')
+  const besideViews = sides ? ['changes', 'files', 'preview'].map((id) => views.find(([v]) => v === id)).filter(Boolean).map(([id, icon, label]) => [id, icon, t(label)]) : []
   const moreItems = [
-    ...views.filter((v) => !inHead(v)).map(([id, icon, label]) => ({ icon, label: t(label), run: () => setView(id) })),
+    ...views.filter((v) => !inHead(v)).map(([id, icon, label]) => ({ icon, label: t(label), run: () => (sides ? besides.toggle(id) : setView(id)) })),
     views.some((v) => !inHead(v)) && '-',
     // ⌘F does the same; on a phone this is the way in.
     view === 'chat' && agent.caps?.chat && { icon: 'search', label: t('Find in this chat'), run: () => { if (!openFind(paneRef.current)) setFlash(t('No messages to find in yet')) } },
@@ -1431,7 +1514,22 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     others.length > 0 && '-',
     ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
   ]
-  screenActs.current = moreItems
+  // Files and Changes beside the chat, Preview in its place; on a phone each has its place.
+  // A picture from Preview: in the message box of the agent it was taken for. That's this one, unless
+  // you've gone to another while it was made: then it waits in that agent's box (a pencil by its name).
+  picture.current = ({ pane, text, files }) => {
+    if (!here.current || pane !== agent.paneId) { addToDraft(pane, { text, files }); return }
+    setView('chat')
+    setPrefill({ text, files, append: true, n: Date.now() })
+  }
+  const sideView = (id) => (id === 'files' ? <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: `${mentionText(p)} `, add: true, append: true, n: Date.now() })} />
+    : id === 'changes' ? <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
+      onSendReview={async (t, asks) => { const ok = await send(t, { review: true, asks }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />
+      : id === 'preview' ? <PreviewView key={agent.paneId} agent={agent} onSendToAgent={(x) => picture.current(x)} /> : null)
+  const nameOfView = (id) => t(VIEWS.find(([v]) => v === id)?.[2] || '')
+  const messageBox = () => paneRef.current?.querySelector('.composer textarea')
+
+  screenActs.current = [...besideViews.filter(([id]) => inHead([id])).map(([id, icon, label]) => ({ icon, label, run: () => besides.toggle(id) })), ...moreItems]
 
   return (
     <section ref={paneRef} className={`pane console v-${variant} ${minimized ? 'is-min' : ''}`} aria-label={t('{name} console', { name: title })}>
@@ -1441,12 +1539,13 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
         {agent.muted && <span className="muted-tag" role="img" title={t('Notifications muted (⋯ to unmute)')} aria-label={t('Notifications muted')}><Icon name="bell-off" size={13} /></span>}
         {!minimized && (
           <div className="seg" role="tablist" data-tour="views">
-            {views.filter(inHead).map(([id, icon, label]) => (
-              <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} data-tour={id === 'changes' ? 'changes' : undefined} onClick={() => setView(id)}
+            {views.filter((v) => inHead(v) && !(sides && isBeside(v[0]))).map(([id, icon, label]) => (
+              <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => setView(id)}
                 title={(id === 'terminal' || id === 'chat') && variant !== 'mobile' ? t('{view} ({key} switches Chat and Terminal)', { view: t(label), key: SWITCH_KEY }) : t(label)} aria-keyshortcuts={id === 'terminal' || id === 'chat' ? 'Control+`' : undefined}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
             ))}
           </div>
         )}
+        {!minimized && !agent.chief && <BesideButtons b={besides} views={besideViews} n={g?.dirty || 0} />}
         {extraActions}
         {/* One main thing here, the conversation: the rest is under ⋯ (and in ⌘K, useScreenActions). */}
         {!minimized && (
@@ -1462,20 +1561,18 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
         <>
           {agent.chief && agents && onThread && <ChiefThreads agent={agent} agents={agents} onSwitch={onThread} onNote={setFlash} />}
           {isAway(agent) && <AwayNote pane={agent} tabId={agent.tabId} name={title} canClose={!agent.chief && !steer} />}
+          <BesideSplit b={besides} name={nameOfView(besides.shown)} main={nameOfView(main)} home={messageBox} view={sideView(besides.shown)}>
           <div className="console-body">
             <PaneCtx.Provider value={agent.paneId}><PathCtx.Provider value={openFromChat}>
               {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: withoutTold(t.original), n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
-                onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
+                onReview={!agent.plainChat && !steer ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
                 onContinue={agent.caps?.carryOn ? () => send('Continue') : null} onCarryOn={() => send('Continue')} />}
             </PathCtx.Provider></PaneCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: codeBlock(text), block: true, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
-            {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: `${mentionText(p)} `, add: true, append: true, n: Date.now() })} />}
-            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
-              onSendReview={async (t, asks) => { const ok = await send(t, { review: true, asks }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
-            {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}
+            {!sides && sideView(view)}
             {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={openFromChat} />}
           </div>
 
@@ -1484,7 +1581,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             const showBlocked = agent.status === 'blocked' && !agent.asking && view === 'chat' && !showsFirstRun(agent) && !outbox.some((o) => o.kind === 'answer' && o.state === 'waiting')
             return (
               <>
-                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
+                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} onNote={setFlash} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
                   {(agent.caps?.subagents || agent.subagentModels?.length > 0 || !!agent.subagents) && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} onNote={setFlash} onAsk={(text) => send(text, { review: true })} />}
@@ -1495,15 +1592,15 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <button className="btn small primary" onClick={() => setView('chat')}>{t('Answer')}</button>
               </div>
             )}
-            {/* (While its question is on a card with its answers, a phone's room is the card's.) */}
-            {keysOpen && !(variant === 'mobile' && view === 'chat' && (showBlocked || agent.asking)) && (
+            {/* (While its question is on a card, its answers are the card's; and a phone's room.) */}
+            {keysOpen && !showBlocked && !(variant === 'mobile' && view === 'chat' && agent.asking) && (
               <div className="keybar" aria-label={t('Send keys')}>
                 {keysFor(agent.kind).map(([k, label]) => <button key={k} className="key" onClick={() => sendKeys([k])}>{label}</button>)}
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
             {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
-            {!keysOpen && flash && <div className="comp-note">{flash}</div>}
+            {(!keysOpen || showBlocked) && flash && <div className="comp-note">{flash}</div>}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">
                 <Icon name="undo" size={12} />
@@ -1525,7 +1622,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}
             <Composer id={agent.paneId} sayTools={!!agent.chief} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
-              onSend={send} keysOpen={keysOpen} onToggleKeys={() => setKeysOpen(!keysOpen)}
+              onSend={send} keysOpen={keysOpen} onToggleKeys={showBlocked ? null : () => setKeysOpen(!keysOpen)}
               busy={isWorking(agent)}
               prefill={prefill} editing={editTarget} onEditChange={(e) => setEditTarget(e)}
               mirroring={mirrorOn} onDraft={(t) => { draftNow.current = t; if (mirrorOn || mirrored.current) syncMirror() }} onStop={stop} queuedCount={heldCount}
@@ -1542,6 +1639,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               </>
             )
           })()}
+          </BesideSplit>
         </>
       )}
     </section>

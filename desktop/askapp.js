@@ -44,6 +44,7 @@ const { pathToFileURL } = require('node:url')
 const dict = require('./dictation.js')
 const { zoomOf } = require('./floatfit.js')
 const onscreen = require('./onscreen.js')
+const { PANEL, overApps } = require('./overapps.js')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const run = (cmd, args, o = {}) => new Promise((resolve) => execFile(cmd, args, { timeout: 4000, maxBuffer: 2 * 1024 * 1024, windowsHide: true, ...o }, (err, out) => resolve(err ? null : String(out))))
@@ -157,11 +158,11 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
       win = new BrowserWindow({
         ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
         skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI ask',
-        ...(IS_MAC ? { focusable: false } : {}),
+        ...(IS_MAC ? { focusable: false } : {}), ...PANEL,
         webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       win.setAlwaysOnTop(true, 'floating')
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      overApps(win)
       if (CLICK_THROUGH) win.setIgnoreMouseEvents?.(true, { forward: true })
       // Not in pictures of the screen (a screen you share on a call), nor in its own of the window.
       win.setContentProtection(true)

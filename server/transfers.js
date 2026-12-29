@@ -43,7 +43,7 @@ import { dataFile, ensureDir, writeFileAtomic, HOME, IS_MAC, IS_WIN } from './pa
 import * as files from './files.js'
 import { openToRead } from './openread.js'
 import * as machines from './machines.js'
-import { placeOf, inPicked, pickedPlaces } from './places.js'
+import { placeOf, openPlace, inPicked, pickedPlaces } from './places.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isFilesRoot } from './explorer.js'
 import { thisName } from './relay.js'
@@ -154,7 +154,7 @@ async function resolveDest(to = {}, { here = false } = {}) {
     // (Nor a bot's files: botfiles.js, kept as it made them.)
     if (where === 'pane' && String(to.pane || '').startsWith('botfiles:')) throw fail('A bot\'s files are only to open and send on: pick an agent\'s folder or a place to copy into.', { status: 403 })
     let root
-    if (where === 'place') { const p = placeOf(String(to.place || '')); if (!p) throw fail('That place isn\'t in Files any more', { status: 404 }); root = p.path } else root = await rootOf(String(to.pane || '')).catch(() => { throw fail('That agent isn\'t there any more', { status: 404 }) })
+    if (where === 'place') { const p = placeOf(String(to.place || '')); if (!p) throw fail('That place isn\'t in Files any more', { status: 404 }); root = await openPlace(p) } else root = await rootOf(String(to.pane || '')).catch(() => { throw fail('That agent isn\'t there any more', { status: 404 }) })
     const { real } = await files.safePath(root, String(to.dir || '')).catch((e) => { throw fail(e.message, { status: 404 }) })
     if (!(await fsp.stat(real)).isDirectory()) throw fail('That isn\'t a folder')
     return { dir: real, label: path.basename(real) }

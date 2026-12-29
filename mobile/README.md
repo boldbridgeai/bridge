@@ -212,18 +212,19 @@ goes after a day.
 
 ## On the lock screen
 
-While any agents are working or waiting on you, the apps show them on the lock screen, with the
-ones that finished meanwhile; tapping it opens the one that needs you. When all are done it says
-so for 15 minutes, then goes. An agent that starts waiting on you also gets its own alert.
-
-- iPhone: a Live Activity (`Widgets/`, `Shared/`), on the lock screen and in the Dynamic Island.
-  The app can only update it while it runs, and iOS stops an app within seconds of it going to
-  the background, so once the phone is locked the card says how old it is ("Since 5:40 PM",
-  "Open Bridge AI for the latest") instead of looking current. Keeping it current with the phone
-  locked needs Apple's push service (ActivityKit push), which needs a paid Apple Developer account.
-- Android: an ongoing notification from a foreground service (`AgentsService.kt`). The service
-  keeps the app running while the phone is locked, and the page keeps its link to your computer
-  open (`PageView`), so the notification stays current.
+- Android: while any agents are working or waiting on you, an ongoing notification from a foreground
+  service (`AgentsService.kt`) shows them, with the ones that finished meanwhile; tapping it opens the
+  one that needs you. When all are done it says so for 15 minutes, then goes. An agent that starts
+  waiting on you also gets its own alert. The service keeps the app running while the phone is locked,
+  and the page keeps its link to your computer open (`PageView`), so the notification stays current.
+- iPhone: nothing for now. iOS stops the app within seconds of it being left, so its card (a Live
+  Activity: `Widgets/`, `Shared/`) could only say how things were then, and a Mac paired with the
+  iPhone shows it in its menu bar too, beside Bridge AI's own icon. The page doesn't start one, takes
+  down one an earlier version left, and the app takes any down as it opens and as it's left. Keeping it
+  current with the phone locked needs Apple's push service: how that would work, and what the card
+  shows, is in [LOCK-SCREEN-CARD.md](LOCK-SCREEN-CARD.md).
+- The iPhone app gets no notifications while it's closed. The Home Screen app does (Safari, Share ›
+  Add to Home Screen): "Release notes needs you" with its question, through the computer's Web Push.
 
 ## Building
 
@@ -387,7 +388,7 @@ ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> ASC_KEY_PATH=/path/to/AuthKey_<id>
 
 1. **TestFlight first**: internal testers (no review), on a real iPhone: pairing by QR code,
    dictation held on the mic button (iOS asks for the mic then, once), a voice note, a meeting with
-   the screen kept on, a file opened in a new tab, the Live Activity, two computers with one off,
+   the screen kept on, a file opened in a new tab, no lock screen card with agents at work, two computers with one off,
    Cloud Agents with a real key, and Bridge AI in the share sheet (photos from Photos, a PDF from
    Files, a link from Safari) to the Inbox and to a tool.
 2. **The version page**: its number the same as `MARKETING_VERSION`; the screenshots; the build;

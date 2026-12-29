@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { PaneHeader, usePersisted, useMedia } from '../layout.jsx'
 import { api, apiUrl, BASE, usePoll, refetch, fmtRelative, onThisComputer } from '../../api.js'
+import { removeKept } from '../trash/kept.js'
 import { t } from '../../i18n/index.js'
 import Canvas, { useDarkMode } from './Canvas.jsx'
 import DrawPanel, { KINDS, useBoardModels } from './DrawPanel.jsx'
@@ -480,10 +481,10 @@ export function WhiteboardPage({ id, onBack, backLabel = null, tabs = null, onRe
     if (r.id !== id) { if (onRenamed) onRenamed(r.id); else openBoard(r.id, { replace: `view:whiteboard:${id}` }) }
   }
   const remove = async () => {
-    if (!window.confirm(t('Delete the whiteboard "{name}"? It goes to the .trash folder beside your boards.', { name: id }))) return
-    await api(`/boards/${enc(id)}`, { method: 'DELETE' })
+    // (What's drawn saved first, so it comes back with it.)
+    await d.flush()
+    await removeKept(`/boards/${enc(id)}`, id, { changed: () => refetch('/boards'), pathOf: (x) => `/boards/${enc(x.board)}` })
     d.drop()
-    refetch('/boards')
     if (onGone) onGone(); else openBoards({ replace: `view:whiteboard:${id}` })
   }
   // A version put back: what's drawn saved first (the server keeps it as a version), then the
@@ -637,9 +638,7 @@ function BoardCard({ b, onOpen, onError, refresh, props, on, onRenamed }) {
     refresh()
   }
   const remove = async () => {
-    if (!window.confirm(t('Delete the whiteboard "{name}"? It goes to the .trash folder beside your boards.', { name: b.id }))) return
-    await api(`/boards/${enc(b.id)}`, { method: 'DELETE' })
-    refresh()
+    await removeKept(`/boards/${enc(b.id)}`, b.title, { changed: () => { refresh(); refetch('/boards') }, pathOf: (x) => `/boards/${enc(x.board)}` })
   }
   return (
     <li className={`wb-card${on ? ' on' : ''}`} role="row" {...props}>

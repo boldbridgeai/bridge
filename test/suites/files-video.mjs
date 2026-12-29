@@ -94,8 +94,13 @@ try {
   }
   // The agent's view tabs, as a person taps them.
   const viewTab = (p, label) => p.locator('section.console .seg [role="tab"]', { hasText: label }).first()
+  // Files put away: closed beside the chat, or on a phone the chat in its place.
+  const toChat = async (p) => {
+    const beside = p.locator('section.console [data-beside="files"][aria-expanded="true"]').first()
+    await (await beside.count() ? beside : viewTab(p, 'Chat')).click()
+  }
   const away = async (p, v) => {
-    await viewTab(p, 'Chat').click()
+    await toChat(p)
     const gone = await until(async () => (await v.count()) === 0, 5000, 100)
     await sleep(1000) // a second away, as a person would be
     await openView(p, 'Files')
@@ -140,7 +145,7 @@ try {
       await p.evaluate(() => { window.__refusePlay = false })
 
       // The file changed since (another size): from the start.
-      await viewTab(p, 'Chat').click()
+      await toChat(p)
       await until(async () => (await v.count()) === 0, 5000, 100)
       fs.writeFileSync(path.join(work, 'clip.mp4'), grown(4096))
       await openView(p, 'Files')

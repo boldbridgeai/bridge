@@ -89,7 +89,7 @@ try {
   ok(await there(row(p, 'Fix the cart')) && await gone(fold), 'Undo: back in the list')
   await menuOn(p, 'Fix the cart'); await item(p, 'Settle').click()
   await there(fold)
-  ok(await gone(p.locator('.undo-note'), 8000), 'the note goes by itself')
+  ok(await gone(p.locator('.undo-note'), 14000), 'the note goes by itself')
   await menuOn(p, 'Deploy'); await item(p, 'Settle').click()
   ok(await there(p.locator('.undo-note', { hasText: "waiting on you" })) && (await row(p, 'Deploy').count()) === 1, 'one that asks you something stays, and it says why')
 

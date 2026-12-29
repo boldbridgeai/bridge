@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { toolInWords, openTool, atOnce } from './tools/toolsapi.js'
 import Icon from './Icon.jsx'
 import { api, apiUrl, failedAnswer, noAnswer, usePoll } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { usePersisted } from './layout.jsx'
 import Lightbox from './Lightbox.jsx'
 import { Menu } from './Rail.jsx'
@@ -56,6 +57,14 @@ export function carryDraft(from, to) {
   const there = boxes.get(to)?.now() || loadDraft(to)
   const both = { text: there.text.trim() ? `${there.text.replace(/\s+$/, '')}\n\n${d.text}` : d.text, files: [...there.files, ...d.files.filter((f) => !there.files.some((x) => x.path === f.path))] }
   for (const [id, x] of [[from, { text: '', files: [] }], [to, both]]) { saveDraft(id, x); boxes.get(id)?.set(x) }
+}
+// Files for an agent's next message, whether or not it's the one on screen; its text only if nothing's
+// written yet.
+export function addToDraft(id, { text = '', files = [] }) {
+  const d = boxes.get(id)?.now() || loadDraft(id)
+  const x = { text: d.text.trim() ? d.text : text, files: [...d.files, ...files] }
+  saveDraft(id, x)
+  boxes.get(id)?.set(x)
 }
 
 // Shown when voice notes and dictation need something first (here, the dictation bar and the
@@ -676,7 +685,7 @@ export function SavedPrompts({ current, onPick, onClose }) {
               <b>{p.name}</b><span className="muted small">{p.text.replace(/\s+/g, ' ').slice(0, 90)}</span>
             </button>
             <button type="button" className="win-btn" onClick={() => setNaming({ id: p.id, name: p.name })} aria-label={t('Rename {name}', { name: p.name })} title={t('Rename')}><Icon name="edit" size={12} /></button>
-            <button type="button" className="win-btn" onClick={async () => { if (window.confirm(t('Delete the saved prompt "{name}"?', { name: p.name }))) { setErr(null); await api(`/prompts/${p.id}`, { method: 'DELETE' }).catch((e) => setErr(t("Couldn't delete it: {error}", { error: e.message }))); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
+            <button type="button" className="win-btn" onClick={async () => { setErr(null); try { await removeKept(`/prompts/${p.id}`, p.name, { changed: () => load() }) } catch (e) { setErr(t("Couldn't delete it: {error}", { error: e.message })); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
           </div>
         ))}
       </div>

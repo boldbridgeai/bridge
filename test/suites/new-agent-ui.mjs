@@ -448,6 +448,9 @@ try {
           if (/\/api\/voice$/.test(u)) return r.fulfill({ json: { ready: true, model: true, missing: [] } })
           if (/\/api\/transcribe/.test(u)) return r.fulfill({ json: { text: 'from the other one' } })
           if (r.request().isNavigationRequest()) { const res = await r.fetch({ url: u }).catch(() => null); return (res ? r.fulfill({ status: 200, contentType: 'text/html', body: await res.text() }) : r.abort()).catch(() => {}) }
+          // The app's own code comes back at the address it was asked for, as the other computer's does:
+          // sent on, WebKit took it as this computer's, and a part loaded later started the app twice.
+          if (/\/assets\//.test(u)) return r.fetch({ url: u }).then((response) => r.fulfill({ response })).catch(() => r.abort().catch(() => {}))
           return r.continue({ url: u }).catch(() => {})
         })
       } })

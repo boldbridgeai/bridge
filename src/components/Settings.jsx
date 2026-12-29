@@ -22,6 +22,7 @@ import AskAnywhere from './settings/AskAnywhere.jsx'
 import CloudKeys from './settings/CloudKeys.jsx'
 import AiProviders from './settings/AiProviders.jsx'
 import BackUp from './settings/BackUp.jsx'
+import RecentlyDeleted from './trash/RecentlyDeleted.jsx'
 import { RemoteAccess } from './remote/Settings.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { SettingsAt } from './settings/where.js'
@@ -63,13 +64,13 @@ export const SECTIONS = [
     tabs: [{ id: 'phone', label: tx('Phone') }, { id: 'machines', label: tx('Computers') }, { id: 'remote', label: tx('Remote Access') }, { id: 'sharing', label: tx('Share Links') }, { id: 'passit', label: tx('Pass It') }] },
   { id: 'notifications', label: tx('Notifications'), icon: 'bell', hint: tx('What you\'re told about, on which devices, and with what sound') },
   { id: 'account-backup', label: tx('Account & Backup'), icon: 'archive', hint: tx('Your Bold Bridge account, your meetings and dictations to a folder, and your setup to a file or another computer'),
-    tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }] },
+    tabs: [{ id: 'account', label: tx('Account'), accounts: true }, { id: 'backup', label: tx('Back Up & Move') }, { id: 'deleted', label: tx('Recently Deleted') }] },
   { id: 'about', label: tx('About & Updates'), icon: 'info', hint: tx('Version, updates, beta features, privacy, and reporting a problem') },
 ]
 // Each section's app-icon colour, as Apple's System Settings has them: in the list, on the phone's
 // list and beside its name.
 const COLOR = { you: 'indigo', 'agents-models': 'blue', 'meetings-voice': 'red', mail: 'blue', studio: 'orange', bots: 'purple', devices: 'green', notifications: 'pink', 'account-backup': 'gray', about: 'gray', cloud: 'indigo' }
-// Account & Backup before Bold Bridge accounts exist: Back Up & Move alone, by that name.
+// Account & Backup before Bold Bridge accounts exist: Back Up & Move (and Recently Deleted), by that name.
 const NO_ACCOUNTS = { 'account-backup': { label: tx('Back Up & Move'), hint: tx('Your meetings and dictations to a folder, and your setup to a file or straight to another computer') } }
 
 // The phone's Cloud agents (cloudOnly): only what there is on the phone alone.
@@ -209,6 +210,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
     {at === 'notifications' && <Notifications />}
     {at === 'account' && <Account />}
     {at === 'backup' && <BackUp />}
+    {at === 'deleted' && <RecentlyDeleted />}
     {at === 'about' && <About />}
     {at === 'cloud' && <CloudKeys focus="cloud" bare />}
     {at === 'cloud' && cloudOnly && <AiProviders local />}

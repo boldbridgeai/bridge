@@ -68,7 +68,8 @@ ONNX form made by the sherpa-onnx project, downloaded when you first ask for it.
 that reads answers aloud is Supertonic 3, by Supertone, under the BigScience OpenRAIL-M License
 (https://huggingface.co/Supertone/supertonic-3), whose use restrictions (its Attachment A) apply to
 anyone who uses it; in the int8 ONNX form made by the sherpa-onnx project, downloaded when you pick
-it in Settings › Voice.
+it in Settings › Voice. The short samples of its voices in src/voice/samples were made with it, under
+the same restrictions, and are computer-generated (their README.md says more).
 
 The local model runs on llama.cpp's llama-server (https://github.com/ggml-org/llama.cpp, MIT License,
 Copyright (c) 2023-2026 The ggml authors), whose release builds come with the desktop app, with

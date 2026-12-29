@@ -1,40 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { useWidth } from '../layout.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { MoreMenu } from '../memory/notes.jsx'
+import { SPANS } from './week.js'
 
 // What Insights' three tabs are made of (insights.css .in-*), so they read as one page: the bar with the
 // period, the headline, tiles, a part with its heading, rows with a bar, columns, More at the foot, and
-// what stands in an empty place. A colour means one thing everywhere: your agents' (solid with you away,
-// lighter with you there), and meetings'.
+// what stands in an empty place. A chart's colours are the theme's accent for what it's about and a
+// lighter strength of it for the other part (insights.css).
 
 // A round number at or above x (1, 2, 2.5 or 5 times a power of ten), for the top of a chart.
 export const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 3, 4, 5, 6, 8, 10].map((k) => k * p).find((v) => v >= x * 0.999) }
 export const longDay = (date, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(`${date}T12:00`).toLocaleDateString(locale(), o)
 
-// choices: [[id, label]]. children: what else the tab can be asked, at its other end. busy: another
-// period's numbers are on their way.
-export function Bar({ choices, value, onPick, range, busy = false, className = '', children }) {
-  return (
-    <div className={`in-bar ${className}`}>
-      <div className="seg small-seg in-period" role="tablist" aria-label={t('Period')}>
-        {choices.map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={String(value) === String(id)} aria-busy={(busy && String(value) === String(id)) || undefined} className={String(value) === String(id) ? 'on' : ''} onClick={() => onPick(id)}>{t(label)}</button>)}
-      </div>
-      {range && <span className="muted small in-range">{range}</span>}
-      <span className="in-bar-end">{children}</span>
-    </div>
-  )
-}
 export const Menu = MoreMenu
-
-// The one thing worth knowing, and at most a line under it. id: which of the candidates it is.
-export const Headline = ({ id, children, more }) => (
-  <div className="in-top" data-headline={id}>
-    <h3 className="in-headline">{children}</h3>
-    {more && <p className="in-under">{more}</p>}
-  </div>
-)
 
 export const Tiles = ({ children, className = '' }) => <div className={`in-stats ${className}`}>{children}</div>
 export const Tile = ({ label, value, sub, why, stat }) => (
@@ -54,24 +34,66 @@ export function Part({ id, title, end, children, className = '' }) {
     </section>
   )
 }
-// One figure of several, beside a heading.
-export const Pick = ({ value, onPick, choices, label, className = '' }) => (
-  <select className={`us-select in-pick ${className}`} value={value} onChange={(e) => onPick(e.target.value)} aria-label={label}>
-    {choices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-  </select>
-)
+// One of several, picked from a list of our own (a menu, not the system's): a figure beside a heading,
+// an agent, a kind of meeting. Its arrows and Escape are a menu's.
+export function Pick({ value, onPick, choices, label, className = '' }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const btn = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    ref.current?.querySelector('[aria-checked="true"]')?.focus()
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const key = (e) => {
+    if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); return }
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    if (!open) return setOpen(true)
+    const all = [...ref.current.querySelectorAll('[role="menuitemradio"]')]
+    all[(all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
+  }
+  return (
+    <span className={`ch in-pick ${className}`} ref={ref} onKeyDown={key}>
+      <button type="button" ref={btn} className="ch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${choices.find(([id]) => id === value)?.[1] || ''}`} onClick={() => setOpen(!open)}><span>{choices.find(([id]) => id === value)?.[1]}</span><Icon name="chevron" size={11} /></button>
+      {open && <div className="menu" role="menu" aria-label={label}>{choices.map(([id, name]) => <button key={id} type="button" role="menuitemradio" aria-checked={id === value} className="menu-item" onClick={() => { onPick(id); setOpen(false); btn.current?.focus() }}><Icon name="check" size={12} />{name}</button>)}</div>}
+    </span>
+  )
+}
+
+// The numbers, under what's worth telling: the days they're of (the same for the three tabs), a line of
+// figures, and the tab's charts and rows. children after figures.
+// (spans: only these days can be picked.)
+export function Numbers({ range, spans = null, onRange, dates, busy, end, figures, className = '', children }) {
+  return (
+    <section className={`nm ${className}`} data-section="numbers" aria-label={t('The Numbers')}>
+      <header className="nm-head">
+        <h3>{t('The Numbers')}</h3>
+        <div className="seg small-seg in-period" role="tablist" aria-label={t('Period')}>
+          {SPANS.filter(([id]) => !spans || spans.includes(id)).map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={range === id} aria-busy={(busy && range === id) || undefined} className={range === id ? 'on' : ''} onClick={() => onRange(id)}>{t(label)}</button>)}
+        </div>
+        {dates && <span className="muted small in-range">{dates}</span>}
+        <span className="in-bar-end">{end}</span>
+      </header>
+      {figures?.length > 0 && <dl className="nm-figs">{figures.filter(Boolean).slice(0, 6).map((x) => <div key={x.id} data-stat={x.id} title={x.why || undefined}><dt>{x.label}</dt><dd>{x.value}{x.sub && <small>{x.sub}</small>}</dd></div>)}</dl>}
+      {children}
+    </section>
+  )
+}
 
 // Rows: a name (what it's about under it), its share as a bar, and its number. rows: [{ key, name, icon,
 // sub, value, more, share, color, title, on, onClick, data }]. most: how many before Show more.
 export function Rows({ rows, most = 5, tone = 'agents' }) {
   const [all, setAll] = useState(false)
-  const shown = all ? rows : rows.slice(0, most)
+  const shown = all ? rows : rows.slice(0, rows.length === most + 1 ? most + 1 : most)
   // The numbers' column is as wide as the longest of them, so every bar starts and ends together.
   const wide = Math.max(4, ...rows.map((r) => String(r.value).length))
-  const two = rows.some((r) => r.more != null)
+  const more = Math.max(0, ...rows.map((r) => (r.more != null ? String(r.more).length : 0)))
   return (
     <div className="in-rows-wrap">
-      <ul className="in-rows" data-tone={tone} style={{ '--in-val': `max(64px, ${wide}ch${two ? ' + 70px' : ''})` }}>
+      <ul className="in-rows" data-tone={tone} style={{ '--in-val': `max(64px, ${wide}ch${more ? ` + max(70px, ${more + 2}ch)` : ''})` }}>
         {shown.map((r) => {
           const inner = (
             <>
@@ -93,7 +115,7 @@ export function Rows({ rows, most = 5, tone = 'agents' }) {
           )
         })}
       </ul>
-      {rows.length > most && <button type="button" className="link-btn in-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: rows.length - most })}</button>}
+      {rows.length > most + 1 && <button type="button" className="link-btn in-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: rows.length - most })}</button>}
     </div>
   )
 }
@@ -115,11 +137,11 @@ export function Columns({ label, cols, parts, fmt, axis = fmt, rest = null, say 
     <figure className={`in-chart ${className}`} aria-label={label} ref={ref}>
       <figcaption>
         <span className="in-read" aria-live="polite">{at == null ? label : read(cols[at])}</span>
-        {parts.length > 1 && <span className="in-keys">{parts.map((p) => <span key={p.key}><i data-part={p.key} />{p.label}</span>)}</span>}
+        {(parts.length > 1 || average > 0) && <span className="in-keys">{parts.length > 1 && parts.map((p) => <span key={p.key}><i data-part={p.key} />{p.label}</span>)}{average > 0 && <span data-average><i className="avg" />{t('average {n}', { n: fmt(average) })}</span>}</span>}
       </figcaption>
       <div className="in-plot" style={{ height }} aria-hidden="true" onPointerLeave={() => setHover(null)}>
         {[1, 0.5].map((f) => <span key={f} className="in-line" style={{ bottom: `${f * 100}%` }}><i>{axis(max * f)}</i></span>)}
-        {average > 0 && <span className="in-line avg" style={{ bottom: `${(average / max) * 100}%` }}><i>{t('average {n}', { n: fmt(average) })}</i></span>}
+        {average > 0 && <span className="in-line avg" style={{ bottom: `${(average / max) * 100}%` }} />}
         {cols.map((c, i) => (
           <span key={c.key} className={`in-col${at === i ? ' at' : ''}${c.now ? ' now' : ''}`} onPointerEnter={() => setHover(i)} onClick={() => setHover(i)} title={read(c)}>
             <span className="in-stack" style={{ height: `${sum(c) ? Math.max(2.5, (sum(c) / max) * 100) : 0}%` }}>

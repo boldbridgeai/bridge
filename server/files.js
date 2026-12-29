@@ -4,15 +4,17 @@
 // until you answer its prompt, and a blocking one would freeze the whole server meanwhile.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
 import { git, files as onFiles, withFiles, yours, SKIPPED_WHY, remoteName, NOT_REPO } from './gitsafe.js'
 import { DATA } from './paths.js'
+import { holding, KEPT_OUT, DELETED } from './holding.js'
 import { openToRead } from './openread.js'
+import { tally } from './perf.js'
 import { isLockFile } from '../shared/lockfile.js'
 
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store', '__pycache__', '.venv', 'venv', '.next', 'dist', '.cache', '.turbo'])
@@ -28,11 +30,19 @@ export const typeOf = (name) => { const ext = path.extname(String(name)).toLower
 // Kept out whatever the root (Files' home folder and drives too): Bridge AI's own folder, which
 // holds the keys your devices' links are made with, and your keys' folders. An agent working in one
 // of them (the chief of staff's folder is in Bridge AI's) still has its own folder.
-// Compared as their real paths (links followed), as what's asked for is.
-const HOME = os.homedir()
-let keptOut = null
-const keptOutDirs = () => (keptOut ||= Promise.all([DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(HOME, d))]
-  .map((d) => fsp.realpath(d).catch(() => path.resolve(d)))))
+// Asked of the disk, so no other way to spell one gets in (holding.js).
+// And what you deleted (Recently Deleted, trash.js), from any root at all: only you see that, there.
+const keepsOut = (message) => Object.assign(new Error(message), { code: 'keptOut' })
+const isDeleted = async (p) => (await holding(p, DELETED)).length > 0
+// A file asked for by its path alone, with no folder it's in (one linked to a meeting): refused in any
+// of them, whether it's there or not.
+export async function refuseKept(p) {
+  const kept = await holding(p, [...DELETED, ...KEPT_OUT])
+  if (!kept.length) return
+  throw Object.assign(keepsOut(kept.some((d) => DELETED.includes(d)) ? 'That\'s in Recently Deleted: restore it first.'
+    : kept.includes(DATA) ? 'That\'s in Bridge AI\'s own folder, which holds your keys and your meetings, so it can\'t be linked or opened from here.'
+      : 'That\'s in a folder that holds your keys, so it can\'t be linked or opened from here.'), { status: 403 })
+}
 const within = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 
 export async function safePath(root, rel = '') {
@@ -43,7 +53,12 @@ export async function safePath(root, rel = '') {
   try { real = await fsp.realpath(target) } catch (e) { throw e.code === 'EPERM' || e.code === 'EACCES' ? e : new Error('Not found') }
   // A drive's root (/, C:\) already ends in its separator.
   if (!within(real, realRoot)) throw new Error('Outside the agent folder')
-  if ((await keptOutDirs()).some((k) => within(real, k) && !within(realRoot, k))) throw Object.assign(new Error('Bridge AI keeps out of this folder: it holds keys'), { code: 'keptOut' })
+  const kept = await holding(real, [...DELETED, ...KEPT_OUT])
+  if (kept.some((d) => DELETED.includes(d))) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
+  if (kept.length) {
+    const own = await holding(realRoot, kept)
+    if (kept.some((k) => !own.includes(k))) throw keepsOut('Bridge AI keeps out of this folder: it holds keys')
+  }
   return { real, realRoot, rel: path.relative(realRoot, real) }
 }
 const exists = (p) => fsp.access(p).then(() => true, () => false)
@@ -156,6 +171,7 @@ export async function copyList(root, rel) {
   const st = await fsp.stat(real)
   const name = path.basename(real)
   if (!st.isDirectory()) return { name, dir: false, files: [{ rel: '', size: st.size, mtime: st.mtimeMs }], dirs: [], total: st.size, links: 0 }
+  await holdsDeleted(real)
   const files = []
   const dirs = []
   let links = 0
@@ -348,9 +364,18 @@ async function ownFilterOn(top, relTop, own) {
 export async function gitDiff(root, rel) {
   const { real, realRoot } = await safePath(root, rel)
   const relToRoot = path.relative(realRoot, real)
-  const d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
-  const diff = d.ok ? d.out : null
-  if (diff) return { diff }
+  const st = await fsp.lstat(real).catch(() => null)
+  let d = null, tracked = true
+  // The file against its own last version, which gives the same words: git diff HEAD with a path reads
+  // its way through the whole repository (7 to 20 s of CPU in one of 100,000 files, each time asked).
+  if (st?.isFile() || st?.isSymbolicLink()) {
+    d = await onFiles(realRoot, ['diff', '--no-color', '-U3', `HEAD:./${relToRoot.split(path.sep).join('/')}`, '--', relToRoot])
+    if (d.ok) return { diff: d.out } // (none: it's as it was committed)
+    tracked = !!(await git(realRoot, ['ls-files', '--', `:(literal)${relToRoot.split(path.sep).join('/')}`])).out.trim()
+  }
+  // One that's deleted, or new and staged.
+  if (tracked) d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
+  if (d?.ok && tracked && d.out) return { diff: d.out }
   // Untracked: show the whole file as added.
   const f = await readFile(root, rel)
   if (f.kind !== 'text') return { diff: '', note: `${f.kind} file` }
@@ -366,11 +391,29 @@ async function repoOf(root, rel) {
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
   if (rel && abs !== realRoot && !abs.startsWith(realRoot + path.sep)) throw new Error('Outside the agent folder')
+  if (rel && await isDeleted(abs)) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
   return { realRoot, top, abs, relTop: rel ? path.relative(top, abs) : null }
 }
 // Undoing a change writes the file as git would check it out. One that goes through a program only
 // the repository's settings name (git-crypt, say) isn't, rather than being written wrong, and says so.
 const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
+// The folder's changes for the windows showing them: one look shared by all who ask while it's going
+// (not one from before a commit or an undo here). every: when the next should be, in ms, when this one
+// was slow (100,000 files): ten times as long as it took, to a minute, instead of every 8 seconds; and
+// the same for one file's diff.
+const whenNext = (from) => { const wait = (performance.now() - from) * 10; return wait > 8000 ? { every: Math.min(64_000, 8000 * 2 ** Math.ceil(Math.log2(wait / 8000))) } : {} }
+export const diffOf = async (root, rel) => { const from = performance.now(); return { ...await gitDiff(root, rel), ...whenNext(from) } }
+const reading = new Map() // root -> the look going on
+export function changesOf(root) {
+  const going = reading.get(root)
+  if (going) return going
+  const from = performance.now()
+  tally('gitLists')
+  const p = gitStatus(root).then((st) => ({ ...st, ...whenNext(from) })).finally(() => { if (reading.get(root) === p) reading.delete(root) })
+  reading.set(root, p)
+  return p
+}
+
 // withFiles' answer when it couldn't read the folder at all, as an error.
 const unread = (r) => new Error(r.skipped || r.notRepo ? NOT_REPO(r) : r.err || "git couldn't read this folder")
 
@@ -396,6 +439,7 @@ export async function discardFile(root, rel) {
     }
     return { ok: true }
   })
+  reading.clear()
   if (!r.ok) throw unread(r)
   return { ok: true }
 }
@@ -418,6 +462,7 @@ export async function discardHunk(root, rel, hunk) {
     if (!ap.ok) throw new Error(`Couldn't undo that change: ${said(ap).slice(0, 200)}`)
     return { ok: true }
   })
+  reading.clear()
   if (!r.ok) throw unread(r)
   return { ok: true }
 }
@@ -433,7 +478,9 @@ export async function commit(root, { message, paths = null }) {
   const add = await yours(top, ['add', '-A', '--', ...list])
   if (!add.ok) throw new Error(said(add) || "Couldn't stage the files")
   const r = await yours(top, ['commit', '-m', msg, '--', ...list], { timeout: 120000 })
+  if (!r.ok && /tell me who you are|Author identity unknown|user\.email/i.test(said(r))) throw new Error('git doesn\'t know your name and email yet, which each commit carries. In a terminal: git config --global user.name "Your Name", then git config --global user.email "you@example.com"')
   if (!r.ok) throw new Error(said(r).slice(-600) || 'The commit failed')
+  reading.clear()
   const head = (await gitOut(top, ['log', '-1', '--format=%h']))?.trim()
   return { ok: true, hash: head, output: said(r).slice(-400) }
 }
@@ -473,9 +520,14 @@ function pushError(out, remote, branch) {
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 30000, windowsHide: true }, (err, _o, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().split('\n')[0])) : resolve())))
+// A folder with Recently Deleted in it isn't renamed, moved or copied: that would take it out of there.
+async function holdsDeleted(real) {
+  for (const d of DELETED) if (fs.existsSync(d) && (await holding(d, [real])).length) throw keepsOut('This folder holds what you deleted (Recently Deleted), so Bridge AI leaves it as it is.')
+}
 async function inside(root, rel) {
   const r = await safePath(root, rel)
   if (r.real === r.realRoot) throw new Error("That's the agent's own folder")
+  await holdsDeleted(r.real)
   return r
 }
 function checkName(name) {

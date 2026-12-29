@@ -22,7 +22,7 @@ import { EMAIL, notPerson, withoutNote } from './notpeople.js'
 const DIR = path.join(DATA, 'meetings')
 const CACHE = cacheFile('meeting-insights.json')
 const PEOPLE = path.join(DIR, 'people.json')
-const VERSION = 3
+const VERSION = 4
 const DAY = 864e5
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -115,7 +115,12 @@ function digest(m) {
   const r = (x) => Math.round(x * 100) / 100
   for (const x of [you, others, unknown, ...Object.values(named)]) { x.s = r(x.s); if ('run' in x) x.run = r(x.run) }
   const summary = readText(path.join(DIR, m.id, 'summary.md'))
-  const items = meetWork.itemsIn(summary).map((it) => ({ who: it.who, text: it.what || it.text, yours: it.yours, done: it.ticked || !!m.work?.[it.key]?.done }))
+  const items = meetWork.itemsIn(summary).map((it) => {
+    const w = m.work?.[it.key]
+    // (With an agent or Chief of Staff, for Insights' findings: findings.js. Left with you isn't.)
+    const handed = !!(w?.agent || w?.chief || (w?.handed && !['skip', 'ask'].includes(w.handed.to)))
+    return { key: it.key, who: it.who, text: it.what || it.text, yours: it.yours, done: it.ticked || !!w?.done, ...(typeof w?.done === 'string' ? { doneAt: w.done } : {}), ...(handed ? { handed } : {}), ...(w?.reminder && !w.reminder.gone ? { reminder: true } : {}) }
+  })
   return {
     id: m.id, title: m.title, start: m.startedAt, end: m.endedAt || null, seconds: Math.round(m.seconds || 0), kind: m.kind || 'general',
     event: m.event ? { title: m.event.title || null, start: m.event.start || null, end: m.event.end || null } : null,
@@ -128,7 +133,19 @@ function digest(m) {
 // out, as they are from search; one still recording is counted once it ends.
 let cache = null // { id: { sig, d } }
 let reading = null
-const saveCache = () => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); writeFileAtomic(CACHE, JSON.stringify({ v: VERSION, meetings: cache })) } catch { /* read again next time */ } }
+const saveCache = () => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); writeFileAtomic(CACHE, JSON.stringify({ v: VERSION, meetings: cache })); return true } catch { return false /* read again next time */ } }
+const pruneCache = (ids) => { let n = 0; for (const id of Object.keys(cache)) if (!ids.has(id)) { delete cache[id]; n++ } return n > 0 }
+// A meeting deleted: what was read of it goes off the disk now, not at the next look. One look going
+// on just then may still write it, so after that. A file that can't be written without it goes whole.
+export async function forget() {
+  await reading?.catch(() => {})
+  if (!cache) {
+    const c = readJSON(CACHE, null)
+    if (c?.v !== VERSION) { fs.rmSync(CACHE, { force: true }); return }
+    cache = c.meetings || {}
+  }
+  if (pruneCache(new Set(meetings.list().map((m) => m.id))) && !saveCache()) fs.rmSync(CACHE, { force: true })
+}
 export function digests() {
   if (reading) return reading
   reading = (async () => {
@@ -154,8 +171,7 @@ export function digests() {
       }
       out.push(hit.d)
     }
-    const ids = new Set(all.map((m) => m.id))
-    for (const id of Object.keys(cache)) if (!ids.has(id)) { delete cache[id]; changed = true }
+    if (pruneCache(new Set(all.map((m) => m.id)))) changed = true
     if (changed) saveCache()
     return { list: out, archived, recording, reread, failed }
   })().finally(() => { reading = null })
@@ -171,13 +187,24 @@ function seriesIn(list) {
   return (d) => { const s = seriesKey(d); return s && n.get(s) >= 3 ? s : null }
 }
 
-// Each finished meeting as numbers only, for Insights' week and its write-up (insights.js): when it
+// Each finished meeting as numbers only, for Insights' numbers and weeks (myweeks.js): when it
 // started (ms), how long it was recorded and whether it's in a series. No title, people or words,
 // so nothing that names anyone can get from here to a share card or a model.
 export async function spans() {
   const { list } = await digests()
   const seriesOf = seriesIn(list)
   return list.map((d) => ({ start: Date.parse(d.start), seconds: d.seconds, series: !!seriesOf(d) })).filter((x) => Number.isFinite(x.start))
+}
+
+// For Insights' findings (findings.js), on this computer's own page: each meeting with its series, its
+// people and what was to be done after it. words: its notes' own, read only when they're asked for.
+export async function forFindings() {
+  const { list } = await digests()
+  const seriesOf = seriesIn(list)
+  return list.filter((d) => Number.isFinite(Date.parse(d.start))).map((d) => {
+    let words = null
+    return { id: d.id, title: d.title, start: d.start, seconds: d.seconds, series: seriesOf(d), people: [...new Set([...d.people, ...Object.keys(d.named)])], items: d.items, get words() { return (words ??= readText(path.join(DIR, d.id, 'summary.md')).toLowerCase()) } }
+  })
 }
 
 // ---------- The kind of meeting ----------

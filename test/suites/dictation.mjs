@@ -853,7 +853,7 @@ try {
   // Nothing set at first: /config has only Tidy what I say, as it starts on this computer.
   const first = (await kit.api('/config')).dictation
   ok(Object.keys(first).join() === 'tidy' && typeof first.tidy === 'boolean', 'no dictation settings at first: everything as it comes', first)
-  await kit.api('/settings', { dictation: { key: 'Control+Alt+D', cleanup: false } }, 'PATCH')
+  await kit.you('/settings', { dictation: { key: 'Control+Alt+D', cleanup: false } }, 'PATCH')
   const c = (await kit.api('/config')).dictation
   ok(c.key === 'Control+Alt+D' && c.cleanup === false, 'Settings › Meetings & Voice saves them, and pages read them from /api/config', c)
   // Edit by voice: the selection rewritten by the model picked for it (a stand-in model), and only that.

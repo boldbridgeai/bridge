@@ -3,6 +3,8 @@
 //   A job of its own through Claude Code (a meeting's notes): no tools, MCP servers or skills, its
 //   instructions in place of Claude Code's; a chat keeps all of it; a Claude Code too old for a flag is
 //   asked as before, once and from then on; its answer and what it took are read the same.
+//   What's only to be asked with its tools off (Insights' report) isn't asked with them on by one too old
+//   to turn them off: it fails, and says so.
 //   A chat's or a bot's steps through Anthropic's API: the end of each marked for the prompt cache;
 //   Computer Use's as they were; one without tools not marked.
 //   The nightly tidy: a pair a model has said doesn't contradict isn't asked about again until one of
@@ -56,6 +58,14 @@ else await part('through Claude Code', async () => {
   ok(runs().length === n + 3, 'and from then on, at once')
   await models.reply('cli:claude', [{ role: 'user', text: 'Place these' }], { system, feature: 'meetings', noTools: true })
   ok(after(runs().at(-1), '--tools') === '' && runs().at(-1).includes('--strict-mcp-config'), 'what must have no tools still has none', runs().at(-1))
+  // Insights' report: with its tools off, or not at all.
+  const m = runs().length
+  const no = await models.reply('cli:claude', [{ role: 'user', text: 'My conversations' }], { system, feature: 'insights', noTools: true, onlyLean: true }).then((x) => ({ text: x.text }), (e) => ({ code: e.code, says: e.message }))
+  const asked = runs().slice(m)
+  ok(no.code === 'tools' && !!no.says && asked.length <= 1 && asked.every((x) => after(x, '--tools') === ''), 'what\'s only to be asked with them off isn\'t asked again with them on', { no, asked })
+  fs.rmSync(old)
+  const yes = await models.reply('cli:claude', [{ role: 'user', text: 'My conversations' }], { system, feature: 'insights', noTools: true, onlyLean: true })
+  ok(yes.text === 'Fine.' && after(runs().at(-1), '--tools') === '' && after(runs().at(-1), '--system-prompt') === system, 'and is, once Claude Code can turn them off', runs().at(-1))
 })
 
 await part('through Anthropic\'s API', async () => {

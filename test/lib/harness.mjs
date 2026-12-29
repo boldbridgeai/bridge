@@ -279,6 +279,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // And with no offer to Make Home simpler on a Home from before 3.29 (home.js), which every kit
     // set up without setup's first question would be; a test of the offer gives this ''.
     BRIDGE_TEST_NO_SIMPLER: '1',
+    // Started where somebody sees what it prints, so with no app it shows its codes (server/terminalcode.js),
+    // in its log here, which you() reads them from. '' in a kit's env: started where nobody does.
+    BRIDGE_TEST_TERMINAL: '1',
     BRIDGE_SUMMARY_RETRY_MS: '4000', BRIDGE_MODEL_RETRY_MS: '200',
     // No test ever runs a real installer or downloads Node.js: a stand-in installer runs instead
     // (stand-ins/installer.cjs, its commands in bin/installs.log), and nodejs.org is nowhere unless
@@ -394,11 +397,18 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   }
   // you(path, body, method): as you, for what only you may do (keep a device, allow one, link one): the
   // app's own window (window: true, or the keys its env gives the server: appKeysFor), or, on a server
-  // with no app, its own signed-in page.
-  const you = (p, body, method) => {
+  // with no app, its own signed-in page, with the code its terminal shows where it asks for one.
+  const you = async (p, body, method) => {
     const f = more?.BRIDGE_TEST_WINDOW_FILE || base.BRIDGE_TEST_WINDOW_FILE
     const secret = f ? JSON.parse(fs.readFileSync(f, 'utf8')).window : null
-    return asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret })(p, body, method)
+    const as = (code) => asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret, code })
+    try { return await as()(p, body, method) } catch (e) {
+      if (e.code !== 'terminalCode') throw e
+      // (The one shown for this: a code still good is shown to whoever asks again.)
+      const what = /^Only you can (.*?)\. Type the code/.exec(e.message)?.[1] || ''
+      const code = await until(() => [...fs.readFileSync(path.join(dir, 'server.log'), 'utf8').matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2], 5000, 50)
+      return as((await as()('/terminal-code', { code, ask: e.j.ask })).pass)(p, body, method)
+    }
   }
   return { port, url, dir, home, data, bin, api, app, you, windowSecret: winKeys?.window || null, program, restart, crash, get pid() { return server?.pid || null }, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
 }
@@ -675,11 +685,25 @@ export async function startLocalModel(name, kind, list) {
   return { port, url, set, sent, stop: () => stopTree(p) }
 }
 
+// A press on an answer that waits for you (the inbox, the one card): on the screen first, and still for
+// a moment, as its buttons take no click just after they've moved (src/components/AllOf.jsx useStill).
+export async function press(btn, o = {}) {
+  await btn.scrollIntoViewIfNeeded(o)
+  let at = null, since = Date.now()
+  for (const by = Date.now() + 15000; Date.now() < by && Date.now() - since < 600;) {
+    const b = await btn.boundingBox().catch(() => null), now = JSON.stringify(b && [Math.round(b.x), Math.round(b.y)])
+    if (now !== at) { at = now; since = Date.now() }
+    await sleep(40)
+  }
+  await btn.click(o)
+}
+
 // The browser (Playwright's Chromium unless BRIDGE_TEST_BROWSER says webkit), with a fake mic.
-export async function browser() {
+// args: more of Chromium's own switches.
+export async function browser({ args = [] } = {}) {
   const pw = await import('playwright-core')
   const which = process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium'
-  const b = await pw[which].launch(which === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } : {})
+  const b = await pw[which].launch(which === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...args] } : {})
   // Each context it opens is let in to every kit (above), and its pages note what they listen for
   // (listening, below).
   const open = b.newContext.bind(b)
@@ -729,7 +753,8 @@ export function showView(pg, paneId, view, { path: at = null, ms = 15000 } = {})
   const file = at && !at.endsWith('/') ? at.split('/').pop() : null
   return until(() => pg.evaluate(({ paneId, view, at, label, file }) => {
     const pane = document.querySelector(`textarea[data-composer="${CSS.escape(paneId)}"]`)?.closest('section.console')
-    const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label
+    // (On a computer Files, Changes and Preview are buttons, which open beside the chat: Beside.jsx.)
+    const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label || !!pane?.querySelector(`aside.beside[data-view="${view}"]`)
     const there = !file || [...(pane?.querySelectorAll('.viewer .crumbs b, .viewer .crumb b') || [])].some((b) => b.textContent.includes(file))
     if (on && there) return true
     window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view, ...(at ? { path: at } : {}) } }))
@@ -775,6 +800,12 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
     throw e
   }
   return { ctx, p, errors }
+}
+// Needs You, from the top bar once something does: its chip on a computer; on a phone, the card under
+// Bridge AI's icon (src/card/PhoneButton.jsx), by its heading.
+export async function openNeeds(p, { timeout = 20000 } = {}) {
+  await p.locator('.top-right .needs-chip, .topbar .card-btn:has(.card-btn-n)').first().click({ timeout })
+  if (await p.locator('.card-btn').count()) await p.locator('.gcard .gc-head', { hasText: 'Needs You' }).click({ timeout })
 }
 // The first run (Onboarding.jsx, one page since 3.31): waits until it knows what's on this computer,
 // then presses its one button and waits for it to go. close: its X instead (nothing imported).
@@ -879,15 +910,16 @@ export const asWindow = (ctx, secret) => ctx.setExtraHTTPHeaders({ 'x-bridge-win
 // A person at the app's own window, as only they may keep, edit or drop memory (projmemory.js
 // personAt): the window's cookie and its MAC on the request, no key. kit: one started with window: true.
 // cookieOnly: the cookie alone, as any program that can read the key can make it (refused for those).
+// code: what a code from its terminal gave (POST /api/terminal-code), where there's no app.
 // testHeader: "test.<secret>" (asWindow's) instead of a MAC, for a server on a clock of its own
 // (testClock), whose minute a MAC's time wouldn't be in.
 // (path, body, method) -> the JSON back; a refusal throws with the server's words, status and code.
-export const asPerson = (kit, { cookieOnly = false, testHeader = false } = {}) => async (p, body, method) => {
+export const asPerson = (kit, { cookieOnly = false, testHeader = false, code = null } = {}) => async (p, body, method) => {
   const url = `${kit.url}/api${p}`
   const m = method || (body ? 'POST' : 'GET')
   const text = body ? JSON.stringify(body) : undefined
   const c = kit.cookie
-  const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
+  const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(code ? { 'x-bridge-code': code } : {}), ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
   const r = await rawFetch(url, { method: m, headers, body: text })
   const j = await r.json().catch(() => ({}))
   if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code, j })
@@ -938,7 +970,8 @@ export async function phoneSaw(p) {
   return { ...rest, asked, notes }
 }
 // The time a test runs at: now, or what BRIDGE_TEST_CLOCK names, a time today ("21:30") or a weekday
-// and a time ("Sat 00:30": that weekday nearest today), so a test can be tried at any hour on any day.
+// and a time ("Sat 00:30": that weekday nearest today), so a test can be tried at any hour on any day; or
+// a day itself ("2026-12-16 15:40"), for one whose month must be the same whenever it's run.
 // The clock flows on from there as the real one does.
 // - Date: the test's own (a module's `const Date = clock.Date`). Not this process's global one:
 //   Playwright drives the browser from this process and times its clock by the real one.
@@ -948,9 +981,9 @@ export async function phoneSaw(p) {
 //   the test without a server, and back before a browser opens.
 const RealDate = Date
 export function testClock(spec = process.env.BRIDGE_TEST_CLOCK || '') {
-  const m = /^(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+)?(\d\d?):(\d\d)$/i.exec(String(spec).trim())
+  const m = /^(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+|(?:\d{4}-\d\d-\d\d) )?(\d\d?):(\d\d)$/i.exec(String(spec).trim())
   if (!m) return { on: false, offset: 0, Date: RealDate, env: {}, install: async () => {}, here: () => {}, real: () => {} }
-  const at = new RealDate()
+  const at = /^\d{4}-/.test(String(spec).trim()) ? new RealDate(`${String(spec).trim().slice(0, 10)}T12:00`) : new RealDate()
   at.setHours(+m[2], +m[3], 0, 0)
   if (m[1]) {
     let d = (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].toLowerCase()) - at.getDay() + 7) % 7
@@ -962,7 +995,13 @@ export function testClock(spec = process.env.BRIDGE_TEST_CLOCK || '') {
   return {
     on: true, offset, at, Date: Shifted,
     env: { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_OFFSET: String(offset) },
-    install: (ctx) => ctx.clock.install({ time: RealDate.now() + offset }),
+    // (With this process's own Date put back meanwhile: Playwright notes by it when it was installed, and
+    // a page counts on from there.)
+    install: async (ctx) => {
+      const is = globalThis.Date
+      globalThis.Date = RealDate
+      try { await ctx.clock.install({ time: RealDate.now() + offset }) } finally { globalThis.Date = is }
+    },
     here: () => { globalThis.Date = Shifted },
     real: () => { globalThis.Date = RealDate },
   }
@@ -1195,9 +1234,11 @@ export async function advanced(p) {
   return d
 }
 
-// An agent's Files, Changes or Preview: in its header, or on a phone under its ⋯, by name.
+// An agent's Files, Changes or Preview, by name: beside its chat from its header (left as it is when
+// it's open already), or on a phone in its place, from the header or under its ⋯.
 export async function openView(p, name, timeout = 15000) {
-  const tab = p.locator(`section.console .seg [role="tab"][title="${name}"]`).first()
+  const tab = p.locator(`section.console .seg [role="tab"][title="${name}"], section.console [data-beside="${name.toLowerCase()}"]:not([aria-expanded="true"])`).first()
+  if (await p.locator(`section.console [data-beside="${name.toLowerCase()}"][aria-expanded="true"]`).count()) return
   const more = p.locator('section.console .pane-head [aria-label="More actions"]').first()
   await tab.or(more).first().waitFor({ timeout })
   if (await tab.count()) return tab.click({ timeout })

@@ -97,7 +97,15 @@ export function keepTo(pcm, from, to) {
 // ---------- A dictation's live words ----------
 // sid -> { buf, n, cut, kept: [], tail, heardTo, busy, slow, ended, at, model, words, runs }
 const sessions = new Map()
-setInterval(() => { for (const [k, s] of sessions) if (Date.now() - s.at > 60_000) sessions.delete(k) }, 30_000).unref?.()
+// (One left behind goes after a minute: looked at only while there's one, so an idle computer isn't woken for it.)
+let sweeping = null
+const sweepSoon = () => {
+  sweeping ||= setInterval(() => {
+    for (const [k, x] of sessions) if (Date.now() - x.at > 60_000) sessions.delete(k)
+    if (!sessions.size) { clearInterval(sweeping); sweeping = null }
+  }, 30_000)
+  sweeping.unref?.()
+}
 const textOf = (s) => [...s.kept, s.tail].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
 
 // A piece of sound from a dictation (16-bit PCM, any length): what's been heard so far, at once
@@ -110,7 +118,7 @@ export async function feed(sid, buf, { cfg, words = [] } = {}) {
     if (!st.can) return { live: false, why: st.why }
     const lm = await speech.liveModel(cfg)
     s = { buf: new Int16Array(RATE * 8), n: 0, cut: 0, kept: [], tail: '', heardTo: 0, busy: false, slow: false, ended: false, at: Date.now(), model: lm.model, words, runs: [] }
-    sessions.set(sid, s)
+    sessions.set(sid, s); sweepSoon()
   }
   s.at = Date.now()
   if (s.slow) return { live: false, why: 'slow' }

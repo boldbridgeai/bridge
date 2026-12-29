@@ -30,6 +30,7 @@ import * as accounts from './accounts.js'
 import * as worktrees from './worktrees.js'
 import * as queue from './queue.js'
 import { question } from './notify.js'
+import { askRead } from './askread.js'
 import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
 import { git as gitSafe, withFiles, SKIPPED_WHY } from './gitsafe.js'
@@ -188,7 +189,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (a.status === 'working') stop.push('It was still working when this was written, and the user kept it open, so it may still be changing files here.')
     if (a.status === 'blocked') {
       let q = null
-      try { q = question(await rt.read(a.paneId, 60))?.text } catch { /* unreadable */ }
+      try { q = question(await askRead(rt, a.paneId))?.text } catch { /* unreadable */ }
       stop.push(`It was waiting on the user to answer${q ? `: ${oneLine(q, 240)}` : ' a question'}.`)
     }
     if (stop.length) { out.stopped = `## Where it stopped\n${stop.join('\n\n')}`; parts.stopped = true }

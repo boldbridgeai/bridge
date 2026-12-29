@@ -7,6 +7,7 @@ import { PrepCard } from './meetings/prep.jsx'
 import { ago } from './Machines.jsx'
 import { outcomeOf } from './ChiefTasks.jsx'
 import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
@@ -28,9 +29,9 @@ import { whole, gist } from '../../shared/excerpt.js'
 import { NextStep, store } from './layout.jsx'
 import FocusButton from './FocusButton.jsx'
 import { useFocus, meetingNow } from '../focusmode.js'
-import { TalkButton } from '../voice/Talk.jsx'
 import './needshome.css'
 import './tiles/home.css'
+import { undoable, undoableAll } from '../undoable.js'
 
 // Home (home.on, on unless you turn it off in Settings › You): tiles you arrange (tiles/Grid.jsx,
 // shared/homelayout.js), on a computer and a phone, where the app starts when there's nowhere to go
@@ -279,20 +280,20 @@ function useLayout(data, refresh, setNote, phone) {
   }
 }
 
-// Make Home simpler on a computer takes the top bar's extras off too (src/pins.js) and puts Today
-// behind its button (the simple layout, Settings › You › Layout); what was there is kept in this
-// browser to put back with Undo.
+// Make Home simpler on a computer takes the top bar's extras off too (src/pins.js) and closes Today
+// (App.jsx, bridge-today); what was there is kept in this browser to put back with Undo.
 const SIMPLER_BEFORE = 'cc-simpler-before'
-async function simplerWindow(conf) {
+const todayOpen = (open) => window.dispatchEvent(new CustomEvent('bridge-today', { detail: { open } }))
+function simplerWindow() {
   simplerTop()
-  store.set(SIMPLER_BEFORE, { simple: !!conf?.simple })
-  if (conf && !conf.simple) { await api('/settings', { method: 'PATCH', body: { simple: true } }); settingsChanged() }
+  store.set(SIMPLER_BEFORE, { today: !!store.get('cc-layout', {}).today })
+  todayOpen(false)
 }
-async function undoSimplerWindow() {
+function undoSimplerWindow() {
   undoSimplerTop()
   const b = store.get(SIMPLER_BEFORE, null)
   store.set(SIMPLER_BEFORE, null)
-  if (b && b.simple === false) { await api('/settings', { method: 'PATCH', body: { simple: false } }); settingsChanged() }
+  if (b && (b.today || b.simple === false)) todayOpen(true) // (simple: kept by 3.30, when a setting said it)
 }
 
 // ⌘K's Edit Home: Home opens in it, or is already open and goes into it.
@@ -546,7 +547,8 @@ function useReady(it, { phone, h, onRead }) {
   const left = sent ? 0 : it.unsent || 0
   const go = (fn) => () => { onRead(); fn(it) }
   const clear = async () => {
-    try { await onDevice(it.machine, '/needs-you/clear', { id: it.nid || it.id }); h.onGone(it, null) } catch (x) { h.setNote({ id: it.id, text: why(x, it.device) }) }
+    const name = it.agent?.title || t('It')
+    try { await undoable(() => onDevice(it.machine, '/needs-you/clear', { id: it.nid || it.id }), { text: t('Cleared {name}.', { name }), back: t('{title} is back.', { title: name }), changed: (back) => h.onGone(it, null, back), ask: (path, body) => onDevice(it.machine, path, body) }) } catch (x) { h.setNote({ id: it.id, text: why(x, it.device) }) }
   }
   const toChief = async () => {
     setBusy(true)
@@ -1019,8 +1021,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const needN = needing.length + asksHere
   const on = multi && device !== 'all' ? devices.find((d) => (d.id || 'here') === (device === 'this' ? SHOWN : device))?.name || null : null
   const quietHere = all.filter((i) => onDev(i) && i.group === 'needs' && !isPinned(i) && isQuiet(i)).length
-  const onGone = (it, said) => {
-    setHomeGone((g) => ({ ...g, [it.uid]: Date.now() }))
+  const onGone = (it, said, back = false) => { // (back: Undo)
+    setHomeGone((g) => { const n = { ...g }; if (back === true) delete n[it.uid]; else n[it.uid] = Date.now(); return n })
     if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || it.meeting?.title || ''}` })
     for (const ms of [0, 1500, 4000]) setTimeout(refresh, ms)
   }
@@ -1029,11 +1031,13 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const clearAll = async (list) => {
     setSure(false)
     setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
-    const missed = []
-    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).catch(() => missed.push(i))))
+    const missed = [], keys = []
+    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
     if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
     const done = list.length - missed.length
-    setNote({ text: missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done }) })
+    const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done })
+    if (!keys.length) setNote({ text })
+    else undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (back) => { setHomeGone((g) => { const n = { ...g }; for (const i of back) delete n[i.uid]; return n }); refresh() } })
     refresh()
   }
   const offline = devices.filter((d) => !d.online).length
@@ -1124,7 +1128,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   }
   const pinSide = (id) => lay.set({ sidebar: lay.sidebar.includes(id) ? lay.sidebar.filter((x) => x !== id) : [...lay.sidebar, id] })
   const deleteWidget = async (w) => {
-    try { await api(`/home-widgets/${encodeURIComponent(w.id)}`, { method: 'DELETE' }); wd.refresh(); refresh(); setNote({ text: t('{name} is deleted.', { name: w.title }) }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
+    try { await removeKept(`/home-widgets/${encodeURIComponent(w.id)}`, w.title, { changed: () => { wd.refresh(); refresh() } }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
   }
   const retryWidget = async (w) => {
     try { await api(`/home-widgets/${encodeURIComponent(w.id)}/refresh`, { method: 'POST' }) } catch (e) { setNote({ text: e.message }) }
@@ -1425,8 +1429,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const answerSimpler = async (answer) => {
     setSimplerBusy(true)
     try {
-      if (answer === 'make' && !phone) await simplerWindow(conf)
-      if (answer === 'undo' && !phone) await undoSimplerWindow()
+      if (answer === 'make' && !phone) simplerWindow()
+      if (answer === 'undo' && !phone) undoSimplerWindow()
       await lay.answer(answer)
       if (answer === 'undo') setNote({ text: t('Home is back as it was.') })
     } catch (e) { setNote({ text: t("Couldn't change Home: {why}", { why: e.message }) }) } finally { setSimplerBusy(false) }
@@ -1451,8 +1455,6 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         </>
       ) : (
         <>
-          {/* Talk to Chief of Staff, on a phone (a computer has it in the top bar): voice/Talk.jsx. */}
-          {phone && !cloudOnly && <TalkButton className="round" label={false} size={16} />}
           {/* Add, the one main action; Edit Home and See Everything under ⋯ (in ⌘K too). */}
           <button type="button" className={`btn small hm-add${phone ? ' round' : ''}`} disabled={!data} onClick={() => setAdding({})} aria-label={t('Add to Home')} title={t('Add a tile, or make a widget')}><Icon name="plus" size={13} />{!phone && ` ${t('Add')}`}</button>
           <span className="menu-anchor">

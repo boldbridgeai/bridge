@@ -6,7 +6,8 @@ import { clock, length } from './recording.jsx'
 import { videoUrl } from './videorec.js'
 import { size, perHour, soundWords } from './video.jsx'
 import { ReducePanel, useReduce, jobFor, liveJob } from './reduce.jsx'
-import { useDeleteWhere, DeleteWhere } from './actions.jsx'
+import { useDeleteWhere, useKeepDays, DeleteWhere } from './actions.jsx'
+import { takeOut } from './undoing.js'
 import { usePlace, forgetPlace } from '../mediaplace.js'
 
 // A meeting's video of the screen (Record the screen too, server/meetvideo.js), beside its
@@ -56,6 +57,7 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg, reduce
   const told = useRef(-1)
   const [note, setNote] = useState(null)
   const [broken, setBroken] = useState(null) // the video that couldn't be played here
+  const keepDays = useKeepDays()
   const where = useDeleteWhere()
   const go = (s, play) => {
     const el = ref.current
@@ -74,8 +76,10 @@ export function VideoPane({ id, videos = [], at, onTime, onChange, onMsg, reduce
   useEffect(() => { if (at && !played.has(at)) { played.add(at); seek(at.t) } }, [at?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const reveal = () => api(`/meetings/${encodeURIComponent(id)}/videos/${v.id}/reveal`, { method: 'POST' }).catch((e) => onMsg?.({ error: true, text: e.message }))
   const remove = async () => {
-    if (!window.confirm(t("Delete this video of the screen? The meeting's sound, transcript, your notes and the pictures of the screen stay. This can't be undone."))) return
-    try { await api(`/meetings/${encodeURIComponent(id)}/videos/${v.id}`, { method: 'DELETE' }); setCur(null); onChange?.() } catch (e) { onMsg?.({ error: true, text: e.message }) }
+    // (Kept in Recently Deleted: said after, with Undo, rather than asked. Asked where it's for good.)
+    if (!keepDays && !window.confirm(t("Delete this video of the screen? The meeting's sound, transcript, your notes and the pictures of the screen stay. This can't be undone."))) return
+    const gone = v.id
+    try { await takeOut(() => api(`/meetings/${encodeURIComponent(id)}/videos/${gone}`, { method: 'DELETE' }), { text: t('Deleted the video. Its room comes free when it leaves Recently Deleted, in {n} days or with Delete Now.', { n: keepDays }), back: t('The video is back.') }, () => { setCur(null); onChange?.() }) } catch (e) { onMsg?.({ error: true, text: e.message }) }
   }
   const hour = v && perHour(v.bytes, v.seconds)
   return (

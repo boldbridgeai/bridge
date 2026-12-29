@@ -157,7 +157,7 @@ import { makeTasks } from './chieftasks.js'
 import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
-import { makeMemory } from './botmemory.js'
+import { makeMemory, forgetDeleted } from './botmemory.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -767,7 +767,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       case 'write.failed': { const w = e.change ? st.writes.get(e.change) : null; if (w && w.state !== 'applied') Object.assign(w, { state: 'failed', error: e.error || null }) } break
       // (A bot that only reads, handing a change to files on to the bot that makes them.)
       case 'handed': Object.assign(q, { state: 'handed', handed: e.to || null }); break
-      case 'change.proposed': q.change = { mode: e.mode, branch: e.branch, base: e.base, files: e.files || [], stat: e.stat || '', diffFile: e.diffFile || null, diff: e.diff || '', dir: e.dir || null, top: e.top || null, remote: e.remote || null, from: e.from || null, pr: null, sid: e.sid || null, before: e.before || null, head: e.head || null }; break
+      case 'change.proposed': q.change = { mode: e.mode, branch: e.branch, base: e.base, files: e.files || [], stat: e.stat || '', diffFile: e.diffFile || null, diff: e.diff || '', diffChars: e.diffChars ?? null, dir: e.dir || null, top: e.top || null, remote: e.remote || null, from: e.from || null, pr: null, sid: e.sid || null, before: e.before || null, head: e.head || null }; break
       case 'change.approved': if (q.change) q.change.approved = { by: e.by, at: e.at }; break
       case 'change.failed': if (q.change) q.change.failed = e.error; q.problem = oneLine(e.error, 300); break
       case 'pr.opened': if (q.change) q.change.pr = { url: e.url, number: e.number || null }; break
@@ -1333,8 +1333,10 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return say(text)
     }
     if (cmd === 'forget me') {
-      const r = forgetPerson(id, q.from, { by: q.from?.name || q.from?.id || 'them' })
-      return say(`Done: I've deleted what I remembered about you (${r.memory} ${r.memory === 1 ? 'thing' : 'things'}), and your words in my record are blanked. That we talked stays in it.`)
+      const r = await forgetPerson(id, q.from, { by: q.from?.name || q.from?.id || 'them' })
+      const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`
+      if (r.left) return say(`Not all of it: I couldn't delete ${things(r.left)} I remembered about you just now. Say !forget me again in a while. The rest is deleted (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
+      return say(`Done: I've deleted what I remembered about you (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
     }
     return say(`I don't know "!${cmd}". Say !help for what I can do.`)
   }
@@ -1410,11 +1412,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // !forget me: their memory deleted, their words in the record blanked (the record that an exchange
   // happened stays, and the chain still holds), the transcripts of conversations they were in and
   // the files they sent deleted; what it did is itself in the record.
-  function forgetPerson(id, person, { by }) {
+  async function forgetPerson(id, person, { by }) {
     const b = bots.get(id)
     const pid = person?.id
     if (!b || !pid) return { memory: 0, events: 0, transcripts: 0 }
     const gone = b.memory.forgetPerson(pid)
+    const waited = await forgetDeleted(id, pid) // (and of what you had deleted: trash.js)
+    const memory = gone.length + waited.gone, left = waited.left ? { left: waited.left } : {}
     const ctx = b.people.forget(pid)
     const convs = new Set([...b.st.questions.values()].filter((x) => x.from?.id === pid || x.more.some((y) => y.person?.id === pid)).map((x) => x.conv))
     const qs = [...b.st.questions.values()].filter((x) => convs.has(x.conv))
@@ -1435,9 +1439,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     })
     b.st = fresh()
     for (const e of b.trace.events()) apply(b.st, e)
-    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory: gone.length, context: ctx.kept + ctx.proposed, events, transcripts, by })
+    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory, ...left, context: ctx.kept + ctx.proposed, events, transcripts, by })
     changed()
-    return { memory: gone.length, events, transcripts }
+    return { memory, ...left, events, transcripts }
   }
 
   // ---------- Running context ----------
@@ -2139,7 +2143,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       for (const f of said.files) {
         let holds = null
-        try { holds = botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
+        try { holds = await botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
         if (holds) { blocked.push({ name: f.name, why: holds }); continue }
         fs.writeFileSync(path.join(dir, f.name), f.content, { mode: 0o600 })
         outFiles.push({ name: f.name, size: Buffer.byteLength(f.content) })
@@ -2161,7 +2165,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         const got = await changes.collect({ ...tree, dir: h.cwd || tree.dir }, { checked, message: `${bot.name}: ${oneLine(q.text, 60)}\n\nAsked by ${q.from?.name || 'someone'} in ${where(q.place)} (${labelOf(q)}), made by ${bot.name}, ${ownerName(bot)}'s bot in Bridge AI.` })
         if (got.changed) {
           const diffFile = b.trace.keep('changes', `${q.id}-${q.runs.length}.diff`, got.diff)
-          record(id, 'change.proposed', at(q, { mode: bot.changes, branch: tree.branch, base: tree.base, files: got.files.slice(0, 200), stat: got.stat, diffFile, diffHash: keyOf(got.diff), diff: clip(got.diff, 4000), dir: h.cwd || tree.dir, top: tree.top, remote: tree.remote, from: tree.from, ...(s ? { sid: s.id, before: run.change?.start || null, head: got.head || null } : {}) }))
+          record(id, 'change.proposed', at(q, { mode: bot.changes, branch: tree.branch, base: tree.base, files: got.files.slice(0, 200), stat: got.stat, diffFile, diffHash: keyOf(got.diff), diff: clip(got.diff, 4000), diffChars: got.diff.trim().length, dir: h.cwd || tree.dir, top: tree.top, remote: tree.remote, from: tree.from, ...(s ? { sid: s.id, before: run.change?.start || null, head: got.head || null } : {}) }))
           holdChange = true
         } else if (!s) await changes.tidy({ ...tree, dir: h.cwd || tree.dir })
       } catch (e) {
@@ -3996,7 +4000,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (got.kind === 'file') {
       const st = await fs.promises.stat(got.real).catch(() => null)
       if (!st) return no('it isn\'t there any more')
-      if (st.size <= 25 * 1048576) { const holds = botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
+      if (st.size <= 25 * 1048576) { const holds = await botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
     }
     const made = !!boxReal && botattach.within(got.real, boxReal)
     if (made && got.kind !== 'file') return no('only a file it made goes, not a folder')
@@ -4202,6 +4206,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       : q.share?.state === 'waiting' ? { kind: 'share', q: q.id }
       : q.state === 'answering' && q.ask ? { kind: 'limit', q: q.id }
         : q.state === 'screened' ? { kind: 'screen', q: q.id } : null)
+  // Whether the diff said of a change is only its start (one from before diffChars: as long as it's cut to).
+  const diffIsCut = (c) => (c.diffChars != null ? c.diffChars > String(c.diff || '').length : String(c.diff || '').length > 3900)
   const pushView = (p) => (p ? { id: p.id, title: p.title, summary: p.summary, head: p.head, code: String(p.head || '').slice(0, 8), branch: p.branch, files: p.files || [], stat: p.stat || '', state: p.state, at: p.at, by: p.by || null, pr: p.pr || null, error: p.error || null } : null)
   async function sessionItem(s, up) {
     const bot = keptOf(s.bot)
@@ -4346,7 +4352,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       draft: q.draft ?? null, needsOwner: !!q.needsOwner, why: q.why || null, problem: q.problem || null, refused: q.refused || null, sources: q.sources || [],
       auto: !!q.auto, edited: !!q.edited, held: !!q.held, told: !!q.told, sentText: q.sentText || null, sentAt: q.sentAt || null, decidedAt: q.decidedAt || null,
       files: (q.outFiles || []).map((f) => ({ name: f.name, size: f.size, ...(f.from ? { from: f.from } : {}), ...(f.kept ? { kept: f.kept } : {}) })), warn: q.warn || null, try: !!q.try, queued: q.state === 'queued' || q.state === 'starting', stopped: q.state === 'stopped', ownerAsked: !!q.ownerAsked,
-      change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff, files: q.change.files, pr: q.change.pr, approved: !!q.change.approved, failed: q.change.failed || null } : null,
+      change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff, diffCut: diffIsCut(q.change), files: q.change.files, pr: q.change.pr, approved: !!q.change.approved, failed: q.change.failed || null } : null,
       attached: (q.files || []).map((f) => ({ name: f.name, size: f.size })),
       limit: waitsAtLimit(q) ? limitView(q) : null,
       // (A change to files, a request held before it started, a question handed on to another bot.)
@@ -4496,6 +4502,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const b = bots.get(id)
     if (!b) return
     const months = b.trace.clear()
+    delegate.scrub?.([...b.st.questions.values()].flatMap((x) => x.runs.map((r) => r.helper)).filter(Boolean)) // (what each was asked and said, as for !forget me)
     botwrite.prune(writesDir(id))
     b.st = fresh()
     record(id, 'trace.deleted', { months, all: true, by: doer(), ...(device ? { device } : {}), why })
@@ -4756,6 +4763,15 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       edit: (id, mid, text, o = {}) => memoryAct(id, mid, 'edit', { ...o, text }),
       remove: (id, mid, o = {}) => memoryAct(id, mid, 'drop', o),
       widen: (id, mid, o = {}) => memoryAct(id, mid, 'widen', o),
+      // One you deleted, put back (index.js, trash.js): in its record as kept again.
+      putBack(id, item, n, who) {
+        const b = bots.get(id)
+        if (!b?.channel) throw Object.assign(new Error('That bot isn\'t here any more'), { status: 409 })
+        if (b.memory.get(item.id)) return
+        b.memory.putBack(item, n)
+        record(id, 'memory.kept', { item: pub(item), ...who, via: 'app' })
+        changed()
+      },
       // Brought in with a bot from another computer: kept as they were there.
       bring(id, items) {
         const b = bots.get(id)
@@ -4803,6 +4819,18 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return [...b.st.writes.values()].reverse().map((w) => { const q = b.st.questions.get(w.q); return { ...writeView(w), asked: q?.text ?? null, from: q?.from || null, place: q?.place || null, conv: q?.conv || null } })
     },
     undoWrite,
+    // The whole diff of a change that waits for you (its view has the start of it): the one kept beside
+    // the record, or null when it isn't there any more. cut: longer than what's kept, so it's never all of it.
+    changeDiff(qid) {
+      for (const b of bots.values()) {
+        const c = b.st.questions.get(String(qid || ''))?.change
+        if (!c) continue
+        const d = c.diffFile ? b.trace.readKept(c.diffFile)?.toString('utf8') ?? null : null
+        if (d == null) return null
+        return d.length >= changes.DIFF_MAX ? { diff: `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})`, cut: true } : { diff: d }
+      }
+      return null
+    },
     async write(id, cid) {
       const b = bots.get(id)
       const w = b?.st.writes.get(String(cid || ''))

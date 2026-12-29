@@ -1350,6 +1350,7 @@ export function makeSlack({ id = 'slack', file, say = () => {}, threads = () => 
     if (it.change) {
       blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(`*A change* on \`${md(it.change.branch || '')}\`${it.change.mode === 'suggest' ? ', waiting for you' : ''}${it.change.stat ? `\n${md(it.change.stat)}` : ''}`, 3000) } })
       if (it.change.diff) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `\`\`\`${clip(md(it.change.diff).replace(/```/g, '`​``'), 2500)}\`\`\`` } })
+      if (md(it.change.diff || '').length > 2500) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: 'Only the start of the diff fits here: Needs You in Bridge AI has all of it.' }] })
     }
     // (A change to files: what it changes and why it waits for you, its diff; Approve and Deny while it
     // waits, Undo once it's made.)

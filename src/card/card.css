@@ -1,0 +1,180 @@
+/* Bridge AI's one card (Card.jsx): under the menu bar's glyph, and under a phone's top bar. The floating
+   meeting card's surface (its hairline ring, its small shadow), Needs You's words and buttons, and
+   colour on icons only. */
+.gcard {
+  --gc-pad: 14px;
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); width: 348px; max-width: 100%; max-height: var(--gc-max, none);
+  border-radius: 16px; background: var(--pane); color: var(--ink); font: 13px/1.4 var(--font); user-select: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 10px 28px -6px rgb(0 0 0 / .26), 0 2px 6px rgb(0 0 0 / .08);
+}
+html[data-theme="dark"] .gcard { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent), 0 12px 32px -6px rgb(0 0 0 / .6); }
+/* What's going on scrolls on a short screen; the box, the actions and the foot stay. Where there's more,
+   it fades into the edge rather than cutting a line in half. */
+.gc-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px 16px 0 0; }
+.gc-body > :last-child { border-bottom: 0; }
+.gcard:focus { outline: none; }
+.gcard p { margin: 0; }
+.gcard h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.gc-head { display: inline-flex; align-items: center; gap: 7px; margin: -4px 0; padding: 4px 0; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; }
+.gc-head > .icon, .gc-head > svg { margin-left: -3px; color: var(--ink-3); opacity: 0; }
+.gc-head:is(:hover, :focus-visible) > svg, .gcard.phone .gc-head > svg { opacity: 1; }
+.gc-n { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.gc-sec { padding: 12px var(--gc-pad); border-bottom: 1px solid var(--line); min-width: 0; }
+.gc-grow { flex: 1; }
+/* A name over what it says, each on one line, ending in "…". */
+.gc-two { flex: 1; min-width: 0; display: grid; gap: 1px; text-align: left; }
+.gc-two > b, .gc-two > span:not(.gc-bar) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-two > b { font-weight: 550; }
+.gc-two > span:not(.gc-bar) { font-size: 12px; color: var(--ink-3); }
+.gc-round { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-2); background: var(--pane-2); }
+.gc-round:hover { background: var(--pane-3); color: var(--ink); }
+.gc-round.quiet { background: none; color: var(--ink-3); }
+.gc-round.quiet:hover { background: var(--pane-3); color: var(--ink); }
+.gc-round:disabled { opacity: .45; cursor: default; }
+
+/* The meeting recording: one row, first. */
+.gc-live { display: flex; align-items: center; gap: 8px; padding: 11px var(--gc-pad); border-bottom: 1px solid var(--line); }
+.gc-rec { flex: none; width: 9px; height: 9px; margin: 0 5px 0 3px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 3px rgb(229 72 77 / .18); }
+.gc-rec.paused { background: var(--ink-3); box-shadow: none; }
+.gcard .btn.small { height: 28px; }
+.gc-stop .icon { color: #e5484d; }
+/* (The call over: what's said whole, its two buttons under it.) */
+.gc-live.over { flex-wrap: wrap; row-gap: 9px; }
+.gc-live.over .gc-two { flex: 1 1 calc(100% - 34px); }
+.gc-live.over .btn:not(.gc-stop) { margin-left: 25px; }
+
+/* What needs you: one open, with its answers; the rest a row each. */
+.gc-need { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px 7px 10px; border-radius: 10px; min-width: 0; }
+button.gc-need:hover { background: var(--pane-2); }
+.gc-need > .icon { flex: none; color: var(--ink-3); }
+.gc-need.open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 9px 10px 11px; margin-bottom: 4px; background: color-mix(in srgb, var(--needs) 6%, var(--pane-2)); }
+.gc-dot { flex: none; display: grid; place-items: center; width: 14px; color: var(--critical); }
+.gc-need-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gc-need-top b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.gc-on { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.gc-need-top .gc-round { margin-left: auto; width: 24px; height: 24px; }
+.gc-ask { line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* (Answered from here: all of it.) */
+.gc-ask.all { display: block; }
+.gc-sent { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.gc-sent .icon { flex: none; color: var(--good); }
+.gc-sent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.gc-said { font-size: 12px; color: var(--critical); }
+.gc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.gc-acts .btn { min-width: 64px; }
+.gc-reply { display: flex; gap: 6px; }
+.gc-reply input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane); color: inherit; font: inherit; }
+.gc-more { display: inline-flex; align-items: center; gap: 3px; margin: 4px 0 -2px 8px; padding: 3px 6px 3px 2px; font-size: 12px; color: var(--ink-2); border-radius: 6px; }
+section:not(.gc-needs) > .gc-more { margin-left: 0; }
+.gc-more:hover { color: var(--ink); }
+.gc-mores { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.gc-calm > .gc-more { margin: -4px -6px -4px auto; font-weight: 400; }
+.gc-calm { display: flex; align-items: center; gap: 9px; padding: 13px var(--gc-pad); border-bottom: 1px solid var(--line); font-weight: 550; }
+.gc-calm > .icon { flex: none; color: var(--good); }
+.gc-calm-of { min-width: 0; display: grid; gap: 1px; }
+.gc-calm-of > small { font-size: 12px; font-weight: 400; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-calm.unsure > .icon { color: var(--needs); }
+.gc-calm.unsure > .btn { margin: -4px 0 -4px auto; flex: none; }
+.gc-calm.asking { font-weight: 400; color: var(--ink-3); }
+
+/* The meeting that's on or next. */
+.gc-meet { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px 10px; }
+.gc-meet-acts { grid-column: 2; display: flex; gap: 6px; }
+
+/* At work: what it's doing, then small, which computer when it isn't this one. */
+.gc-two > .gc-doing { display: flex; gap: 6px; }
+.gc-doing > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-doing > small { flex: 0 1 auto; min-width: 3.5em; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.55; color: var(--ink-3); }
+.gc-rows { display: grid; gap: 1px; margin: 0 -8px; }
+.gc-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 5px 8px; border-radius: 9px; }
+.gc-row:hover { background: var(--pane-2); }
+.gc-time { flex: none; font-size: 12px; color: var(--ink-3); }
+.gc-bar { height: 4px; margin: 5px 0 4px; border-radius: 2px; background: var(--pane-3); overflow: hidden; }
+.gc-bar i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); }
+
+/* Ask, Talk and the quick actions. */
+.gc-do { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border-top: 1px solid var(--line); padding: 12px var(--gc-pad) 10px; }
+.gc-askbox { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 4px 0 12px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--pane); }
+.gc-askbox:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gc-askbox input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: inherit; font: inherit; outline: none; text-overflow: ellipsis; }
+.gcard input::placeholder { color: var(--ink-3); opacity: 1; }
+.gc-talk { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; background: var(--pane-2); font-weight: 500; font-size: 12.5px; }
+.gc-talk:hover { background: var(--pane-3); }
+.gc-talk .icon { color: var(--accent); }
+.gc-talk.on { background: var(--accent-fill); }
+.gc-talk.on .icon { color: var(--on-accent); }
+/* (Start Recording and Stop Recording need more than the rest, and the same: nothing moves as one turns to the other.) */
+.gc-quick { display: flex; gap: 4px; }
+.gc-quick > * { flex: 1 1 0; }
+.gc-quick > .gc-q-rec { flex-grow: 1.3; }
+.gc-quick > .gc-q { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.gc-quick > button, .gc-q > button { display: grid; justify-items: center; gap: 6px; padding: 8px 2px 7px; border-radius: 10px; min-width: 0; }
+.gc-quick > button:hover, .gc-q > button:hover { background: var(--pane-2); }
+.gc-quick > button > span:last-child, .gc-q > button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); }
+
+/* Quietly at the foot. */
+.gc-limit { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 var(--gc-pad); padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); text-align: left; }
+.gc-limit .icon { color: var(--warning); }
+.gc-limit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.gc-link, .gc-focus { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.gc-link:hover, .gc-focus:hover { background: var(--pane-2); color: var(--ink); }
+.gc-focus .icon { color: var(--ink-3); }
+.gc-focus.on { color: var(--accent); }
+.gc-focus.on .icon { color: var(--accent); }
+.gc-pop { position: relative; display: inline-flex; }
+.gc-pop .menu { right: 0; min-width: 200px; max-width: 300px; overflow-y: auto; }
+.gc-pop .menu-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-tick { margin-left: auto; color: var(--accent); }
+.gc-menu-head { padding: 7px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.gc-q .menu { left: auto; }
+
+/* Something said over the box: what went wrong, or what to allow. */
+.gc-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 8px 10px var(--gc-pad); border-top: 1px solid var(--line); background: var(--pane-2); }
+.gc-note p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.gc-note .btn { order: 3; }
+
+/* The first day: setting up an agent, first. */
+.gc-first { display: grid; justify-items: start; gap: 6px; padding: 16px var(--gc-pad) 16px; }
+.gc-first b { margin-top: 4px; font-size: 14px; font-weight: 600; }
+.gc-first p { color: var(--ink-2); }
+.gc-first .btn { margin-top: 6px; }
+.gc-out { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; }
+.gc-out span { flex: 1; min-width: 0; }
+.gc-out .icon { flex: none; color: var(--ink-3); }
+.gcard :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+.gcard input:focus-visible { outline: none; }
+
+/* On a phone: the page's width, a thumb's targets, and the same order. */
+.gcard.phone { --gc-pad: 16px; width: 100%; border-radius: 20px; font-size: 14.5px; }
+.gcard.phone .gc-body { border-radius: 20px 20px 0 0; }
+.gcard.phone .gc-live .gc-two > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 1.3; }
+.gcard.phone h3 { font-size: 13px; margin-bottom: 8px; }
+.gcard.phone .gc-head { min-height: 44px; margin: -13px 0; padding: 0; }
+.gcard.phone .btn.small { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 11px; }
+.gcard.phone .gc-round { width: 40px; height: 40px; border-radius: 11px; }
+.gcard.phone .gc-need-top .gc-round { margin: -6px 0 -6px auto; }
+.gcard.phone :is(.gc-two > span:not(.gc-bar), .gc-time, .gc-on, .gc-more, .gc-limit) { font-size: 13px; }
+.gcard.phone .gc-need { min-height: 48px; }
+.gcard.phone .gc-need.open { padding: 12px 10px 12px 12px; gap: 9px; }
+.gcard.phone .gc-row { min-height: 48px; }
+.gcard.phone .gc-more { min-height: 44px; margin-bottom: -8px; }
+.gcard.phone .gc-calm > .gc-more { margin: -13px -6px -13px auto; }
+.gcard.phone .gc-acts { gap: 8px; }
+.gcard.phone .gc-acts .btn, .gcard.phone .gc-meet-acts .btn { flex: 1; }
+.gcard.phone .gc-reply input { height: 40px; font-size: 16px; border-radius: 11px; }
+.gcard.phone .gc-askbox { height: 50px; padding: 0 4px 0 14px; border-radius: 14px; }
+.gcard.phone .gc-askbox input { font-size: 16px; }
+.gcard.phone .gc-talk { height: 40px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+.gcard.phone .gc-quick { gap: 0; margin: 0 -8px; }
+.gcard.phone .gc-quick > .gc-q-rec { flex-grow: 1.45; }
+.gcard.phone :is(.gc-quick > button, .gc-q > button) { min-height: 64px; }
+.gcard.phone :is(.gc-quick > button, .gc-q > button) > span:last-child { font-size: 12px; }
+.gcard.phone :is(.gc-hint, .gc-doing > small, .gc-said) { font-size: 12.5px; }
+.gcard.phone .menu-item { min-height: 44px; }
+.gcard.phone .gc-first .btn { min-height: 44px; }
+.gcard.phone :is(.gc-link, .gc-focus) { height: 40px; padding: 0 10px; font-size: 13.5px; }
+.gcard.phone .gc-limit { min-height: 44px; }
+.gcard.phone button.gc-two { min-height: 44px; align-content: center; }
+.gcard.phone .gc-foot { padding: 4px 8px; }
+@media (prefers-reduced-motion: no-preference) { .gcard { animation: gc-in .12s ease-out; } @keyframes gc-in { from { opacity: 0; transform: translateY(-4px); } } }

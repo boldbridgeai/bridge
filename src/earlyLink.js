@@ -5,7 +5,17 @@
 export function takeEarlyLink() {
   const q = new URLSearchParams(location.search)
   if (!q.has('early')) return false
-  q.delete('early')
-  try { history.replaceState(history.state, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`) } catch { /* kept as it was */ }
+  off(q, 'early')
   return true
+}
+// ?talk: opens Talk, ready for one tap (voice/Talk.jsx), once: a reload doesn't start it again.
+export function takeTalkLink() {
+  const q = new URLSearchParams(location.search)
+  if (!q.has('talk')) return false
+  off(q, 'talk')
+  return true
+}
+function off(q, name) {
+  q.delete(name)
+  try { history.replaceState(history.state, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`) } catch { /* kept as it was */ }
 }

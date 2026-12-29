@@ -8,7 +8,7 @@
 // It isn't the usage stats' minutes in use (counts.js activity): that one is a total for the project,
 // counted only while sharing is on, and this never goes into it. This goes nowhere by itself: Insights
 // here reads it, and your own paired devices as they show this computer (insightsyou.js, for Bridge AI's
-// own page only). A write-up you ask for on that page is given the weeks' totals (insights.js run).
+// own page only).
 //
 // How a minute is told: a window in front that someone typed, clicked or scrolled in within the last
 // two minutes says so once a minute (src/activeTime.js), to the computer it shows. A minute counts

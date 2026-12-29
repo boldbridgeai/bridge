@@ -126,7 +126,7 @@ dictations into the folder you pick, and nowhere else. When that folder is a clo
 Dropbox, OneDrive, Google Drive), the cloud's own app copies it on, under that cloud's terms;
 Bridge AI never reaches the cloud itself. The folder isn't encrypted: anyone who can open it can
 read your meetings and dictations and play their recordings, so keep it somewhere only you can
-open. The voices Bridge AI remembers aren't put in it.
+open. The voices Bridge AI remembers and what's in Recently Deleted aren't put in it.
 
 How much of your plan is left is off until you turn it on (the Usage card, or Settings › General).
 Then Bridge AI asks each agent's own provider, with the sign-in that agent uses on your computer,
@@ -175,6 +175,27 @@ Record the screen too (off until you tick it) keeps a video of the window or scr
 meeting records, with the meeting's sound. It goes only to Bridge AI on your computer as it records,
 which keeps it in that meeting's folder (`video-1.mp4`, or `.webm`); it's never sent anywhere else,
 and it goes with the meeting when that's deleted, or on its own with Delete video.
+
+What you delete from your meetings (a meeting, its video, a picture or a file in it) is kept on your
+computer for 30 days, in Recently Deleted (at the end of Meetings, and in Settings › Account &
+Backup), so a mistake can be put back; then it goes from the disk by itself. Delete Now there,
+pressed again as Delete for Good, takes one off the disk at once, and Delete All Now everything
+there. A meeting goes with what was taken out of it before and with any summary across meetings that
+names it; that one was deleted, and when, stays for Bridge AI Sync, without its name. Notes you saved
+to your notes folder stay there, marked deleted. Meanwhile it's in `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing:
+it isn't in lists, search,
+Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
+backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
+when what's past its 30 days goes, and every six hours while it runs.
+
+The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
+recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
+reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
+memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
+whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
+the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
+your record of use, saved signatures, keys, sign-ins and devices.
 
 Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
 document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
@@ -269,6 +290,29 @@ Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for 
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
 NG on your computer.
 
+Tapping Talk opens a conversation, and the microphone of the device you tapped it on stays on until it ends:
+you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and
+gets no yes (after five minutes in which you haven't answered it or touched anything, or fifteen in
+all). Holding Talk listens only while you hold it. While the microphone is on, Bridge AI shows it: on
+Talk's card or screen, on Talk in the top bar, and, in the desktop app whenever its main window isn't in front (another app is, or an agent's own window), on a
+small card over what is; where that card can't be shown, a conversation doesn't open there or stops listening. The
+microphone is off while a meeting is being recorded (its recording paused too), while a call Bridge AI has noticed on this computer goes on (unless you press Talk Anyway), while the screen is locked, while you dictate, or while Talk listens for one question on another of your
+devices, as far as this computer knows of them, and a new conversation ends the one before it.
+
+What the microphone hears in a conversation goes to your computer as you say it (from a phone,
+end-to-end encrypted) and is turned into text there, by the speech model on it, never by a speech
+service. That's everything said near it, not only by you: Bridge AI leaves out its own voice, and voices
+much quieter than yours, which aren't turned into text at all, but it can't tell another person as close as
+you from you. The sound is held in memory for the turn and let go of; it's kept only if you keep recordings of
+your dictations (below), and the words of each turn are kept in Dictations, as a dictation's are.
+
+The words go to the Chief of Staff's own provider. When the Chief of Staff runs on Claude Code, a small Claude model on the same
+account is asked first, with the same summary and what was said earlier in the conversation, in a process of its own with
+no tools that keeps nothing on disk. It's asked at a pause that sounds like the end of what you're saying,
+so now and then before you've finished. When the Chief of Staff runs on anything else, or a model on this computer,
+there's no such model: your words go only to the Chief of Staff. This computer's log has how long each answer took, never
+the words.
+
 Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
 app you're in when you press its key there, on your computer: the app and its window's title, a
 browser's page, the file it has open and the text selected (on a Mac through Accessibility for
@@ -300,7 +344,7 @@ whether they were pasted, sent, typed or copied). It's kept for always unless yo
 year, and never leaves your computer (a paired phone shows it end-to-end encrypted, as it shows
 everything else). The recording itself is only kept if you turn on "Keep the recordings too".
 Settings › Voice & Meetings › Dictation turns the history off (then nothing new is kept) and deletes all of it;
-deleting one deletes it from the disk, not just from the list. A dictation refused because a
+deleting one keeps it in Recently Deleted for 30 days (see above), and Delete All takes everything off the disk at once. A dictation refused because a
 password field had the keyboard isn't kept.
 
 Memory keeps the names and terms from your meetings and dictations on your computer, in
@@ -420,7 +464,8 @@ on without being able to read; and Activity exports it only when you ask. A bot'
 settings and instructions are in the same folder, `~/.bridge-ai/bots/<bot>/`. Deleting a bot deletes
 its settings, its instructions and its own connections' tokens (a shared connection stays, for your
 other bots), and keeps its record, to look at and export in Settings › Bots, until the time it's kept
-for runs out. If you also delete its activity history, its record keeps only that it was deleted,
+for runs out. Its settings, instructions and memory (never its tokens) wait in Recently Deleted for 30
+days, unless you take them out of there sooner; restored, it's paused until you connect it again. If you also delete its activity history, then or later, what people said to it goes from Recently Deleted too and its record keeps only that it was deleted,
 when and by whom. An app stays in Slack until you delete it there; so does a bot's own app after you
 move it to the shared connection, which deletes its tokens here.
 
@@ -458,7 +503,7 @@ about the bot itself, a channel or a person, each from its answers, your edits t
 someone telling it "remember that…", and each kept only once you keep it (unless you chose straight
 away). Settings › Bots › Memory shows, edits and deletes every one; only kept ones go with a question
 to its agent, and only the bot's, that channel's and that person's. Someone who says "!forget me" has
-what it remembers about them deleted, their words in its record blanked (each replaced by a hash,
+what it remembers about them deleted (from Recently Deleted too), their words in its record blanked (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
 they were in deleted; that they asked something, and when, stays in the record.
 
@@ -728,24 +773,38 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   asked to do, by day and by project folder; how many action items were open; and your meetings', dictations' and Computer Use's counts and time.
 - `insights/yours.json`: what you keep an eye on, the suggestions you put away and how Time Saved is
   worked out.
-- `insights/report-you.json`: the last write-up made with your weeks.
+- `insights/story.json`, `insights/notes.json` and `insights/writing.json`: the last report you had written,
+  with the lines of yours it quotes and the models that wrote it; a short note on each conversation of the last
+  30 days it read, so it isn't read again; and whether it's brought up to date each week, with why the last try
+  failed. Where some of your spaces stay on an account of their own, that account's are in a folder of its own,
+  `insights/sides/`. A conversation or a meeting you delete is gone from the report and the notes when Insights
+  next looks.
+  A write-up from before there was a report (`report-you.json`, `report.json`) is deleted when your first
+  report is written.
 - `activity.json` (the agents Bridge AI ran) and `insights/sessions.json` (the numbers read from your
   agents' own logs) say in which five minutes each agent worked, and in which you wrote to it, stopped it
   or turned down what it asked to do. `insights/sessions.json`, and the sessions in
   `insights/stats.json`, also have what each one finished: a commit's short number, and a code in place
-  of each pull request's address and each changed file's name, so the same one isn't counted twice. No
-  name, address, title or message is kept with them. They're there whether this record is on or off:
+  of each pull request's address and each changed file's name, so the same one isn't counted twice. The
+  first three messages you sent each agent and the latest, shortened, are kept with them, to name a
+  conversation by; one with a key or a password Bridge AI recognizes isn't. They're there whether this record is on or off:
   Usage's split by account and the last 30 days use them.
 - `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
   folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and
   `usage-30-codex.json` (tokens and cost by day, project folder and model, for up to a year) are those
   numbers as they were last worked out, so Usage and Insights open at once. A day stays in the first two
   usage files for a year, also after Claude Code or Codex clears that day's logs. No words of yours or
-  theirs are in them, and they're there whether this record is on or off too.
+  theirs are in the usage files, and they're there whether this record is on or off too.
+- `insights/findings.json` and `insights/acted.json`: what Insights found last, and the rules you saved from
+  it. For these, Insights keeps some words from your agents' logs, in the two session files above too: what
+  you told an agent that reads as a standing rule, questions it stopped to ask with your answers, lines of
+  errors, and the names of files it had conflicts in. One with a key or a password Bridge AI recognizes isn't kept. They're kept on your
+  computer only while this record is on, and are never in usage stats, crash reports, reports you send or a
+  picture you share.
 
-Bridge AI's API gives the record, the weeks, what you keep an eye on and the write-up made with them to
-Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
-is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
+Bridge AI's API gives the record, the weeks, what you keep an eye on, what Insights found and the report to
+Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the
+API key. That is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
 you on that computer, an agent among them, can open them as it can your other files. And a program
 running as you on a computer you've linked to it could read what the page shows, by posing as Bridge
 AI's page there.
@@ -753,7 +812,8 @@ AI's page there.
 You can turn the record off from any page of Bridge AI on that computer, a browser tab too, or from your
 phone, at any time. Turning it on, deleting it, Keep an Eye on This and Remember This are taken only in the
 Bridge AI app on that computer or from a phone it keeps: not from a browser tab, another computer or a
-program, nor while an agent has the screen and nobody has been at it lately. Where Bridge AI runs with no
+program, nor while an agent has the screen and nobody has been at it lately. So are having the report written
+and turning each week on. Where Bridge AI runs with no
 app (`npm start`, the command line or Docker), its page in your browser does all of it.
 
 It isn't part of the usage stats or crash reports, and Back Up & Move doesn't take it. Your paired phone,
@@ -764,20 +824,60 @@ they were most in, with their hours.
 
 It stays on your own computers unless you press one of these:
 
-- **Write Insights** gives the agent or API key you pick your weeks in numbers and what you keep an eye
-  on, with no project or space named by them, beside the sessions it reads. They go to the company
-  behind that agent or key, and an agent may keep what it was given in its own log, as with anything you
-  ask it. The write-up is kept apart from one a program asks for, which is made without them.
+- **Write the Full Report** gives the model you pick a little of each conversation of the last 30 days (up to
+  a few of your messages, with the agent's answer before each, cut short), then the notes on them, what
+  Insights found, the names of your projects and files, the rules and notes those projects have already, and
+  the last 40 meetings' names, days and first action items, without who was in them. Keys and passwords Bridge
+  AI recognizes are taken out first: a message with one in it is left out whole. It can't recognize every one.
+  What Bridge AI itself asked for a bot, a routine, the Chief of Staff or one of its helpers isn't read, nor
+  your chats in Bridge AI.
+  - **Which model.** The one you pick writes it, and a small one takes the notes: the same provider's, or your
+    own for short work. The page says both, and which company or account they go through, before you press
+    Write It. A model on your computer sends nothing anywhere. (One of Ollama's cloud models isn't on it, nor is
+    an Ollama or LM Studio at another address, and the page says where those run.) Where each runs is kept with
+    the report. If that has changed by the next one, by your press or by itself, nothing is sent until you've
+    seen where it goes now and said yes again. One that isn't running is said, and nothing goes to another in
+    its place. Only models that can do nothing but answer are offered: ones
+    on your computer, a provider's by your key, and Claude Code with its tools off.
+  - **Which account.** Where some of your spaces stay on an account of their own, their conversations are in a
+    report of their own, made on that account and no other, also when it's at its limit. A conversation is
+    in one only when it's certain whose it is: by the account it ran on or, for an agent with one sign-in for
+    all your spaces (Codex, often; Antigravity, Grok, one of your own), by every space it was ever in, when
+    Bridge AI has seen it from its beginning to its end. One that was in spaces or on accounts of both, that
+    went on while Bridge AI was closed, or that nothing tells, is in neither, and the page says how many there
+    are. Which spaces each conversation was in, the accounts those were on then, and when Bridge AI wasn't
+    looking are kept in `activity.json`, by the spaces' names, on your computer.
+  - **When that changes.** Put a space on another account, and what was said in it before goes into no report,
+    and what's said there from then on into that account's. With no space left on an account of its own,
+    there's one report made from everything, on the account new agents start on. The page says what moves, and
+    nothing is sent, by your press or each week, until you've looked at it and written the report again.
+  - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
+    agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
+    Record doesn't delete those.
+  - **By itself**, nothing is sent, unless you turn on Bring It Up to Date Each Week. That uses the same models
+    as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
+  - What comes back is checked on your computer. A sentence that names a person Bridge AI knows of, or says
+    anything about someone's character, health, family, pay or work, isn't shown, nor a rule that has an
+    agent push, send something somewhere or use a key, or that lets it do more without asking, nor anything
+    with what looks like a web address (a name with a dot in it that doesn't end as a file does), a command,
+    something to install or delete, or a password asked for. A name that could be a file's or an address, such
+    as `setup.sh`, is shown when it's in the conversation the point is from, and is never a link.
+
+  Your minutes and weeks aren't in any of it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
 - **Remember This** keeps one line, the one shown beside it before you press: in that project's memory
   (To Keep first) or in About You, which your agents can read if you share it with them.
+- **A button in the report** does what it says with the lines shown: Add keeps the rule in the box, as
+  you leave it, in that project's memory or in About You, and one that starts an agent writes its first
+  message for you to read before you send it.
 
 Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
-every week's totals, what you keep an eye on and the write-up made with them, for good. Your agents' own
-conversations and logs, `activity.json`, `insights/sessions.json`, `insights/stats.json`, the
-`insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
-meetings from them.
+every week's totals, what you keep an eye on, what Insights found, the words kept for it and the report with
+its notes, for good, and turns each week off. Turning the record off deletes those words, the report and its notes too. Your agents' own conversations and
+logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the
+`insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and
+Insights can still count the last weeks' agents and meetings from them.
 
 If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › Overview and tries
 again. If the record is damaged, it begins again turned off, whatever it was before, and the page says
@@ -850,7 +950,7 @@ Two reports go to the project's server, `counts.boldbridge.ai`, run on Cloudflar
   limit and agents moved to another account, how often an agent needed you and how fast it was
   answered (within a minute, ten, an hour, or later) and whether on this computer or a phone, what
   was done from a phone (visits, approvals, messages, agents started; counted by this computer, the
-  phone apps still send nothing), how often Bridge AI's menu in the menu bar was opened and what was
+  phone apps still send nothing), how often Bridge AI's card or menu in the menu bar was opened and what was
   picked in it, by kind (Join, Take notes, Ask, Needs You and the like; never which meeting or
   agent), whether AI Assist's suggestions were kept or dismissed, bots'
   answers by platform and whether you approved, edited or turned them down, and first times on this
@@ -1178,15 +1278,16 @@ and, through it, end to end to your computer. Tools on the phone (below) send no
   you send it or let it go, and deleted then (or after a day). Sent, it goes end-to-end encrypted to
   the computer you pick, into its Bridge AI Inbox (in the home folder there) or the folder you pick,
   for a tool or Chief of Staff there if you ask. Nothing is sent anywhere else.
-- **Microphone**: only while you dictate a message, record a voice note or take notes in a
-  meeting. The sound goes end-to-end encrypted to your computer, which turns it into text there
+- **Microphone**: only while you dictate a message, record a voice note, take notes in a
+  meeting or talk to the Chief of Staff. A conversation (Talk, tapped) keeps it on until you end it, or it
+  ends by itself, as above, with Talk's screen or its bar showing that it's on. The sound goes end-to-end encrypted to your computer, which turns it into text there
   (or, for a meeting, with the speech service you picked on it). The phone asks for the microphone
   the first time you use one of them.
 - **AI providers**: what you send an agent from the phone, and what AI Assist works on there, goes on
   from your computer to that agent's or model's provider, once you've allowed it on the phone (AI
   providers and your phone, below).
-- **Lock screen**: the agents notification on Android and the Live Activity on iPhone are made on
-  the phone from what your computer sends over the encrypted link.
+- **Lock screen**: the agents notification on Android is made on the phone from what your computer sends
+  over the encrypted link.
 
 ### Tools on the phone
 
@@ -1260,7 +1361,7 @@ it:
 - For AI Assist, the text it works on and what you ask of it: a meeting's transcript and your notes
   (its notes, your questions, who said what, live suggestions and the live board), an email you're
   answering, a document or the part of it you picked in Studio, the names and text of the files it
-  looks at, a dictation it tidies, and Insights' summary of what your agents worked on lately: to
+  looks at, a dictation it tidies, and a little of each recent conversation with your agents, for Insights' report: to
   the model you picked for that task (Settings › Agents & Models › Which Model Does What), or for a
   question about something current, the question alone to Perplexity, when you've added a key for it.
 - A meeting you record on your phone: its sound, to the speech service you picked for meetings, if

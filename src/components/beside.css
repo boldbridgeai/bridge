@@ -1,0 +1,78 @@
+/* What's open beside an agent's chat (Beside.jsx), its buttons in the header, and Today's button in the
+   top bar (Agenda.jsx TodayButton). */
+
+/* The chat and what's beside it, each a container of its own: what's in them fits their width, not the pane's. */
+.console-split { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.console-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.console-main[hidden] { display: none; }
+.beside-grip { flex: none; display: flex; width: 0; position: relative; z-index: 3; }
+.beside-grip > .handle { width: 11px; margin: 0 -5px; }
+.beside { flex: none; width: max(360px, min(100% - 440px, var(--beside-w))); min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); container-type: inline-size; outline: none; }
+.beside.over { flex: 1; width: auto; border-left: 0; }
+.beside:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.beside-head { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.beside.over > .beside-head { padding-left: 8px; }
+.beside-head > b { flex: none; font-size: 13px; font-weight: 600; }
+.beside-back { flex: none; margin-right: 8px; }
+.beside-more { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; color: var(--ink-3); }
+.beside-more .tree-root { margin-right: 0; font-weight: 500; }
+.beside-more .chg-count { margin-left: auto; }
+.beside-head .win-btn { flex: none; width: 28px; height: 28px; }
+.beside-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Their buttons in the header: beside Chat and Terminal, and not one of the two. */
+.beside-tabs { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.beside-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-3); font-size: 12.5px; font-weight: 500; transition: background .12s, color .12s; }
+.beside-tabs button:hover { color: var(--ink); background: var(--pane-2); }
+.beside-tabs button.on { color: var(--ink); background: var(--pane-3); }
+.beside-tabs button > b { font: 600 11px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.beside-tabs button.on > b { color: var(--ink-2); }
+
+/* An agent's header as it gets shorter: its folder and branch go first, then the buttons' words, then
+   where it is and what its state is called. Its name is there whatever else is. */
+.console > .pane-head .pane-title { min-width: 96px; }
+.console > .pane-head .pane-sub { display: flex; flex-wrap: wrap; column-gap: 10px; height: 16px; line-height: 16px; }
+.console > .pane-head .pane-sub > :first-child { flex: 0 1 auto; max-width: 100%; }
+.console > .pane-head .pane-sub > .path-chip:not(:first-child) { flex: 1 1 210px; max-width: max-content; margin-left: 0; overflow: hidden; }
+/* The folder and its branch on one line, a long one of either ending in "…"; where there's no room for
+   both, the branch goes and the folder stays (a phone's header). */
+.console .path-chip { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.console .path-chip > svg { flex: none; margin-block: 4px; }
+.console .path-chip > span { flex: 1 1 min(60px, 100% - 16px); min-width: 0; max-width: max-content; line-height: 18px; }
+.console .path-chip > .pc-git { flex: 0 1 auto; min-width: 0; max-width: 60%; height: 18px; }
+.console .pc-git > :not(.cut) { flex: none; }
+@container (max-width: 880px) {
+  .beside-tabs button { padding: 0 8px; gap: 5px; }
+  .beside-tabs button > span { display: none; }
+}
+@container (max-width: 480px) {
+  .console > .pane-head { gap: 6px; }
+  .console > .pane-head .pane-extras { gap: 4px; }
+}
+
+/* Changes beside a chat: the files, the one you're reading under them, and the commit at the end. */
+.files-view.stack { flex-direction: column; }
+.files-view.stack > .tree { display: contents; }
+.files-view.stack .tree-scroll { flex: none; max-height: max(96px, 28%); padding: 6px 0; }
+.files-view.stack .tree-row { height: 28px; padding-left: 14px; }
+.files-view.stack > .viewer-wrap { flex: 1; min-height: 0; order: 1; border-top: 1px solid var(--line); }
+.files-view.stack .viewer-head { height: 36px; border-bottom: 0; }
+.files-view.stack .viewer-body { overscroll-behavior: contain; }
+.files-view.stack .commit-box { order: 2; padding: 10px 12px; }
+.files-view.stack .commit-box textarea { height: 32px; min-height: 32px; max-height: 30vh; }
+.files-view.stack .ship-box { order: 3; padding: 8px 12px; }
+.files-view.stack .tree-foot { display: none; }
+/* Files beside a chat, one column as on a phone, with a pointer's rows. */
+.beside .files-view.narrow .tree-row { height: 28px; font-size: 12.5px; }
+.beside .files-view.narrow .tree-head { height: 38px; }
+.beside .files-view.narrow .tree-head .win-btn { width: 26px; height: 26px; }
+.beside .files-view.narrow .file-tab { height: 30px; }
+.beside .files-view.narrow .file-tab-x { width: 22px; height: 22px; margin-right: 4px; }
+
+/* Today's button, and the words in it that say once where Today went (Today alone where the bar has no
+   room for them: fit-5, as a meeting's name gives way). */
+.today-btn { display: inline-flex; }
+.app.wide .topbar .meet-chip.noted { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.today-plain, .topbar.fit-5 .today-moved { display: none; }
+.topbar.fit-5 .today-plain { display: inline; }

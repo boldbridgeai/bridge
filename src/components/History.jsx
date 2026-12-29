@@ -11,7 +11,8 @@ import AgentMark from './settings/agentMark.jsx'
 import CommandHistory from './CommandHistory.jsx'
 import { FinderNotes, FoundWhy, Marked, placeOfThread } from './FoundThread.jsx'
 import { carryDraft } from './Composer.jsx'
-import { useFinder, openThread, forgetThread, cantResume } from '../finder.js'
+import { useFinder, openThread, forgetThread, askAt, cantResume } from '../finder.js'
+import { undoable } from '../undoable.js'
 import { locale, t } from '../i18n/index.js'
 import { plainOf } from '../../shared/excerpt.js'
 
@@ -54,7 +55,7 @@ export default function History({ onClose, onOpenOn, commands = false, inline = 
     try { await openThread(r, { openOn: onOpenOn, carry: carryDraft }); onClose() } catch (e) { setErr(e.message) } finally { setBusy(null) }
   }
   const nameOf = (r) => r.name || t('Conversation')
-  const forget = async (r) => { try { await forgetThread(r); finder.refresh() } catch (e) { setErr(e.message) } }
+  const forget = async (r) => { const name = r.name || t('It'); try { await undoable(() => forgetThread(r), { text: t('Took {name} off the list.', { name }), back: t('{title} is back.', { title: name }), changed: () => finder.refresh(), ask: (path, body) => askAt(r.machine, path, body) }) } catch (e) { setErr(e.message) } }
   const row = (r) => (
     <div key={r.key} className="hist-item">
       <AgentMark kind={r.kind} size={18} />

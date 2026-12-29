@@ -9,14 +9,15 @@ import { t } from './i18n/index.js'
 // Kept on the computer (/api/focus, its settings' focus), not in this browser, so it's the same in
 // every window of the computer and on your phones (they show the computer's window), and in the menu
 // bar's menu; a change anywhere reaches every open window at once (the live feed's config event).
-// Switched from the top bar (computer and phone), ⌘K, the Status menu, Home's line and the menu bar.
+// Switched from the top bar, ⌘K, the Status menu, Home's line, the one card (the menu bar's icon and a
+// phone's) and the phone's More.
 //
 // While it's on:
 //   - Home shows Needs You, and the Now tile only while a meeting is on now or recording, with a line
 //     that says Focus is on and turns it off (NeedsHome.jsx);
 //   - the top bar keeps what needs you, a recording and a meeting that's on now: the pinned extras
 //     (usage, the weather, the clock, updates, setup) wait in Status, uncounted on its button, and the
-//     next meeting shows only once it's on (App.jsx, Agenda.jsx NextMeetingChip nowOnly);
+//     next meeting shows only once it's on (App.jsx, Agenda.jsx TodayButton nowOnly);
 //   - counts other than what needs you go quiet: a space's and a tab's number of tabs in the sidebar,
 //     Today's mail count, the phone's More count (Rail.jsx, Dock.jsx, App.jsx);
 //   - the menu bar's menu leaves out later meetings and Pass to Your Devices (desktop/menubar.js).

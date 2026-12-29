@@ -36,6 +36,7 @@
 const nodeFs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { PANEL, overApps } = require('./overapps.js')
 
 // The most a scrolling capture takes, and how long a picture may take.
 const FRAMES_MAX = 80
@@ -177,6 +178,15 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     return kind === 'screen' ? aside(e, () => shot(id)) : shot(id)
   }
 
+  // An area, for the menu bar's card (main.js shotTake), which has had its click and gone: no window of
+  // ours is asked for or moved. { png }, { none } or { error, why, fix }.
+  async function areaNow() {
+    const no = await refusal()
+    if (no) return no
+    if (scroll) return { error: 'busy', why: 'A scrolling capture is going on.', fix: 'Stop it first.' }
+    return (await screenOk()) ? area() : noScreen()
+  }
+
   // ---------- a scrolling page ----------
   // The bar over everything while it goes: its words, and Stop.
   function openBar(at) {
@@ -186,12 +196,12 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     const bar = new BrowserWindow({
       width: W, height: 58, x: Math.round(wa.x + (wa.width - W) / 2), y: wa.y + 10,
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
-      alwaysOnTop: true, show: false, hasShadow: true, title: BAR_TITLE,
+      alwaysOnTop: true, show: false, hasShadow: true, title: BAR_TITLE, ...PANEL,
       backgroundColor: nativeTheme?.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     try { bar.setAlwaysOnTop(true, 'screen-saver') } catch { /* not here */ }
-    try { bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    try { overApps(bar) } catch { /* not here */ }
     bar.on?.('page-title-updated', (ev) => ev.preventDefault())
     bar.once?.('ready-to-show', () => { try { bar.showInactive() } catch { /* gone */ } })
     bar.loadURL?.(`${URL_BASE}/?shot=bar`)?.catch?.(() => {})
@@ -332,7 +342,7 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     ipc.handle('bridge:shot-bar', (_e, o) => (o?.op === 'stop' ? barStop() : barState()))
     ipc.handle('bridge:shot-allow', (e, what) => { if (!MAC || notHere(e)) return false; if (what === 'accessibility') allowControl(); else allowScreen(); return true })
   }
-  return { can, sources, take, scrollBegin, scrollFrame, scrollMove, scrollProgress, scrollEnd, barState, barStop, busy: () => !!scroll }
+  return { can, sources, take, area: areaNow, scrollBegin, scrollFrame, scrollMove, scrollProgress, scrollEnd, barState, barStop, busy: () => !!scroll }
 }
 
 module.exports = { create, ID, BAR_TITLE, FRAMES_MAX }

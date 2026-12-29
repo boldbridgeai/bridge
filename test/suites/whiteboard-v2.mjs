@@ -941,6 +941,7 @@ try {
     const ph = await page(b, kit.url, { phone: true, store: { 'cc-ws': { tabs: [`view:whiteboard:${board}`], active: `view:whiteboard:${board}`, side: null, split: false, group: 'main' } }, before: async (c) => watch(c) })
     await ph.p.waitForSelector('.tabbar', { timeout: 30000 })
     await ph.p.keyboard.press('ControlOrMeta+k')
+    await ph.p.locator('.palette input').waitFor({ timeout: 10000 }) // (on a phone it's fetched once the page is up)
     await ph.p.keyboard.type('Whiteboards')
     await ph.p.keyboard.press('Enter')
     await ph.p.waitForSelector('.sd-home .wb-home', { timeout: 15000 })

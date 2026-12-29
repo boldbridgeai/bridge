@@ -37,6 +37,17 @@ const SYSTEM = [
 
 const texts = (content) => (content || []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim()
 
+// The calls a session waits for you to allow, each whole, as it would run: its name and all it was
+// given (a command alone is itself). { text, key }, or null while one of them can't be found. key: the
+// calls themselves, which approve() allows and nothing after them.
+const waitsFor = (stop) => (stop?.type === 'requires_action' ? stop.event_ids || [] : [])
+const given = (input) => { const all = Object.entries(input || {}); const say = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2)); return all.length === 1 && typeof all[0][1] === 'string' ? all[0][1] : all.map(([k, v]) => `${k}: ${say(v)}`).join('\n') }
+function allowsOf(ids, evs) {
+  const calls = ids.map((id) => evs.find((e) => e.id === id && /tool_use$/.test(e.type || '')))
+  if (!ids.length || calls.some((c) => !c)) return null
+  return { text: calls.map((c) => [c.mcp_server_name ? `${c.mcp_server_name}: ${c.name}` : c.name, given(c.input)].filter(Boolean).join('\n')).join('\n\n'), key: ids.join(' ') }
+}
+
 // Session status (plus why it went idle) -> Bridge AI's.
 export function status(s, stop) {
   if (s?.archived_at) return 'idle'
@@ -112,7 +123,7 @@ export function create({ key, fetch, base = info.base, memo = null, github = nul
       summary: '',
       ask: st === 'blocked' ? 'Claude is waiting for you to allow a tool call' : null,
       approveLabel: st === 'blocked' ? 'Allow' : null,
-      pending: stop?.type === 'requires_action' ? stop.event_ids || [] : [],
+      pending: waitsFor(stop),
     }
   }
 
@@ -169,7 +180,8 @@ export function create({ key, fetch, base = info.base, memo = null, github = nul
       if (!messages) return out
       const list = []
       const tools = new Map()
-      for (const e of await events(id)) {
+      const evs = await events(id)
+      for (const e of evs) {
         const ts = e.processed_at || null
         if (e.type === 'user.message') list.push({ id: e.id, role: 'user', text: texts(e.content), ts })
         else if (e.type === 'agent.message') list.push({ id: e.id, role: 'assistant', text: texts(e.content), ts })
@@ -185,9 +197,12 @@ export function create({ key, fetch, base = info.base, memo = null, github = nul
           list.push({ id: e.id, role: 'event', status: e.stop_reason.type === 'requires_action' ? '' : 'failed', text: why, ts })
         }
       }
+      if (out.status === 'blocked') out.allows = null
       if (out.status === 'blocked' && out.pending.length) {
         const names = out.pending.map((x) => tools.get(x)).filter(Boolean)
         if (names.length) out.ask = `Claude wants to use ${[...new Set(names)].join(', ')}`
+        // (In a long one, what it waits on is among the last things it did.)
+        out.allows = allowsOf(out.pending, evs) || allowsOf(out.pending, (await call('GET', `/v1/sessions/${sid(id)}/events`, { query: { order: 'desc', limit: 200 } }).catch(() => null))?.data || [])
       }
       return { ...linksFrom(out, list), messages: list.filter((m) => m.text || m.tool) }
     },
@@ -201,11 +216,11 @@ export function create({ key, fetch, base = info.base, memo = null, github = nul
       await call('POST', `/v1/sessions/${sid(id)}/events`, { body: { events: [{ type: 'user.interrupt' }] } })
       return { ok: true }
     },
-    // Allow the tool calls it's waiting on.
-    async approve(id) {
-      const stop = await stopReason(id)
-      const ids = stop?.type === 'requires_action' ? stop.event_ids || [] : []
+    // Allow the tool calls it's waiting on: the ones that were on show (key), no other.
+    async approve(id, key) {
+      const ids = waitsFor(await stopReason(id))
       if (!ids.length) throw new CloudError("It isn't waiting on a tool call")
+      if (ids.join(' ') !== key) throw new CloudError('It waits on something else now. Nothing was allowed: look again.', { status: 409 })
       await call('POST', `/v1/sessions/${sid(id)}/events`, { body: { events: ids.map((x) => ({ type: 'user.tool_confirmation', tool_use_id: x, result: 'allow' })) } })
       return { ok: true }
     },

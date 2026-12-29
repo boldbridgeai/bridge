@@ -1,7 +1,4 @@
 /* Focus's switch (FocusButton.jsx): calm, its colour on the icon only. */
-.focus-btn.on { color: var(--accent); }
-.focus-btn.on:hover { color: var(--accent); }
-.app.narrow .topbar .focus-btn.on { color: var(--accent); }
 .focus-chip.on { color: var(--ink); }
 .focus-chip.on > .icon { color: var(--accent); }
 .focus-row[aria-checked="true"] .status-switch { background: var(--accent-fill); }

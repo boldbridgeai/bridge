@@ -1,0 +1,8 @@
+/* The one card in its own small window (window.jsx; desktop/card.js, which knows these edges as TOP,
+   SIDE and BOTTOM): see-through but for the card and its shadow. */
+html.is-card, html.is-card body, html.is-card #root { background: transparent !important; overflow: hidden; }
+/* (Its own width, whatever the window's is while it's being fitted.) */
+.cardwin { position: absolute; top: 0; left: 0; width: max-content; padding: 6px 18px 28px; }
+.cardwin .gcard { max-width: none; }
+/* Opened at its size, painted already: no motion of its own, which would show it twice. */
+.cardwin .gcard { animation: none; }

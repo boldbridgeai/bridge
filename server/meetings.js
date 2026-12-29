@@ -30,7 +30,7 @@ import * as sights from './sights.js'
 import * as doctext from './doctext.js'
 import { DECK_RULES, slidesIn, withoutPictures } from './studio.js'
 import { unpicturedValue, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
-import { canOpen } from './files.js'
+import { canOpen, refuseKept } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
 import * as modelList from './modellist.js'
@@ -44,10 +44,13 @@ import { plainError, rawIn } from '../shared/failures.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
+import * as trash from './trash.js'
+import { undoable } from './undoonce.js'
 import * as aiConsent from './aiconsent.js'
 import { ofModel } from '../shared/aiproviders.js'
 import { diff as listDiff } from '../shared/listdelta.js'
 import { nameOfId } from '../src/models.js'
+import { BOARD_MOST, gist, sortHeard, saysHow, freshTips } from './meetrules.js'
 
 const DIR = path.join(DATA, 'meetings')
 const RATE = 16000
@@ -1077,7 +1080,7 @@ const stopping = new Map() // id -> timer
 // not every meeting there is. Worked out from them all the first time.
 let active = null
 const isLive = (m) => m.status === 'recording' || m.status === 'paused'
-const recordingNow = () => {
+export const recordingNow = () => {
   active ||= new Set(list().filter(isLive).map((m) => m.id))
   const out = []
   for (const id of active) { let m = null; try { m = readMeta(id) } catch { /* not a meeting */ } if (m && isLive(m)) out.push({ ...m }); else active.delete(id) }
@@ -1182,10 +1185,11 @@ function pcmToWav(id) {
 // stays as it was), and the cleanup says it was cut off, with Try again. A meeting stopped just
 // before it closed, whose last words were being transcribed, has its notes written too, when
 // summaries are written by themselves: it never got that far.
+// (these: only one put back from Recently Deleted, deleted while it was being transcribed or written.)
 const CUT_OFF = 'Bridge AI closed before it was done.'
-export function recover() {
+export function recover(these = null) {
   const soon = () => new Date(Date.now() + 5_000).toISOString()
-  for (const m of list()) {
+  for (const m of these || list()) {
     const hasSum = () => fs.existsSync(path.join(DIR, m.id, 'summary.md'))
     const said = () => !!m.parts || transcript(m.id).some((l) => l.text)
     if (m.status === 'recording' || m.status === 'paused') {
@@ -1205,7 +1209,7 @@ export function recover() {
       // and go again once Bridge AI has started. What was still to be transcribed the first time is
       // only in its recording, and it says so.
       const goesOn = !m.file && (m.waits || (m.retrying && pendingIn(m.id).length ? { at: iso(), model: null } : null))
-      const lost = (!goesOn || (m.waits && !m.retrying)) && !again && !m.file ? { error: 'Bridge AI closed before all of it was transcribed.', errorCause: null, errorAll: true, errorAt: iso() } : {}
+      const lost = (!goesOn || (m.waits && !m.retrying)) && !again && !m.file ? { error: these ? 'It was deleted before all of it was transcribed.' : 'Bridge AI closed before all of it was transcribed.', errorCause: null, errorAll: true, errorAt: iso() } : {}
       const write = !goesOn && !again && !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
       if (write) m.summaryRetryAt = soon()
       saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, retrying: null, ...lost, ...(goesOn ? { waits: goesOn } : {}), ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}), ...(again ? { interrupted: { ...m.interrupted, recovering: null, seen: false } } : {}) })
@@ -1215,7 +1219,7 @@ export function recover() {
       if (write) m.summaryRetryAt = soon()
       saveMeta({ ...meta(m.id), summarizing: false, summaryProgress: null, ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}) })
     }
-    if (m.cleaning) saveMeta({ ...meta(m.id), cleaning: false, cleanError: CUT_OFF })
+    if (m.cleaning) saveMeta({ ...meta(m.id), cleaning: false, cleanError: these ? 'It was deleted before it was done.' : CUT_OFF })
     // Notes that are only a model's "You've hit your weekly limit" (saved as the notes before 3.9.3,
     // when a command line's limit message passed for its answer): set aside (summary-limit.md) and
     // written again, as a summary that couldn't be.
@@ -1710,7 +1714,7 @@ export function get(id, { tx, cx } = {}) {
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
   // While it records: whether the desktop app keeps the computer awake for it (power).
-  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistTip: tipOf(help), summaryNext: summaryNext(id, m), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistTip: tipOf(help), assistLook: Math.max(0, ...help.items.map((x) => x.look || 0)), summaryNext: summaryNext(id, m), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -1992,11 +1996,21 @@ export function removeSection(id, i) {
   const list = [...(m.sections || [])]
   const s = list[Number(i)]
   if (!s) throw new Error('No such section')
+  const notes = () => readText(path.join(dirOf(id), 'notes.md'))
+  const was = { sections: m.sections, notes: notes() }
   heading(id, s.title, null)
   list.splice(Number(i), 1)
   patchMeta(id, { sections: list.length === 1 && list[0].t === 0 && /^Section 1$/.test(list[0].title) ? [] : list })
   resave(id, 2000)
-  return { ok: true, sections: meta(id).sections }
+  const left = { sections: JSON.stringify(meta(id).sections), notes: notes() }
+  // Back: all of them as they were; changed meanwhile, this one among them by its time. Its heading in
+  // your notes too, unless you've written in them since.
+  return undoable({ ok: true, sections: meta(id).sections }, () => {
+    const now = meta(id).sections || []
+    patchMeta(id, { sections: JSON.stringify(now) === left.sections ? was.sections : [...now, s].sort((a, b) => a.t - b.t) })
+    if (was.notes !== left.notes && notes() === left.notes) writeFileAtomic(path.join(dirOf(id), 'notes.md'), was.notes)
+    resave(id, 2000)
+  })
 }
 
 // ---------- Folders and the archive ----------
@@ -2036,13 +2050,14 @@ const partHead = (p, i, n) => `Meeting ${i + 1} of ${n}: "${p.title}", ${new Dat
 // The combined meeting a meeting is part of, while that still has it.
 const combinedOf = (m) => { const c = m.partOf ? readJSON(path.join(DIR, m.partOf, 'meeting.json')) : null; return c?.parts?.includes(m.id) ? c : null }
 const spanOf = (ps) => ({ parts: ps.map((p) => p.id), startedAt: ps[0].startedAt, endedAt: ps.map((p) => p.endedAt || p.startedAt).sort().at(-1), seconds: ps.reduce((n, p) => n + (p.seconds || 0), 0) })
-// Its meetings as they are now: one deleted is out, and with fewer than two left it's separated.
+// Its meetings as they are now: one deleted is out, and with fewer than two left it's separated (kept
+// in Recently Deleted: because, the meeting whose deleting it went with, to come back with it).
 // stale: its summary was written from what they were before.
-function recount(cid, { stale = false } = {}) {
+function recount(cid, { stale = false, because = null } = {}) {
   const c = readJSON(path.join(DIR, cid, 'meeting.json'))
   if (!c?.parts) return null
   const ps = partsOf(c)
-  if (ps.length < 2) { remove(cid); return null }
+  if (ps.length < 2) { remove(cid, { keep: true, because }); return null }
   const m = saveMeta({ ...c, ...spanOf(ps), ...(stale && fs.existsSync(path.join(DIR, cid, 'summary.md')) ? { summaryStale: 'parts' } : {}) })
   resave(cid, 2000)
   return m
@@ -2084,6 +2099,7 @@ export function addPart(id, pid) {
 export function removePart(id, pid) {
   const c = meta(id)
   if (!c.parts?.includes(String(pid))) throw new Error('That meeting isn\'t part of this one')
+  if (partsOf({ parts: c.parts.filter((x) => x !== String(pid)) }).length < 2) return { separated: true, kept: remove(id, { keep: true }).kept }
   try { patchMeta(String(pid), { partOf: null }) } catch { /* gone */ }
   saveMeta({ ...c, parts: c.parts.filter((x) => x !== String(pid)) })
   return recount(id, { stale: true }) ? get(id) : { separated: true }
@@ -2208,8 +2224,9 @@ export async function merge(id, otherId, { allowed = null } = {}) {
   const boardId = bb?.board || b.boardId || null
   if (boardId) await helpers.board?.retag?.(boardId, b.id, a.id, at).catch(() => {})
   const ba = readJSON(path.join(da, 'board.json'), null)
-  if (bb && !ba) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...bb, upTo: at + (bb.upTo || 0) }, null, 1))
-  else if (bb) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...ba, added: [...(ba.added || []), ...(bb.added || [])].slice(-400) }, null, 1))
+  const carried = (list) => (list || []).map((x) => ({ ...x, t: Math.round((x.t || 0) + at) }))
+  if (bb && !ba) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...bb, upTo: at + (bb.upTo || 0), left: carried(bb.left) }, null, 1))
+  else if (bb) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...ba, added: [...(ba.added || []), ...(bb.added || [])].slice(-400), left: [...(ba.left || []), ...carried(bb.left)].slice(-200) }, null, 1))
   // Your notes, after yours.
   const nb = restamp(readText(inB('notes.md')), at).trim()
   const na = readText(path.join(da, 'notes.md'))
@@ -2739,18 +2756,159 @@ export function replaceWords(id, find, to, { remember = false } = {}) {
 }
 // A combined meeting goes alone (Separate): its meetings stay as they are, on their own again. One
 // that's part of a combined meeting leaves it. Its saved notes stay, marked deleted (markGone).
-export function remove(id) {
+// keep: a person deleted it, so its folder goes to Recently Deleted whole (trash.js; kept: its id
+// there), to come back as it was (comeBack). Otherwise for good (a file's transcript stopped before
+// it's made: meetfiles.js).
+export function remove(id, { keep = false, because = null } = {}) {
+  if (keep && unsaved.has(id)) saveMeta(unsaved.get(id)) // (stopped with the disk full: written before it moves)
   const m = meta(id)
+  const c = combinedOf(m)
+  const e = !keep ? null : trash.put('meeting', { title: m.title, because, data: {
+    id, startedAt: m.startedAt, seconds: m.seconds || 0, saved: m.savedFiles || [], ...(m.parts ? { parts: m.parts } : {}),
+    ...(c ? { whole: { id: c.id, parts: c.parts, stale: c.summaryStale || null, summary: fileKey(path.join(DIR, c.id, 'summary.md')) } } : {}), ...(resaving.has(id) ? { toSave: true } : {}),
+  } })
   unlisten(id); live.delete(id); texts.delete(id)
   clearTimeout(resaving.get(id)); resaving.delete(id)
-  fs.rmSync(dirOf(id), { recursive: true, force: true })
+  if (!e) fs.rmSync(dirOf(id), { recursive: true, force: true })
+  metas.delete(id); heardLines.delete(id)
   forgetSound(id) // (its sound made for Share: meetsound.js)
-  for (const p of partsOf(m)) if (p.partOf === id) saveMeta({ ...p, partOf: null })
-  if (m.partOf) recount(m.partOf, { stale: true })
-  goneNote(id, { at: new Date().toISOString(), title: m.title })
-  const saved = m.savedFiles || []
-  if (saved.length) (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => markGone(saved, 'bridge_deleted')).catch(() => {})
-  return { ok: true }
+  gone({ id, title: m.title, partOf: m.partOf, parts: m.parts, saved: m.savedFiles || [] }, e)
+  return { ok: true, ...(e ? { kept: e.id } : {}) }
+}
+// What else changes as one goes: the combined meeting it was part of, those that were part of it, the
+// Smart Summaries across meetings it was in, Bridge AI Sync told, its saved notes marked. Each only
+// where it hasn't yet: done again for one Bridge AI stopped in the middle of (trash.js recover).
+function gone(m, e = null) {
+  let all = true
+  // (It's deleted by now: a disk with no room left for one of these leaves that one for the next start.)
+  const each = (fn) => { try { fn() } catch (err) { all = false; console.log(`Meeting ${m.id} deleted; what goes with it wasn't all done (${err.code || 'no code'}): the next start does the rest.`) } }
+  each(() => { for (const p of partsOf({ parts: m.parts || [] })) if (p.partOf === m.id) saveMeta({ ...p, partOf: null }) })
+  if (m.partOf) each(() => recount(m.partOf, { stale: true, because: e?.id || null }))
+  each(() => helpers.manyGone?.(m.id, e ? trash.folderOf(e) : null))
+  helpers.unread?.()
+  goneNote(m.id, { at: e?.at || new Date().toISOString(), ...(e ? { title: m.title } : {}) })
+  marked(m.id, async () => {
+    await (writing.get(m.id) || Promise.resolve()).catch(() => {})
+    if (m.saved.length) await markGone(m.saved, 'bridge_deleted')
+    if (e && all) trash.finished(e.id)
+  })
+}
+// One meeting's saved notes marked, and put back, one after the other (Undo comes a second later).
+const marking = new Map() // id -> the last of them
+function marked(id, fn) {
+  const p = (marking.get(id) || Promise.resolve()).then(fn).catch(() => {})
+  marking.set(id, p)
+  p.then(() => { if (marking.get(id) === p) marking.delete(id) })
+  return p
+}
+
+// ---------- Recently Deleted (trash.js) ----------
+// A meeting comes back under its own id, so links to it work again: its folder as it was, in its
+// combined meeting again (which comes back too, if it was separated for want of it), its saved notes
+// no longer marked. If that id is taken meanwhile (the same meeting brought back from a backup), both
+// stay, this one with an id of its own and "(restored)" after its name.
+const TRASH = path.join(DIR, '.trash')
+const waitingFor = (id) => trash.find((e) => e.kind === 'meeting' && e.data.id === id)
+trash.register('meeting', {
+  root: () => TRASH,
+  files: (e) => [{ from: dirOf(e.data.id), to: 'meeting' }],
+  finish: (e, dir) => { const m = readJSON(path.join(dir, 'meeting', 'meeting.json'), {}) || {}; gone({ id: e.data.id, title: e.title, partOf: m.partOf, parts: m.parts, saved: e.data.saved || [] }, e) },
+  // A combined meeting is its meetings' summary: with fewer than two of them here there's none to be.
+  can: (e) => {
+    if (!e.data.parts || free(e.data).length >= 2) return
+    const away = e.data.parts.map(waitingFor).filter(Boolean).map((x) => `"${x.title}"`)
+    throw Object.assign(new Error(away.length ? `Restore the meetings in it first: ${away.join(', ')}.` : 'It can\'t be put back: fewer than two of its meetings are still here.'), { status: 409, code: 'parts' })
+  },
+  back: comeBack,
+  // Its pictures, files and videos deleted before it: they can't come back without it, and hold your notes.
+  // (Unless the same meeting is here again, from a backup, or waits a second time.)
+  owns: (e, x) => x.data.meeting === e.data.id && !readMeta(e.data.id) && !trash.find((y) => y.id !== e.id && y.kind === 'meeting' && y.data.id === e.data.id),
+  purged: (all) => forGood(all.map((e) => e.data.id)),
+  view: (e) => ({ startedAt: e.data.startedAt || null, seconds: e.data.seconds || 0, ...(e.data.parts ? { parts: e.data.parts.length } : {}) }),
+})
+// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait, what
+// Insights read of it, and its name (nameless).
+function forGood(all) {
+  nameless()
+  helpers.unread?.()
+  const waits = trash.waiting('meeting')
+  const ids = all.filter((id) => !readMeta(id) && !waits.some((e) => e.data.id === id))
+  if (ids.length) helpers.manyPurged?.(ids, waits.map(trash.folderOf))
+}
+// The meetings of a combined one that are here, and in no other.
+const free = (d) => partsOf({ parts: d.parts }).filter((p) => { const c = combinedOf(p); return !c || c.id === d.id })
+async function comeBack(e, dir) {
+  const from = path.join(dir, 'meeting')
+  let id = e.data.as || e.data.id
+  if (fs.existsSync(from)) {
+    if (fs.existsSync(path.join(dirOf(id), 'meeting.json'))) {
+      id = `${e.data.id}-${crypto.randomBytes(3).toString('hex')}`
+      trash.note(e.id, { as: id })
+    }
+    if (id !== e.data.id) {
+      const m = readJSON(path.join(from, 'meeting.json'), {})
+      if (m.id !== id) writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
+    }
+    if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
+    trash.move(from, dirOf(id))
+  }
+  metas.delete(id); heardLines.delete(id)
+  const m = meta(id)
+  if (id === e.data.id) {
+    if (goneList()[id]) { goneNote(id, null); backNote(id) }
+    if (m.parts) together(m, free({ id, parts: [...new Set([...m.parts, ...e.data.parts])] }))
+    else await rejoin(m, e)
+    helpers.manyBack?.(dir)
+    await marked(id, () => unmark(e.data.saved || []))
+  }
+  // Deleted while it was being transcribed or written up: carried on with, as after a restart.
+  if (!waiting(id) && !decoding.has(id) && !summarizing.has(id) && !cleaning.has(id)) recover([meta(id)])
+  if (e.data.toSave || m.savedHeld?.length) resave(id, 500)
+  return { meeting: id }
+}
+// Something written for a meeting just after it was deleted made its folder again, with no meeting in
+// it: what the real one hasn't goes in with it.
+function leftBehind(at, into) {
+  for (const d of fs.readdirSync(at, { withFileTypes: true })) {
+    const [a, b] = [path.join(at, d.name), path.join(into, d.name)]
+    if (d.isDirectory() && fs.existsSync(b)) leftBehind(a, b)
+    else if (!fs.existsSync(b)) fs.renameSync(a, b)
+  }
+  fs.rmSync(at, { recursive: true, force: true })
+}
+// A combined meeting with these in it: as it was when they're the ones it had.
+function together(c, ps) {
+  const ids = ps.map((p) => p.id)
+  for (const p of ps) if (p.partOf !== c.id) patchMeta(p.id, { partOf: c.id })
+  // (One still deleted comes back into it.)
+  for (const x of (c.parts || []).filter((y) => !ids.includes(y))) { const e = waitingFor(x); if (e) trash.note(e.id, { whole: { id: c.id, parts: c.parts, stale: c.summaryStale || null, summary: fileKey(path.join(DIR, c.id, 'summary.md')) } }) }
+  if (ids.join() !== (c.parts || []).join()) { saveMeta({ ...c, ...spanOf(ps), ...(fs.existsSync(path.join(DIR, c.id, 'summary.md')) ? { summaryStale: 'parts' } : {}) }); resave(c.id, 2000) }
+}
+async function rejoin(m, e) {
+  const w = e.data.whole
+  const alone = () => { if (m.partOf) patchMeta(m.id, { partOf: null }) }
+  if (!w) { alone(); return }
+  const c = readMeta(w.id)
+  if (!c) {
+    // Separated since. By itself, for want of its meetings: it's back once two of them are.
+    const x = waitingFor(w.id)
+    alone()
+    if (!x) return
+    trash.note(x.id, { parts: [...new Set([...x.data.parts, m.id])] })
+    if (x.because && free({ id: w.id, parts: [...x.data.parts, m.id] }).length >= 2) await trash.restore(x.id)
+    return
+  }
+  if (!c.parts || c.parts.includes(m.id)) return
+  const ps = free({ id: c.id, parts: [...c.parts, m.id] })
+  if (m.partOf !== c.id) patchMeta(m.id, { partOf: c.id })
+  const next = { ...c, ...spanOf(ps) }
+  // Its summary is of these again: as up to date as it was, unless it's been written since.
+  const sum = path.join(DIR, c.id, 'summary.md')
+  delete next.summaryStale
+  const as = next.parts.join() === w.parts.join() && fileKey(sum) === w.summary ? w.stale : 'parts'
+  if (as && fs.existsSync(sum)) next.summaryStale = as
+  saveMeta(next)
+  resave(c.id, 2000)
 }
 
 // Try again: the stretches that failed, or that waited for the speech model (pending/), with the
@@ -3000,20 +3158,58 @@ export function setCrop(id, cid, on) {
   return out
 }
 export const noteCapture = (id, cid, note) => { const c = patchCapture(id, String(cid), { note: String(note || '').slice(0, 300) }); resave(id, 3000); return c }
-// A picture removed goes from your notes too.
+// A picture removed goes from your notes too, and waits in Recently Deleted (trash.js) to be put back
+// where it was: in both, while your notes are as they were left.
 export function removeCapture(id, cid) {
   const m = meta(id)
   const c = (m.captures || []).find((x) => x.id === String(cid))
   if (!c) throw new Error('No such picture')
-  for (const f of new Set([c.file, c.crop?.file, c.crop?.whole].filter(Boolean))) fs.rmSync(path.join(dirOf(id), f), { force: true })
-  patchMeta(id, { captures: m.captures.filter((x) => x.id !== c.id) })
-  const f = path.join(dirOf(id), 'notes.md')
-  const notes = readText(f)
-  const left = notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${c.file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
-  if (left !== notes) writeFileAtomic(f, left)
-  resave(id, 3000)
-  return { ok: true }
+  const files = [...new Set([c.file, c.crop?.file, c.crop?.whole])].filter((f) => f && KEEPS.test(f) && fs.existsSync(path.join(dirOf(id), f)))
+  const notes = readText(path.join(dirOf(id), 'notes.md'))
+  const left = withoutPicture(notes, c.file)
+  const e = trash.put('picture', { title: c.note || '', data: { meeting: id, of: m.title, capture: c, n: m.captures.indexOf(c), files, ...(left !== notes ? { notes, left } : {}) } })
+  trash.orNot(e, pictureGone)
+  return { ok: true, kept: e.id }
 }
+const withoutPicture = (notes, file) => notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
+function pictureGone(e) {
+  const { meeting: id, capture: c } = e.data
+  const m = readMeta(id)
+  if (m) {
+    if (m.captures?.some((x) => x.id === c.id)) patchMeta(id, { captures: m.captures.filter((x) => x.id !== c.id) })
+    const f = path.join(dirOf(id), 'notes.md')
+    const notes = readText(f)
+    const left = withoutPicture(notes, c.file)
+    resave(id, 3000)
+    // (Deleted by now: your notes, when they can't be written just now, are done at the next start.)
+    try { if (left !== notes) writeFileAtomic(f, left) } catch (err) { console.log(`Meeting ${id}: a picture deleted is still in its notes (${err.code || 'no code'}): the next start does that.`); return }
+  }
+  trash.finished(e.id)
+}
+// What's in a meeting (a picture, a file, a video: meetvideo.js) comes back while its meeting is here.
+export function trashHome(e) {
+  const m = readMeta(e.data.meeting)
+  if (m) return m
+  const x = waitingFor(e.data.meeting)
+  throw Object.assign(new Error(x ? `Restore "${x.title}" first: it was in that meeting.` : `It can't be put back: the meeting it was in, "${e.data.of || 'Meeting'}", is gone.`), { status: 409, code: 'parts' })
+}
+const { putBackIn } = trash
+trash.register('picture', {
+  root: () => TRASH,
+  files: (e) => e.data.files.map((f) => ({ from: path.join(dirOf(e.data.meeting), f), to: path.basename(f) })),
+  finish: pictureGone,
+  can: trashHome,
+  back: (e, dir) => {
+    const { meeting: id, capture: c, n, files, notes, left } = e.data
+    fs.mkdirSync(path.join(dirOf(id), 'captures'), { recursive: true })
+    for (const f of files) if (fs.existsSync(path.join(dir, path.basename(f)))) trash.move(path.join(dir, path.basename(f)), path.join(dirOf(id), f))
+    patchMeta(id, { captures: putBackIn(meta(id).captures, c, n) })
+    if (notes != null && readText(path.join(dirOf(id), 'notes.md')) === left) writeFileAtomic(path.join(dirOf(id), 'notes.md'), notes)
+    resave(id, 3000)
+    return { meeting: id }
+  },
+  view: (e) => ({ of: e.data.of, meeting: e.data.meeting, t: e.data.capture.t ?? null }),
+})
 
 // ---------- Who's talking on the call ----------
 // While a screen is watched and someone on the call talks, the page sends a look at it now and then:
@@ -3138,6 +3334,7 @@ function inviteLinks(event) {
   return (Array.isArray(event?.links) ? event.links : []).filter((l) => /^https?:\/\//.test(String(l?.url || ''))).slice(0, 8)
     .map((l) => ({ id: linkId(), kind: 'url', url: String(l.url).slice(0, 2000), name: String(l.name || l.url).slice(0, 120), from: 'invite', addedAt: new Date().toISOString() }))
 }
+export const filePath = (file) => expand(String(file || '').trim().replace(/^file:\/\//, ''))
 export function addLink(id, { path: file, url, name, from = 'you', mail } = {}) {
   const m = meta(id)
   const links = m.links || []
@@ -3155,7 +3352,7 @@ export function addLink(id, { path: file, url, name, from = 'you', mail } = {}) 
     if (links.some((x) => x.url === u.href)) throw new Error('That link is here already')
     l = { kind: 'url', url: u.href.slice(0, 2000), name: String(name || '').trim().slice(0, 120) || u.hostname.replace(/^www\./, '') }
   } else {
-    const given = expand(String(file || '').trim().replace(/^file:\/\//, ''))
+    const given = filePath(file)
     if (!file || !path.isAbsolute(given)) throw new Error('Which file? Its full path, like ~/Documents/Deck.pptx')
     const p = path.resolve(given)
     let st
@@ -3186,15 +3383,58 @@ export function removeLink(id, lid) {
   const m = meta(id)
   const l = (m.links || []).find((x) => x.id === String(lid))
   if (!l) throw new Error('No such file or link')
-  // A copy kept here goes; a file somewhere else stays where it is.
-  if (l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep)) fs.rmSync(l.path, { force: true })
-  patchMeta(id, { links: m.links.filter((x) => x.id !== l.id) })
-  resave(id, 3000)
-  if (l.kind === 'file') readTerms(id)
-  return { ok: true }
+  // A copy kept here goes (to Recently Deleted: trash.js); a file somewhere else stays where it is.
+  const copy = l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep) && fs.existsSync(l.path) ? path.basename(l.path) : null
+  const e = trash.put('file', { title: l.name || l.title || l.url || '', data: { meeting: id, of: m.title, link: l, n: m.links.indexOf(l), copy } })
+  trash.orNot(e, linkGone)
+  return { ok: true, kept: e.id }
 }
+function linkGone(e) {
+  const { meeting: id, link: l } = e.data
+  const m = readMeta(id)
+  if (m?.links?.some((x) => x.id === l.id)) {
+    patchMeta(id, { links: m.links.filter((x) => x.id !== l.id) })
+    resave(id, 3000)
+    if (l.kind === 'file') readTerms(id)
+  }
+  trash.finished(e.id)
+}
+trash.register('file', {
+  root: () => TRASH,
+  files: (e) => (e.data.copy ? [{ from: path.join(dirOf(e.data.meeting), 'files', e.data.copy), to: 'file' }] : []),
+  finish: linkGone,
+  can: trashHome,
+  back: (e, dir) => {
+    const { meeting: id, link, n, copy } = e.data
+    let l = link
+    if (copy && fs.existsSync(path.join(dir, 'file'))) {
+      // (Another of the same name added meanwhile: both stay.)
+      const at = path.join(dirOf(id), 'files')
+      fs.mkdirSync(at, { recursive: true })
+      let f = path.join(at, copy)
+      for (let i = 2; fs.existsSync(f); i++) f = path.join(at, copy.replace(/(\.[^.]*)?$/, ` ${i}$1`))
+      l = { ...link, path: f }
+      trash.note(e.id, { link: l })
+      trash.move(path.join(dir, 'file'), f)
+    }
+    patchMeta(id, { links: putBackIn(meta(id).links, l, n) })
+    resave(id, 3000)
+    if (l.kind === 'file') readTerms(id)
+    return { meeting: id }
+  },
+  view: (e) => ({ of: e.data.of, meeting: e.data.meeting }),
+})
 // One of Mail's attachments (~/Library/Mail), which a phone may link too.
-export const mailFile = (p) => { const f = path.resolve(expand(String(p || ''))); return f.startsWith(path.join(os.homedir(), 'Library', 'Mail') + path.sep) && fs.existsSync(f) }
+export const mailFile = (p) => { const f = path.resolve(expand(String(p || ''))); return f.startsWith(path.join(os.homedir(), 'Library', 'Mail') + path.sep) && f.includes(`${path.sep}Attachments${path.sep}`) && fs.existsSync(f) }
+// A linked file, where it really is now, to read, open or send: never one Bridge AI keeps out of
+// (files.js refuseKept), whoever linked it and whatever its path leads to since, but for a copy kept with
+// a meeting (its files folder: keepFile).
+const KEPT_COPY = /^[^./\\][^/\\]*[/\\](?:.+[/\\])?files[/\\][^/\\]+$/
+export async function linkedFile(l) {
+  const [real, home] = await Promise.all([l.path, DIR].map((p) => fs.promises.realpath(p)))
+  if (!KEPT_COPY.test(path.relative(home, real))) await refuseKept(real)
+  return real
+}
 export function linkOf(id, lid) {
   const l = (meta(id).links || []).find((x) => x.id === String(lid))
   if (!l) throw new Error('No such file or link')
@@ -3202,12 +3442,13 @@ export function linkOf(id, lid) {
 }
 // Opens a file (or shows it in Finder), a link, or an email in Mail, on this computer. A file of a
 // kind that could run something (a .command, .terminal or app) is shown in Finder instead.
-export function openLink(id, lid, { reveal = false } = {}) {
+export async function openLink(id, lid, { reveal = false } = {}) {
   const l = linkOf(id, lid)
   if (l.kind === 'file' && !canOpen(l.path)) reveal = true
   const target = l.kind === 'file' ? l.path : l.kind === 'url' ? l.url : l.mail.mid ? `message://${encodeURIComponent(`<${l.mail.mid.replace(/^<|>$/g, '')}>`)}` : null
   if (!target) throw new Error('Mail didn\'t say how to find this email')
   if (l.kind === 'file' && !fs.existsSync(target)) throw new Error('The file isn\'t where it was')
+  if (l.kind === 'file') await linkedFile(l)
   const [bin, args] = IS_MAC ? ['open', reveal && l.kind === 'file' ? ['-R', target] : [target]] : IS_WIN ? ['explorer.exe', [reveal && l.kind === 'file' ? `/select,${target}` : target]] : ['xdg-open', [reveal && l.kind === 'file' ? path.dirname(target) : target]]
   if (process.env.BRIDGE_FIX_DRYRUN) return { ok: true, dry: [bin, ...args] } // tests: nothing opens
   return new Promise((resolve) => { execFile(bin, args, { timeout: 10000 }, () => resolve({ ok: true })) })
@@ -3295,7 +3536,7 @@ function readTerms(id) {
     termsLater.delete(id)
     try {
       const files = (meta(id).links || []).filter((l) => l.kind === 'file' && doctext.readable(l.path)).slice(0, 6)
-      const text = (await Promise.all(files.map((l) => doctext.textOf(l.path, 40_000).catch(() => '')))).join('\n')
+      const text = (await Promise.all(files.map((l) => linkedFile(l).then((f) => doctext.textOf(f, 40_000)).catch(() => '')))).join('\n')
       patchMeta(id, { fileTerms: namesIn(text, 30).join(', ').slice(0, 240) || null })
     } catch { /* gone */ }
   }, 300))
@@ -3323,7 +3564,7 @@ async function extras(id, m, room, { shown = new Set() } = {}) {
       try { const e = await helpers.mailMessage(l.mail.id); parts.push(`### Email: ${e.subject || l.name}${e.from ? `, from ${e.from}` : ''}\n${String(e.latest || '').slice(0, each)}${(e.attachments?.length ? e.attachments : l.mail.files || []).length ? `\n(Attached: ${(e.attachments?.length ? e.attachments : l.mail.files).join(', ')})` : ''}`) } catch (e) { parts.push(`- Email "${l.name}" couldn't be read (${e.message})`) }
       continue
     }
-    try { parts.push(`### ${l.name}${src}\n${await doctext.textOf(l.path, each)}`) } catch (e) { parts.push(`- ${l.name}${src}: couldn't be read (${e.code === 'ENOENT' ? 'it isn\'t where it was' : e.message})`) }
+    try { parts.push(`### ${l.name}${src}\n${await doctext.textOf(await linkedFile(l), each)}`) } catch (e) { parts.push(`- ${l.name}${src}: couldn't be read (${e.code === 'ENOENT' ? 'it isn\'t where it was' : e.message})`) }
   }
   if (parts.length) out.push(`Files, links and emails that go with this meeting:\n${parts.join('\n\n')}`)
   const text = out.join('\n\n')
@@ -3961,11 +4202,13 @@ export const strainOf = (id) => { try { const m = readMeta(id); return m && isLi
 // ask, raise or check next: from what's been said, the invite, the files that go with it (the
 // candidate's resume, the deck) and your notes. Each says what it's based on, so you can tell a
 // good one at a glance. Meeting memory is only background, used when today's meeting touches it.
-// It's asked after a new line comes in, at most every ASSIST_MS and only once enough more has been
-// said (both by the level you pick: ASSIST_LEVELS); Suggest now asks straight away.
-// With Answers in AI Assist on too (meetings.answers, off until turned on), the same look answers questions
-// raised since the last one that have a general or factual answer ("what's the difference between
-// SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
+// It's asked after a new line comes in, one thing at a time: about every three minutes at Medium
+// and only once enough more has been said (both by the level you pick: ASSIST_LEVELS), greetings and
+// "yes, okay" not counted (meetrules.js saysHow); Suggest now asks straight away.
+// With Answers in AI Assist on too (meetings.answers, off until turned on), a question raised brings
+// a look within the minute, for its answer alone when no suggestion is due (tipAt, tipTo: when it
+// last looked for one, and up to which line). It answers questions raised since the last look that
+// have a general or factual answer ("what's the difference between SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
 // someone about themselves or their plans ("how are you?"). The lines that ask something (ASKS) go
 // to the model numbered, with the past meetings they may be about (pastFor, picked the way askAll
 // picks them), and in that one call it answers at most two (ANSWERS_MOST, besides the level's
@@ -3983,8 +4226,9 @@ export const strainOf = (id) => { try { const m = readMeta(id); return m && isLi
 const ASSIST_MS = Number(process.env.BRIDGE_ASSIST_MS || 60_000)
 // How often it looks and how much it says, by the level picked in Settings › Voice & Meetings or on Assist
 // while it records: every (times ASSIST_MS), once this many words were said since it last looked,
-// at most this many suggestions. Low says one thing, and only when something clearly stands out.
-export const ASSIST_LEVELS = { low: { every: 3, words: 120, most: 1 }, medium: { every: 1, words: 40, most: 3 }, high: { every: 0.5, words: 20, most: 3 } }
+// at most this many suggestions. Low only when something clearly stands out. board: how often the
+// live board looks (times BOARD_MS).
+export const ASSIST_LEVELS = { low: { every: 6, words: 200, most: 1, board: 5 }, medium: { every: 3, words: 80, most: 1, board: 2 }, high: { every: 1, words: 40, most: 1, board: 1 } }
 export const assistLevel = () => (ASSIST_LEVELS[cfg.meetings?.assistLevel] ? cfg.meetings.assistLevel : 'medium')
 const ASSIST_KINDS = {
   interview: 'You\'re helping the interviewer. Compare what the candidate says with their resume and the role (from the invite and the files). Suggest probing follow-ups: the specifics behind a claim (numbers, their own part versus the team\'s, how they measured it, trade-offs, what went wrong), a gap or a mismatch with the resume, an important part of the resume or the role not covered yet, and, when time is short, what\'s left (their questions, next steps).',
@@ -4057,7 +4301,9 @@ function assistSoon(id) {
   try { m = meta(id) } catch { return }
   if (!m.assist || m.status !== 'recording' || assisting.has(id) || assistLater.has(id)) return
   const a = assistOf(id)
-  const wait = Math.max(0, ASSIST_MS * ASSIST_LEVELS[assistLevel()].every * slower(id, 'assist') - (Date.now() - Date.parse(a.at || 0)))
+  const sinceTip = Date.now() - Date.parse(a.tipAt || a.at || 0)
+  const soon = answersOn() && ASSIST_LEVELS[assistLevel()].every > 1 && transcript(id).some((l) => l.text && l.t1 > (a.upTo || 0) && ASKS.test(l.text))
+  const wait = Math.max(0, soon ? ASSIST_MS * slower(id, 'assist') - (Date.now() - Date.parse(a.at || 0)) : ASSIST_MS * ASSIST_LEVELS[assistLevel()].every * slower(id, 'assist') - sinceTip)
   assistLater.set(id, setTimeout(() => { assistLater.delete(id); assist(id).catch(() => {}) }, wait))
 }
 export function setAssist(id, on) {
@@ -4084,7 +4330,13 @@ export function assist(id, { now = false, model, allowed } = {}) {
     const said = transcript(id).filter((l) => l.text)
     const fresh = said.filter((l) => l.t1 > (a.upTo || 0))
     const lv = ASSIST_LEVELS[assistLevel()]
-    if (!now && fresh.reduce((n, l) => n + tokens(l.text).length, 0) < lv.words) return a
+    // A suggestion is due: once its time has gone by and enough has been said since the last.
+    const sinceTip = said.filter((l) => l.t1 > (a.tipTo ?? a.upTo ?? 0))
+    const every = ASSIST_MS * lv.every
+    const tipDue = now || (Date.now() - Date.parse(a.tipAt || a.at || 0) >= every - 50 && saysHow(sinceTip.map((l) => l.text)) >= lv.words)
+    // Answers: the questions asked since the last look (the latest six).
+    const asked = answersOn() && m.assist ? fresh.filter((l) => ASKS.test(l.text)).slice(-6) : []
+    if (!now && !tipDue && !asked.length) return a
     if (!said.length && !now) return a
     // Live suggestions, which Auto keeps on your cloud model: a small model here is slow and weaker
     // at them (research/local-models.md).
@@ -4093,7 +4345,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
     if (!use) throw noModel()
     // Its model on this computer while the computer is under strain: a look a third as often.
     ranHere(id, 'assist', isLocal(use))
-    if (!now && slower(id, 'assist') > 1 && Date.now() - Date.parse(a.at || 0) < ASSIST_MS * lv.every * SLOW_LOOKS) return a
+    if (!now && slower(id, 'assist') > 1 && Date.now() - Date.parse(a.at || 0) < (tipDue ? every : ASSIST_MS) * SLOW_LOOKS) return a
     const me = String(cfg.name || '').trim()
     const people = guests(m)
     const secs = nowIn(id, m) ?? m.seconds ?? 0
@@ -4106,10 +4358,9 @@ export function assist(id, { now = false, model, allowed } = {}) {
     const size = local ? await budget(use, text, { answer: 1024 }) : null
     const { text: notes, shown } = notesFor(filled(readText(path.join(dirOf(id), 'notes.md')), m.sections), m.captures || [])
     const more = await extras(id, { ...m, captures: (m.captures || []).slice(-6) }, local ? Math.min(24_000, Math.floor(size / 4)) : 24_000, { shown })
-    // Answers, with AI Assist on for the meeting: the questions asked since the last look (the
-    // latest six), and the past meetings they may be about, which on a model on this computer come
-    // out of the transcript's room. (Suggest now with it off suggests, and answers nothing.)
-    const asked = answersOn() && m.assist ? fresh.filter((l) => ASKS.test(l.text)).slice(-6) : []
+    // For answers, with AI Assist on for the meeting: the past meetings the questions may be about,
+    // which on a model on this computer come out of the transcript's room. (Suggest now with it off
+    // suggests, and answers nothing.)
     let past = { text: '', sources: [] }
     try { if (asked.length) past = pastFor(id, asked, local ? Math.min(3000, Math.floor(size / 6)) : 9000) } catch { /* a meeting that can't be read: answered without, and the card says from what */ }
     // The latest meetings with the same tags, for background.
@@ -4131,7 +4382,8 @@ export function assist(id, { now = false, model, allowed } = {}) {
       earlier ? `\n${earlier}\nUse them only when today's meeting clearly touches them, and say so in "why".` : '',
       before ? `\nSuggested already (don't repeat these or anything already covered):\n${before}` : '',
       '', `This meeting is going on now. ${ASSIST_KINDS[m.kind] || ASSIST_KINDS.general}`,
-      lv.most === 1 ? 'At most one suggestion, a sentence or two to read at a glance mid-conversation, and only when something clearly stands out. None is usually right.' : 'At most three suggestions, each a sentence or two to read at a glance mid-conversation. Fewer is better, and none is right when nothing stands out.',
+      !tipDue ? 'No suggestion this time, only answers: "items" is an empty list.'
+        : `One suggestion at most, the one that helps most now, a sentence or two to read at a glance mid-conversation${assistLevel() === 'low' ? ', and only when something clearly stands out. None is usually right.' : '. None is right when nothing stands out.'}`,
       `Base each one on something specific: what was just said, the invite, a file or the notes, and say which in "why", briefly${local ? ' (the file or the time, and what it says)' : ' ("Resume: moved the fleet to electric vans at Northwind", "At 12:04 they said the launch slipped a month")'}. Never make up facts.`,
       'kind: "question" (to ask), "point" (to raise or say), "check" (a claim or number that doesn\'t add up, or worth checking), "idea".',
       ...(asked.length ? [
@@ -4153,8 +4405,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
       throw e
     }
     const items = [].concat(r.value?.items || [])
-    const was = new Set(a.items.map((x) => x.text.toLowerCase()))
-    const add = items.filter((x) => x && typeof x.text === 'string' && x.text.trim() && !was.has(x.text.trim().toLowerCase())).slice(0, lv.most)
+    const add = freshTips(tipDue ? items.filter((x) => x && typeof x.text === 'string' && x.text.trim()) : [], a.items, lv.most)
       .map((x) => ({ id: crypto.randomBytes(4).toString('hex'), t: Math.round(secs), kind: KIND_WORD[x.kind] && x.kind !== 'answer' ? x.kind : 'idea', text: clean(x.text, 300), why: clean(x.why, 200), state: 'new', model: r.model }))
     // The answers: each to a question it was given, not one answered before (in other words too),
     // at most ANSWERS_MOST. One from what it knows alone, of facts that change, goes to the web next,
@@ -4176,7 +4427,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
     // read along and found nothing. It looks again with the next lines.
     const error = r.value ? null : `${nameOfId(r.model)} answered, but not in a form Assist can read. It tries again in a minute.`
     const look = { look: (a.looks || 0) + 1, at: new Date().toISOString() }
-    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...[...add, ...answers].map((y) => ({ ...y, ...look }))].slice(-60), at: look.at, upTo: said.length ? said[said.length - 1].t1 : 0, error, looks: (x.looks || 0) + 1 }))
+    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...[...add, ...answers].map((y) => ({ ...y, ...look }))].slice(-60), at: look.at, upTo: said.length ? said[said.length - 1].t1 : 0, ...(tipDue ? { tipAt: look.at, tipTo: said.length ? said[said.length - 1].t1 : 0 } : {}), error, looks: (x.looks || 0) + 1 }))
     for (const x of answers) if (x.web?.state === 'looking') lookUp(id, x)
     return out
   })().finally(() => assisting.delete(id))
@@ -4232,21 +4483,24 @@ export const assisted = (id) => assisting.has(id)
 
 // ---------- AI Assist's live board ----------
 // A Beta Feature (Live Meeting Board, src/trials.js): while a meeting records with its board on,
-// AI Assist keeps a whiteboard of it from what's said: what was decided, a timeline with owners and
-// dates, who does what, and the questions still open. meetboard.js puts each on the board as a
-// suggestion to keep or discard (helpers.board, set by index.js). It works in batches: once about a
-// minute has gone by since its last look (BOARD_MS) and a sentence or two more has been said
-// (BOARD_WORDS), and never more often than AI Assist's level has Suggest what to ask look
-// (ASSIST_LEVELS: Low waits three times as long; High no less than the minute). Each time it's sent what was said since, the lines just before it for
-// context, what's on the board already (yours too) and what was taken off it, so it adds only
-// what's new and never the same thing twice. Update now asks straight away; once the meeting stops
+// AI Assist keeps a whiteboard of it from what's said: what was decided, what's blocked and work
+// given to someone, in every kind of meeting. meetboard.js puts each on the board as a suggestion to
+// keep or discard (helpers.board, set by index.js). It works in batches: once about two minutes have
+// gone by since its last look (BOARD_MS times AI Assist's level, ASSIST_LEVELS' board) and a
+// sentence or two that says something has been said (BOARD_WORDS; meetrules.js saysHow). Each time
+// it's sent what was said since, the lines just before it for context, what's on the board already
+// (yours too) and what was taken off it. What it answers goes through the rules in meetrules.js:
+// at most three new things a look, the same thing said again put with the one that's there, and what's
+// left off kept (left), on the meeting's Board under a count. Update now asks straight away; once the meeting stops
 // and every line is in, one more look takes in the last of it. The model is the one meeting notes
 // are written with (this meeting's pick, Settings', or the one Automatic is), local ones too.
-// Kept in board.json: { at, upTo, error, looks, model, board, added: [{ key, part, text }], tasked }.
+// Kept in board.json: { at, upTo, error, looks, model, board, added: [{ key, part, text, who }],
+// left: [{ key, part, text, who, when, t, why }], tasked }.
 const BOARD_MS = Number(process.env.BRIDGE_BOARD_MS || 60_000)
 const BOARD_WORDS = 30 // at least this much said since, a sentence or two: not a look for "OK" and "Yes"
-const BOARD_PARTS = { decisions: 'decision', timeline: 'step', actions: 'action', questions: 'question' }
-const BOARD_SAY = { decision: 'Decision', step: 'Timeline', action: 'Who does what', question: 'Open question' }
+const BOARD_PARTS = { decisions: 'decision', blockers: 'blocker', actions: 'action' }
+const BOARD_SAY = { decision: 'Decision', blocker: 'Blocker', step: 'Timeline', action: 'Who does what', question: 'Open question' }
+const boardEvery = () => BOARD_MS * ASSIST_LEVELS[assistLevel()].board
 const boardItem = { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, when: { type: 'string' } }, required: ['text'] }
 const BOARD_SCHEMA = { type: 'object', properties: Object.fromEntries(Object.keys(BOARD_PARTS).map((k) => [k, { type: 'array', maxItems: 6, items: boardItem }])), required: Object.keys(BOARD_PARTS) }
 const boardOk = (v) => Object.keys(BOARD_PARTS).some((k) => Array.isArray(v[k])) && Object.keys(BOARD_PARTS).every((k) => v[k] == null || Array.isArray(v[k]))
@@ -4256,9 +4510,8 @@ export const boardOf = (id) => readJSON(boardFile(id), null) || { at: null, upTo
 const boarding = new Map() // id -> promise
 const boardLater = new Map() // id -> timer
 const clip = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)}\n(…cut)` : s }
-// The same thing said another way: most of the words of the shorter one are in the other.
-const BOARD_STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'will', 'are', 'was', 'our', 'its', 'has', 'have', 'from', 'into', 'about', 'should', 'need', 'needs'])
-const gist = (s) => new Set(String(s || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !BOARD_STOP.has(w)))
+// The same thing said another way: most of the words of the shorter one are in the other. (The
+// board's own, which also minds who, numbers and "don't": meetrules.js sameItem.)
 export function sameThing(a, b) {
   const x = gist(a), y = gist(b)
   if (!x.size || !y.size) return clean(a, 300).toLowerCase() === clean(b, 300).toLowerCase()
@@ -4290,7 +4543,7 @@ function boardSoon(id, { last = false } = {}) {
   if (!m.board || boarding.has(id) || boardLater.has(id)) return
   if (!last && m.status !== 'recording') return
   const b = boardOf(id)
-  const wait = Math.max(0, BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * slower(id, 'board') - (Date.now() - Date.parse(b.at || 0)))
+  const wait = Math.max(0, boardEvery() * slower(id, 'board') - (Date.now() - Date.parse(b.at || 0)))
   boardLater.set(id, setTimeout(() => { boardLater.delete(id); boardLook(id, { last }).catch(() => {}) }, wait))
 }
 export function setBoard(id, on) {
@@ -4313,13 +4566,13 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
     const b = boardOf(id)
     const said = transcript(id).filter((l) => l.text)
     const fresh = said.filter((l) => l.t1 > (b.upTo || 0))
-    const n = fresh.reduce((k, l) => k + tokens(l.text).length, 0)
+    const n = saysHow(fresh.map((l) => l.text))
     if (!fresh.length || (!now && n < (last ? 8 : BOARD_WORDS))) return b
     const only = aiConsent.onlyOf(goes(m, 'board', allowed))
     const pick = { ...(model ? { id: model, job: 'diagrams' } : await boardPick(m)), ...(only ? { only } : {}) }
     const use = pick.id || null
     if (use) ranHere(id, 'board', isLocal(use))
-    if (!now && !last && slower(id, 'board') > 1 && Date.now() - Date.parse(b.at || 0) < BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * SLOW_LOOKS) return b
+    if (!now && !last && slower(id, 'board') > 1 && Date.now() - Date.parse(b.at || 0) < boardEvery() * SLOW_LOOKS) return b
     const fail = (e) => { writeFileAtomic(boardFile(id), JSON.stringify({ ...b, at: new Date().toISOString(), error: e.message }, null, 1)); throw e }
     if (!use) fail(noModel())
     try { await roomy(use, 'a live board') } catch (e) { fail(e) }
@@ -4339,43 +4592,43 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
     const people = guests(m)
     const secs = nowIn(id, m) ?? m.seconds ?? 0
     const ask = [
-      `Keep a live board of a meeting${last ? ' that has just ended' : ' going on now'}: what was decided, a timeline, who does what, and the open questions.`,
+      `Keep a live board of a meeting${last ? ' that has just ended' : ' going on now'}: what was decided, what's blocked, and work given to someone.`,
       `Meeting: ${m.title}`, people.length ? `Invited, besides You: ${people.join(', ')}` : '', me ? `"You" is ${me}, who is recording it.` : '"You" is the person recording it.',
       last ? '' : `It's ${clock(secs)} in.`,
-      onBoard ? `\nOn the board already (don't add these again, or anything that says the same):\n${clip(onBoard, local ? 3000 : 12_000)}` : '\nThe board is empty so far.',
+      onBoard ? `\nOn the board already (don't add these again, or anything that says the same; only when one got an owner or a date since, give it again in the same words, with them):\n${clip(onBoard, local ? 3000 : 12_000)}` : '\nThe board is empty so far.',
       off ? `\nTaken off the board by the user (don't add these again):\n${clip(off, local ? 1500 : 4000)}` : '',
-      '\nFrom what was said since the board was last updated, add only what is new and was clearly said:',
+      '\nFrom what was said since the board was last updated, add only what is new and was clearly said, the most important first in each list:',
       '- "decisions": what was decided or agreed, in plain words, a short sentence each.',
-      '- "timeline": a step or milestone with a date or an order: "text" (what), "who" (its owner, when said), "when" (the date or time as said, like "Friday" or "1 Dec").',
-      '- "actions": something a person is to do: "who" (their name as said, or "You" for the person recording), "text" (what, starting with a verb), "when" (when said).',
-      '- "questions": a question raised and not answered yet.',
+      '- "blockers": what stops or holds up someone\'s work, or puts a date at risk: "text", and "who" (whose work it holds up, when said).',
+      '- "actions": work given to a person, or that they took on, in this meeting: "who" (their name as said, or "You" for the person recording), "text" (what, starting with a verb), "when" (the date or time as said, like "Friday" or "1 Dec").',
+      `The board takes ${BOARD_MOST} new things at a time, so give only what someone who missed the meeting would have to know. Not plain updates: what someone did, is doing or carries on with isn't an action. Not questions, opinions or ideas either.`,
       'Leave out "who" and "when" when they weren\'t said. Leave a list empty when there\'s nothing new for it; all empty is often right. Never make up names, dates or anything that wasn\'t said.',
-      'Answer with one JSON object and nothing else: {"decisions": [{"text": "..."}], "timeline": [{"text": "...", "who": "...", "when": "..."}], "actions": [{"who": "...", "text": "...", "when": "..."}], "questions": [{"text": "..."}]}',
+      'Answer with one JSON object and nothing else: {"decisions": [{"text": "..."}], "blockers": [{"text": "...", "who": "..."}], "actions": [{"who": "...", "text": "...", "when": "..."}]}',
     ].filter((x) => x !== '').join('\n')
     const msg = `${ask}${before ? `\n\nSaid before (already looked at, for context):\n${clip(before, local ? 1500 : 4000)}` : ''}\n\nSaid since the board was last updated:\n${freshIn}`
     let r
-    try { r = await jsonReply(use, [{ role: 'user', text: msg }], { system: 'You keep a meeting\'s board up to date as it goes: its decisions, timeline, action items and open questions, from what was said. You are brief and never make things up.', feature: 'board', ...how(pick) }, { schema: BOARD_SCHEMA, check: boardOk, schemaFirst: true }) } catch (e) { fail(e) }
-    // What's new: each part's items, in plain words, none that's on the board already, was taken
-    // off it, or came twice in this answer.
-    const seen = [...scene.items.map((x) => x.label), ...scene.items.map((x) => x.text), ...scene.other, ...gone.map((x) => x.text)]
-    const items = []
+    try { r = await jsonReply(use, [{ role: 'user', text: msg }], { system: 'You keep a meeting\'s board up to date as it goes: its decisions, its blockers and who took on what, from what was said. You are brief and never make things up.', feature: 'board', ...how(pick) }, { schema: BOARD_SCHEMA, check: boardOk, schemaFirst: true }) } catch (e) { fail(e) }
+    // What it heard, in plain words, through the rules (meetrules.js): what goes on the board, what's
+    // there already and only gets its owner or date, and what's left off, kept with why.
+    const heard = []
     for (const [k, part] of Object.entries(BOARD_PARTS)) {
       for (const x of [].concat(r.value?.[k] || []).slice(0, 6)) {
         const text = clean(x?.text, 200).replace(/[.;]+$/, '')
         if (!text) continue
-        const who = clean(x.who, 60) || null, when = clean(x.when, 40) || null
-        const it = { part, text, ...(who && part !== 'decision' && part !== 'question' ? { who } : {}), ...(when && part !== 'decision' && part !== 'question' ? { when } : {}), t: Math.round(saidAt(text, fresh) ?? secs) }
-        const words = [text, helpers.board.labelOf(it)]
-        if (seen.some((s) => words.some((w) => sameThing(w, s)))) continue
-        seen.push(...words)
-        items.push(it)
+        const who = part !== 'decision' && clean(x.who, 60), when = part === 'action' && clean(x.when, 40)
+        heard.push({ part, text, ...(who ? { who } : {}), ...(when ? { when } : {}), t: Math.round(saidAt(text, fresh) ?? secs) })
       }
     }
+    const { add: items, merge, left } = sortHeard(heard, { on: scene.items, written: scene.other, gone, before: b.left })
+    for (const x of left) x.key ||= crypto.randomBytes(5).toString('hex')
     const error = r.value ? null : `${nameOfId(r.model)} answered, but not in a form the board can read. It tries again with the next lines.`
     let put = { id: b.board || null, keys: [] }
-    try { put = await helpers.board.add(m, items.slice(0, 10), { by: helpers.board.nameOf ? await helpers.board.nameOf(r.model) : r.model, hint: b.board }) } catch (e) { fail(e) }
-    const added = [...(b.added || []), ...put.keys.map((key, i) => ({ key, part: items[i].part, text: items[i].text }))].slice(-400)
-    const out = { ...b, at: new Date().toISOString(), upTo: fresh[fresh.length - 1].t1, error, looks: (b.looks || 0) + 1, model: r.model, board: put.id || b.board || null, added }
+    try {
+      const again = merge.filter((x) => x.patch)
+      if (again.length && b.board) await helpers.board.update?.(m, b.board, again)
+      put = await helpers.board.add(m, items, { by: helpers.board.nameOf ? await helpers.board.nameOf(r.model) : r.model, hint: b.board })
+    } catch (e) { fail(e) }
+    const out = { ...b, ...addedTo(b, put.keys, items), left, at: new Date().toISOString(), upTo: fresh[fresh.length - 1].t1, error, looks: (b.looks || 0) + 1, model: r.model, board: put.id || b.board || null }
     writeFileAtomic(boardFile(id), JSON.stringify(out, null, 1))
     if (put.id && m.boardId !== put.id) patchMeta(id, { boardId: put.id })
     return out
@@ -4384,6 +4637,21 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
   return p
 }
 export const boardBusy = (id) => boarding.has(id)
+const addedTo = (b, keys, items) => ({ added: [...(b.added || []), ...keys.map((key, i) => ({ key, part: items[i].part, text: items[i].text, ...(items[i].who ? { who: items[i].who } : {}) }))].slice(-400) })
+// Something it heard and left off, put on the board after all: kept, as you asked for it.
+export async function boardPut(id, key) {
+  await boarding.get(id)?.catch(() => {})
+  const m = meta(id), b = boardOf(id)
+  const x = (b.left || []).find((y) => y.key === key)
+  if (!x) throw Object.assign(new Error('That was put on the board, or let go, already'), { status: 404 })
+  const { why, ...it } = x
+  const put = await helpers.board.add(m, [it], { hint: b.board, mine: true })
+  const now = boardOf(id)
+  const out = { ...now, ...addedTo(now, put.keys, [it]), left: (now.left || []).filter((y) => y.key !== key), board: put.id }
+  writeFileAtomic(boardFile(id), JSON.stringify(out, null, 1))
+  if (put.id && m.boardId !== put.id) patchMeta(id, { boardId: put.id })
+  return { put: it.text }
+}
 // The action items on the board, as tasks once: tasked keeps which went, so a second click adds
 // only the ones that came since.
 export function boardTasked(id, keys) {
@@ -5074,13 +5342,50 @@ function goneNote(id, rec) {
   const kept = Object.entries(all).filter(([, x]) => Date.parse(x.at) > cut).sort(([, a], [, b]) => (a.at < b.at ? 1 : -1)).slice(0, 2000)
   try { fs.mkdirSync(DIR, { recursive: true }); writeFileAtomic(GONE, JSON.stringify(Object.fromEntries(kept))) } catch { /* Bridge AI Sync then doesn't mark it */ }
 }
+// By name only while it can come back (it's in Recently Deleted), or while the one it was merged into
+// is here or can. Once it's deleted for good that it went, and when, is all that stays.
+export function nameless() {
+  const all = goneList()
+  if (!Object.values(all).some((x) => x.title)) return
+  const waits = new Set(trash.waiting('meeting').map((e) => e.data.id))
+  let n = 0
+  for (const [id, x] of Object.entries(all)) {
+    if (!x.title || waits.has(id) || (x.into && (waits.has(x.into) || readMeta(x.into)))) continue
+    delete x.title
+    n++
+  }
+  if (n) writeFileAtomic(GONE, JSON.stringify(all))
+}
+// Put back from Recently Deleted: when, by id, part of its rev (revOf), so Bridge AI Sync writes its
+// notes again where it had marked them deleted.
+const BACK = path.join(DIR, 'back.json')
+let backs = { key: undefined, all: {} }
+function backAt(id) {
+  const key = fileKey(BACK)
+  if (key !== backs.key) backs = { key, all: readJSON(BACK, {}) || {} }
+  return backs.all[id] || null
+}
+function backNote(id) {
+  backAt(id)
+  const all = { ...backs.all, [id]: new Date().toISOString() }
+  try { writeFileAtomic(BACK, JSON.stringify(Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => (a < b ? 1 : -1)).slice(0, 2000)))) } catch { /* its note then stays marked in the vault */ }
+}
 async function markGone(files, key) {
   const day = dayOf()
   for (const f of files) {
     const text = await readNote(f).catch(() => null)
-    if (text == null) continue
+    if (text == null || /^> (Deleted|Merged into another meeting) in Bridge AI on /.test(text)) continue
     const marked = notesync.mark(text, [[key, day], ['bridge_update', null]]) ?? `> ${key === 'bridge_merged' ? 'Merged into another meeting' : 'Deleted'} in Bridge AI on ${day}.\n\n${text}`
     if (marked !== text) await writeWhole(f, marked).catch(() => {})
+  }
+}
+// And taken off again, for one put back.
+async function unmark(files) {
+  for (const f of files) {
+    const text = await readNote(f).catch(() => null)
+    if (text == null) continue
+    const clear = (notesync.mark(text, [['bridge_deleted', null]]) ?? text).replace(/^> Deleted in Bridge AI on \d{4}-\d{2}-\d{2}\.\n\n/, '')
+    if (clear !== text) await writeWhole(f, clear).catch(() => {})
   }
 }
 
@@ -5091,7 +5396,8 @@ const SYNC_FILES = [...CONTENT, 'voices.json']
 const stampOf = (f) => { try { const s = fs.statSync(f); return `${s.size}.${Math.round(s.mtimeMs)}` } catch { return '-' } }
 export function revOf(m, o = saving()) {
   const parts = m.parts ? partsOf(m).map((p) => [p.id, p.title, p.startedAt, p.seconds]) : null
-  const own = [m.title, m.startedAt, m.seconds, m.kind, m.event?.attendees, m.sections, m.links, (m.captures || []).map((c) => [c.id, c.file, c.note, c.t, c.v]), m.work, m.status, parts]
+  const back = backAt(m.id)
+  const own = [m.title, m.startedAt, m.seconds, m.kind, m.event?.attendees, m.sections, m.links, (m.captures || []).map((c) => [c.id, c.file, c.note, c.t, c.v]), m.work, m.status, parts, ...(back ? [back] : [])]
   const how = [o.what, o.frontmatter, o.you, o.them, o.people, o.peopleFolder, o.noteSub, o.noteName, o.transcriptSub, o.transcriptName, cfg.name]
   return notesync.hashOf(JSON.stringify([own, SYNC_FILES.map((f) => stampOf(path.join(DIR, m.id, f))), how]))
 }

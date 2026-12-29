@@ -9,7 +9,9 @@
 // On this computer only, in the data folder: dictations/<YYYY-MM>.jsonl, a line per dictation and
 // a line per change to one (pasted, then sent, say), appended and never edited in place; the
 // recordings in dictations/audio/<id>.wav, and the icons of the apps you dictated into in
-// dictations/icons/<bundle ID>.png (the desktop app puts them there: desktop/dictation.js). A
+// dictations/icons/<bundle ID>.png (the desktop app puts them there: desktop/dictation.js). One
+// you delete waits 30 days in Recently Deleted (trash.js), with its recording, in dictations/.trash;
+// deleting all of them takes those too, at once, and so does the time you keep them for. A
 // dictation deleted, or one older than you keep them for, is taken out of its month's file by
 // writing the month again next to it and renaming it over the old one, so it's gone from the disk,
 // not just hidden, and a crash leaves one month or the other, never half. Every read and write is
@@ -18,6 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA } from './paths.js'
+import * as trash from './trash.js'
 
 const dir = () => path.join(DATA, 'dictations')
 const AUDIO = () => path.join(dir(), 'audio')
@@ -178,8 +181,8 @@ export async function get(id) {
 }
 
 // A new one, from the page that heard it: { text, raw, said, tidiedBy, ms, at, how, app, agent,
-// place }. Nothing is kept with history off ({ kept: false }). restore: one deleted a moment ago,
-// put back as it was (Undo), with its id and time (and its recording, kept in memory meanwhile).
+// place }. Nothing is kept with history off ({ kept: false }). restore: one deleted, put back as it
+// was, with its id and time (and its recording, when that's back in its place: putBack).
 export async function add(body = {}, { restore = false } = {}) {
   if (!keeping() && !restore) return { kept: false }
   const text = str(body.text, 100_000)
@@ -193,8 +196,7 @@ export async function add(body = {}, { restore = false } = {}) {
   const tidied = said && said.trim() && said !== text ? { said, ...(str(body.tidiedBy, 120) ? { tidiedBy: str(body.tidiedBy, 120) } : {}) } : {}
   const rec = { id, at, ms: Math.max(0, Math.min(3_600_000, Math.round(Number(body.ms) || 0))), text, ...(raw && raw !== text ? { raw } : {}), ...tidied, ...clip(body), ...(restore && body.edited === true ? { edited: true } : {}) }
   if (!('how' in rec)) rec.how = null
-  const back = restore ? undo.get(id) : null
-  if (!back?.audio) delete rec.audio
+  if (!(restore && body.audio && fs.existsSync(audioOf(id)))) delete rec.audio
   return one(async () => {
     const map = await load()
     if (map.has(id)) return { kept: true, id }
@@ -203,7 +205,6 @@ export async function add(body = {}, { restore = false } = {}) {
     await fs.promises.appendFile(fileOf(m), `${JSON.stringify(rec)}\n`, { mode: 0o600 })
     map.set(id, rec)
     month.set(id, m)
-    if (back?.audio) { await saveWhole(audioOf(id), back.audio).catch(() => {}); undo.delete(id) }
     changed([at])
     return { kept: true, id }
   })
@@ -240,34 +241,56 @@ async function rewrite(m, map) {
   else await gone(fileOf(m))
 }
 
-// Deleted: out of its month's file and its recording gone, at once. What was deleted is held in
-// memory for a minute, for Undo (the page has the text; this keeps the recording).
-const undo = new Map() // id -> { audio, at }
-export async function remove(id) {
-  return one(async () => {
-    const map = await load()
-    const r = map.get(String(id))
-    if (!r) throw Object.assign(new Error('That dictation isn\'t here anymore'), { status: 404 })
-    const m = month.get(r.id)
-    map.delete(r.id)
-    await rewrite(m, map)
-    month.delete(r.id)
-    let audio = null
-    if (r.audio) { audio = await fs.promises.readFile(audioOf(r.id)).catch(() => null); await gone(audioOf(r.id)) }
-    for (const [k, v] of undo) if (Date.now() - v.at > 60_000) undo.delete(k)
-    undo.set(r.id, { audio, at: Date.now() })
-    changed([r.at])
-    return { deleted: r }
-  })
+// Out of its month's file: it was in it, or it's out already.
+const takeOut = (id) => one(async () => {
+  const map = await load()
+  const r = map.get(id)
+  if (!r) return
+  const m = month.get(id)
+  map.delete(id)
+  try { await rewrite(m, map) } catch (e) { map.set(id, r); throw e }
+  month.delete(id)
+  changed([r.at])
+})
+// Deleted: to Recently Deleted, with its recording, and back as it was. now: gone at once, kept nowhere
+// (what was said into a password box: src/dictation/controller.js forget). -> { deleted, kept }
+const keep = trash.records('dictation', {
+  root: () => path.join(dir(), '.trash'),
+  files: (e) => (e.data.audio ? [{ from: audioOf(e.data.rec.id), to: 'audio.wav' }] : []),
+  out: ({ rec }) => takeOut(rec.id),
+  back: async ({ rec }, e, at) => {
+    const wav = path.join(at, 'audio.wav')
+    if (fs.existsSync(wav)) { fs.mkdirSync(AUDIO(), { recursive: true }); trash.move(wav, audioOf(rec.id)) }
+    await add(rec, { restore: true })
+    return { dictation: rec.id }
+  },
+})
+const leaving = new Set() // so two presses are one
+export async function remove(id, { now = false } = {}) {
+  const rec = (await one(load)).get(String(id))
+  if (!rec || leaving.has(rec.id)) throw Object.assign(new Error('That dictation isn\'t here anymore'), { status: 404 })
+  leaving.add(rec.id)
+  try {
+    if (now) { await takeOut(rec.id); if (rec.audio) await gone(audioOf(rec.id)); return { deleted: rec } }
+    return { deleted: rec, kept: await keep(rec.text.trim().replace(/\s+/g, ' ').slice(0, 120), { rec, audio: !!rec.audio && fs.existsSync(audioOf(rec.id)) }) }
+  } finally { leaving.delete(rec.id) }
+}
+// Put back by a page or a phone on an earlier version, which gives what it was told of it: the one
+// deleted a moment ago, with its recording, else its words. (By its words, not only its id: whoever
+// hasn't got them isn't given them, nor its recording.)
+export async function putBack(rec) {
+  const e = trash.waiting('dictation').find((x) => x.data.rec.id === rec?.id && x.data.rec.text === rec.text && Date.now() - Date.parse(x.at) < 60_000)
+  if (!e) return add(rec, { restore: true })
+  await trash.restore(e.id)
+  return { kept: true, id: rec.id }
 }
 
-// Every dictation, every recording and every app's icon.
+// Every dictation, every recording and every app's icon, and what's in Recently Deleted of them.
 export async function clear() {
   return one(async () => {
     await fs.promises.rm(dir(), { recursive: true, force: true })
     byId = new Map()
     month = new Map()
-    undo.clear()
     icons = { at: 0, set: new Set() }
     changed(null)
     return { ok: true }
@@ -294,6 +317,11 @@ export function tidy() {
     for (const r of old) month.delete(r.id)
     if (old.length) changed(old.map((r) => r.at))
     return old.length
+  }).then(async (n) => {
+    // (Nor longer in Recently Deleted.)
+    const from = cutoff()
+    if (from) for (const e of trash.waiting('dictation')) if (new Date(e.data.rec.at).getTime() < from) await trash.purge(e.id).catch(() => {})
+    return n
   }).finally(() => { tidying = null })
   return tidying
 }

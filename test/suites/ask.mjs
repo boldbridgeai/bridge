@@ -640,7 +640,7 @@ await part('the server', async () => {
     ok((await kit.api('/agents/catalog')).some((x) => x.kind === 'claude' && x.installed), 'the stand-in Claude Code is found')
     const off = await kit.app('/ask', { text: 'Hello' }).catch((e) => e)
     ok(off.status === 404 && /beta feature/i.test(off.message) && off.j?.trial === 'ask-anywhere', 'off until the Beta Feature is on: refused, saying where to turn it on', off.message)
-    await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
+    await kit.you('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
     const conf = await kit.api('/config')
     ok(conf.trials['ask-anywhere'] === true && typeof conf.ask === 'object' && conf.docker === false, '/config says it\'s on, with its settings', { trials: conf.trials, ask: conf.ask })
     // Only the app's own window: a program with the key (an agent could be one), or a device through
@@ -765,7 +765,7 @@ await part('the server', async () => {
     const offPatch = await raw(`/reminders/${due.id}`, { done: true }, 'PATCH')
     await sleep(3000)
     const still = JSON.parse(fs.readFileSync(path.join(kit.data, 'reminders.json'), 'utf8')).find((x) => x.id === due.id)
-    await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
+    await kit.you('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
     ok(offList.status === 404 && offPatch.status === 404 && !!still && !still.fired && !still.done, 'the Beta Feature off: its reminders listed and changed by nothing, and none comes due', { list: offList.status, patch: offPatch.status, fired: still?.fired })
     const outcome = await kit.app('/ask/outcome', { outcome: 'pasted' })
     const bad = await kit.app('/ask/outcome', { outcome: 'something' })

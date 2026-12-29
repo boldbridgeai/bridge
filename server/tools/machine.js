@@ -19,6 +19,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { why } from './why.js'
+import { holding } from '../holding.js'
 
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
@@ -111,7 +112,7 @@ async function folderOf(raw, { fallback, here }) {
   try { real = await fsp.realpath(abs) } catch { throw why(`There's no folder at ${tilde(abs)}.`, 'Pick another folder.') }
   const st = await fsp.stat(real).catch(() => null)
   if (!st?.isDirectory()) throw why(`${tilde(abs)} isn't a folder.`, 'Pick a folder.')
-  if ((deps.keptOut?.() || []).some((k) => under(real, k))) throw why('Bridge AI keeps out of that folder: it holds keys.', 'Pick another folder.')
+  if ((await holding(real, deps.keptOut?.() || [])).length) throw why('Bridge AI keeps out of that folder: it holds keys.', 'Pick another folder.')
   try { deps.notFromAfar?.(real, { here }) } catch (e) { throw why(e.message, null) }
   return real
 }

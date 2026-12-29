@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { lazyRetry } from './lazyRetry.js'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
@@ -18,7 +18,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageNow, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, OpenModels, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
+import { NewAgent, Palette, Manual, Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageNow, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, OpenModels, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -33,8 +33,7 @@ import { memoryTab, meetingsAt, openToKeep, setMemoryFocus } from './components/
 import { openInsights } from './components/insights/open.js'
 import { openModels } from './components/models/open.js'
 import { openLink } from './pwa.js'
-import NewAgent from './components/NewAgent.jsx'
-import SignInHost from './components/SignInSheet.jsx'
+import SignInHost from './components/SignInHost.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
 import { RoutineDialog } from './components/Routines.jsx'
@@ -47,12 +46,14 @@ import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
 import { agentIn, nameOf, popOut } from './components/Solo.jsx'
 import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
-import Palette from './components/Palette.jsx'
-import { NextMeetingChip } from './components/Agenda.jsx'
+import './components/filemap.css' // Palette's, and Manual's below: both load later, but styles.css goes over their styles as ever
+import { TodayButton } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
+import { shareRoom } from './components/room.js'
+import { tellRoom, useBesideOf, wishFile, isAlone } from './components/besideStore.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
-import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
+import { api, useFleet, usePoll, relayActivity, clearLockCard, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
 import { openComputerUse } from './components/remote/remote.js'
 import { heard as heardKey } from './computerUseKey.js'
@@ -63,13 +64,15 @@ import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel } from './components/NeedsYou.jsx'
 import { countOf, setNeeds, agentNeeds } from './needs.js'
+import { send as sendNow, backInBox } from './sendbox.js'
+import PhoneButton from './card/PhoneButton.jsx'
 import { isQuiet } from '../shared/focus.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
 import NeedsHome, { Everything, useHome, editHome } from './components/NeedsHome.jsx'
 import PhoneTabs from './components/PhoneTabs.jsx'
-import Manual from './components/Manual.jsx'
+import './components/manual.css'
 import RemoteAgent from './components/RemoteAgent.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
@@ -77,7 +80,7 @@ import OpenInApp from './components/OpenInApp.jsx'
 import TerminalCode from './components/TerminalCode.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
-import { TalkCard, TalkKeys, TalkButton } from './voice/Talk.jsx'
+import { TalkCard, TalkKeys, TalkButton, PhoneTalkButton } from './voice/Talk.jsx'
 import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
@@ -88,8 +91,7 @@ import { where } from './components/settings/search.js'
 
 const MIN_PANE = 420
 const TOUR_ON_START = false
-const MIN_WORK = 620
-const LAYOUT = { railW: 232, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: null }
+const LAYOUT = { railW: 232, railOpen: true, dockW: 380, boardH: 280, boardMin: false, sideW: 560, max: null }
 const WS = { tabs: [], active: null, side: null, split: false, group: 'main' }
 
 // Your own tab groups and pinned tabs (TabStrip.jsx), kept with the window's tabs as their colors
@@ -469,7 +471,6 @@ function App() {
     return () => clearTimeout(t)
   }, [firstData])
   const liveView = !!conf?.runtime?.liveView
-  const simple = !!conf?.simple // the simple layout, which new installs start on
   // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).
   useEffect(() => { if (conf) simpleTop(!!conf.use) }, [conf])
   const focusMode = useFocus() // Focus: quiet but for what needs you and a meeting on now (src/focusmode.js)
@@ -589,6 +590,36 @@ function App() {
     return { paneId: id, remote: r, title: live ? live.name || agentName(live) : info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
   })
   const byId = Object.fromEntries([...shellTabs, ...agents, ...views, ...remotes].map((a) => [a.paneId, a]))
+  // ---------- A computer's window, side to side (components/room.js) ----------
+  // Today (Dock.jsx) is beside the page once its button in the top bar opened it: L.today, kept with
+  // the layout. A layout kept from before that button says so as it was left then: open where the
+  // Layout setting said Everything, unless it was closed there; closed in Simple, unless opened.
+  const todayWas = L.today ?? (conf?.setupDone ? (conf.simple ? !!L.todayOpen : !L.dockMin) : null)
+  useEffect(() => { if (wide && L.today === undefined && todayWas != null) set({ today: todayWas }) }, [wide, todayWas]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const on = (e) => set({ today: !!e.detail?.open })
+    window.addEventListener('bridge-today', on)
+    return () => window.removeEventListener('bridge-today', on)
+  }, [])
+  // Home (and Everything) is full size, and starts without it; opened there, it's beside Home too.
+  const onHome = L.max === 'main' && (W.active === 'view:home' || W.active === 'view:everything')
+  const [todayHere, setTodayHere] = useState(false)
+  useEffect(() => { if (!onHome) setTodayHere(false) }, [onHome])
+  // Until you drag it, Today widens with big screens (24% of the window, 380 to 520px).
+  const dockW = L.dockW === LAYOUT.dockW && cmdW > 0 ? Math.round(Math.min(520, Math.max(LAYOUT.dockW, cmdW * 0.24))) : L.dockW
+  const inFront = wide && !(W.split && W.side) && !byId[W.active]?.view ? W.active : null
+  const besideNow = useBesideOf(inFront) // what the agent in front has open beside its chat
+  const share = {
+    width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max), todayAsked: !!L.todayT,
+    beside: !!besideNow.at && !isAlone(besideNow.at) && besideNow.over !== 'full' && (!L.max || L.max === 'main'), besideLast: (besideNow.t || 0) > (L.todayT || 0),
+  }
+  const room = shareRoom(share)
+  const roomIf = shareRoom({ ...share, beside: true, besideLast: true }).beside
+  useLayoutEffect(() => tellRoom(inFront, room.beside, roomIf), [inFront, room.beside, roomIf])
+  const railOpen = room.rail
+  const todayShown = room.today || L.max === 'dock'
+  // Its button: closed, or opened again where it had folded itself to make room.
+  const toggleRail = () => set(railOpen ? { railOpen: false, railKept: false } : { railOpen: true, railKept: L.railOpen })
   // The chief of staff: Main, of its threads (each thread is a chief of its own).
   const mate = agents.find((a) => a.chief && a.thread?.main) || agents.find((a) => a.chief)
   const mateShown = byId[mateId]?.chief ? byId[mateId] : mate
@@ -747,7 +778,8 @@ function App() {
     return () => window.removeEventListener('bridge-needs-you', on)
   }, [])
 
-  // In the phone apps: the agents at work, for the lock screen. One whose turn is over while its
+  useEffect(() => clearLockCard(), []) // (an iPhone's, from before)
+  // In the Android app: the agents at work, for the lock screen. One whose turn is over while its
   // subagents still work is at work. Those at work on your other computers too, each named with its
   // computer, as this computer last heard from it (the card covers every one).
   useEffect(() => {
@@ -860,13 +892,14 @@ function App() {
   }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
   // An agent wherever it runs (the needs-you inbox, Home, the agent map): here, on the device this
   // window shows; or in a tab here for one elsewhere (the device this page comes from too, while it
-  // shows another), so what you're doing here stays. chat: at its Chat, where a question's card is.
+  // shows another), so what you're doing here stays. chat: at its Chat, where a question's card is; read: at its Terminal,
+  // where all of what it asks can be read.
   const shownHere = (machine) => (machine || null) === (machineId || null)
-  const openOn = (machine, paneId, { device, title, kind, chat = false } = {}) => {
-    if (shownHere(machine)) { if (chat) showChat(paneId); openAgent(paneId) }
+  const openOn = (machine, paneId, { device, title, kind, chat = false, read = false } = {}) => {
+    if (shownHere(machine)) { if (read) showView(paneId, 'terminal'); else if (chat) showChat(paneId); openAgent(paneId) }
     else openRemote({ id: machine || null, name: device }, { paneId, title, kind })
   }
-  const openItem = (it) => { setInbox(null); openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true }) }
+  const openItem = (it, how) => { setInbox(null); openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true, read: how === 'read' && !it.agent?.cloud }) }
   // The map opens full size on a computer (Esc, or its own button, puts the rest back).
   const openMap = () => { openAgent('view:map'); if (wide) set({ max: W.split && W.group === 'side' ? 'side' : 'main' }) }
   const openMapRef = useRef(null)
@@ -921,6 +954,8 @@ function App() {
       // one about a video it made: its Files, at the video.
       if (e.detail.view === 'files') return openFilesRef.current?.(id, e.detail.path || undefined)
       if (e.detail.view === 'chat') showChat(id)
+      // (All of a long command, from the one card: where it can be read.)
+      if (e.detail.view === 'terminal') showView(id, 'terminal')
       // The chief of staff's board (the sidebar's Tasks by its row).
       if (e.detail.view === 'tasks') showView(id, 'tasks')
       openAgentRef.current?.(id, { replace: e.detail.replace || null })
@@ -1208,6 +1243,16 @@ function App() {
     setView('herdr')
   }
 
+  // Today on a computer (its button in the top bar): beside the page, on its overview, or full size
+  // where there's no room beside it. L.today: whether it's open, kept with the layout, and L.todayT
+  // when it was opened (room.js). Home is full size and starts without it (todayHere: opened there).
+  const underToday = W.active === 'view:home' || W.active === 'view:everything' ? 'main' : null
+  const openTodayBeside = () => {
+    setTodayTab('overview')
+    setTodayHere(true)
+    set({ today: true, todayT: Date.now(), max: L.max === 'dock' || !room.todayFits ? 'dock' : underToday })
+  }
+  const closeToday = () => { setTodayHere(false); set({ today: false, max: L.max === 'dock' ? underToday : L.max }) }
   // The phone's Today and Usage (what's left now): their tabs.
   const phoneToday = () => setMtab('today')
   const phoneUsage = () => setMtab('usage')
@@ -1215,9 +1260,8 @@ function App() {
     picked.current = true
     store.set(`cc-card-${id}`, true)
     setView('command')
-    setTodayTab('overview')
-    if (!wide) phoneToday()
-    else set({ dockMin: false, todayOpen: true, max: L.max === 'dock' ? 'dock' : null })
+    if (!wide) { setTodayTab('overview'); phoneToday() }
+    else openTodayBeside()
     setTimeout(() => document.getElementById(`card-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80)
   }
   showCardRef.current = showCard
@@ -1228,7 +1272,7 @@ function App() {
     setView('command')
     setTodayTab(tab)
     if (!wide) phoneToday()
-    else set({ dockMin: false, todayOpen: true, max: 'dock' })
+    else set({ max: 'dock' })
     if (detail) setTimeout(() => openToday(tab, detail), 60)
   }
   showTodayRef.current = showToday
@@ -1240,6 +1284,7 @@ function App() {
     else {
       try { const v = JSON.parse(localStorage.getItem('cc-agent-views') || '{}'); localStorage.setItem('cc-agent-views', JSON.stringify({ ...v, [id]: 'files' })) } catch { /* private mode */ }
     }
+    if (filePath) wishFile(id, filePath)
     openAgent(id)
     setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'files', path: filePath } })), 60)
   }
@@ -1278,6 +1323,29 @@ function App() {
     try { const r = await api('/chief/launch', { method: 'POST' }); showChat(r.paneId); openAgent(r.paneId) } catch (e) { window.alert(t("Chief of Staff couldn't start: {why}", { why: e.message })) }
   }
   startChiefRef.current = startChief
+  // Asked from the one card (src/card/, the menu bar's or a phone's): sent, and its chat opened at it,
+  // started first if it isn't running. What couldn't go is back in its message box, or said.
+  const askChiefRef = useRef(null)
+  askChiefRef.current = async (text) => {
+    const all = fleetRef.current?.agents || []
+    let pane = (all.find((a) => a.chief && a.thread?.main) || all.find((a) => a.chief))?.paneId
+    const running = !!pane
+    if (!pane) {
+      try { pane = (await api('/chief/launch', { method: 'POST' })).paneId } catch (e) { window.alert(`${t("Chief of Staff couldn't start: {why}", { why: e.message })}\n\n${t('You asked: {text}', { text })}`); return }
+    }
+    showChat(pane)
+    openAgent(pane)
+    try { await sendNow(pane, running ? 'prompt' : 'queue', text, undefined, { typed: 'new' }).sent } catch (e) {
+      backInBox({ pane, text })
+      window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
+      window.alert(t("Couldn't send it to your Chief of Staff: {why}. It's in its message box.", { why: String(e.message || '').replace(/\.$/, '') }))
+    }
+  }
+  useEffect(() => {
+    const on = (e) => { const text = String(e.detail?.text || '').trim(); if (text) askChiefRef.current?.(text) }
+    window.addEventListener('bridge-ask-chief', on)
+    return () => window.removeEventListener('bridge-ask-chief', on)
+  }, [])
   wideRef.current = wide
   const meetings = useMeetings()
   // The computer updated while this page was open: the new one loads by itself when nothing's under
@@ -1295,7 +1363,7 @@ function App() {
   useHotkey(useCallback((e) => e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'), []), (e) => setView(e.code === 'Digit1' ? 'command' : 'herdr'))
   // (Not while something open says Esc is its own, data-esc: Mail's AI Assist, say; and an event
   // open in the calendar, or its menu, closes first: Escape is its, then the panel's.)
-  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
+  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.beside, .xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
 
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.
@@ -1381,7 +1449,8 @@ function App() {
     // The chief of staff's one place in ⌘K (its Main thread isn't listed again among the agents).
     { id: 'a:mate', label: t('Chief of Staff'), sub: t('Hands work to the right agent'), status: mate?.status, icon: 'helm', keywords: 'chief staff dispatch route go to open start', run: () => (mate ? openAgent(mate.paneId) : mateLaunch.launch()) },
     wide && liveView && { id: 'a:view', label: view === 'herdr' ? t('Switch to Bridge view') : t('Switch to Herdr view'), icon: 'layers', hint: view === 'herdr' ? 'Alt 1' : 'Alt 2', run: () => setView(view === 'herdr' ? 'command' : 'herdr') },
-    wide && { id: 'a:rail', label: L.railOpen ? t('Collapse sidebar') : t('Expand sidebar'), icon: 'panel-left', run: () => set({ railOpen: !L.railOpen }) },
+    wide && { id: 'a:rail', label: railOpen ? t('Collapse sidebar') : t('Expand sidebar'), icon: 'panel-left', run: toggleRail },
+    wide && { id: 'a:today', label: t('Today'), icon: 'today', keywords: 'day schedule inbox brief routines ideas quota usage weather panel', run: () => { picked.current = true; setView('command'); openTodayBeside() } },
     { id: 'a:appearance', label: t('Appearance…'), icon: 'palette', keywords: 'theme color colour dark light mode font text size density compact sidebar slack', run: () => setSettings('appearance') },
     wide && { id: 'a:topbar', label: t("Choose what's in the top bar…"), icon: 'pin', keywords: 'pin unpin top bar status menu weather temperature clock time usage update restart setup sounds', run: () => setSettings('topbar') },
     { id: 'a:theme', label: nextTheme === 'dark' ? t('Color mode: switch to dark') : nextTheme === 'light' ? t('Color mode: switch to light') : t('Color mode: switch to system'), icon: theme === 'dark' ? 'sun' : 'moon', keywords: 'dark light mode', run: () => setTheme(nextTheme) },
@@ -1431,7 +1500,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
-      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} elsewhere={fleet?.listening} at={fleet?.listeningAt} call={fleet?.onCall} by={fleet?.listeningBy} talking={fleet?.talking} meeting={!!meetings?.rec} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
@@ -1460,7 +1529,7 @@ function App() {
       {canShare && !cloudOnly && <Quiet name="Shared from another app"><SharedFromApps /></Quiet>}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
       {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
-      {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
+      {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} failed={ny.failed} heard={ny.at} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
       {/* Setup ends on Home (Today, with what to do next), whatever you came for; on New only when you
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
       {onboarding && <Onboarding onDone={(pane, { agent = false, to = null } = {}) => { setOnboarding(false); confPoll.refresh(); if (to) to(); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
@@ -1471,13 +1540,14 @@ function App() {
       <SignInHost />
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
-      {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
+      {tour && !covered && <Tour key={device} phone={!wide} first={!agents.some((a) => !a.chief)} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
         onClose={endTour} onAction={() => { endTour(); setNewAgent({ mode: 'project' }) }} />}
     </>
   )
 
   // railBtn: the sidebar's collapse and expand, at the top left on a wide screen. On a phone the bar
-  // keeps to what needs you now: an agent waiting, a recording, search and Settings. Usage, the
+  // keeps to Bridge AI's icon, which says how many need you and a recording's time and opens the one card
+  // (src/card/), the computer it shows, search and Settings. Usage, the
   // next meeting and the weather are in the Today tab (the phone shows the time itself); setup, a
   // restart to apply and an update are a line under the bar (TopNotes). An update you haven't looked
   // at yet puts a dot on Settings, which then opens at About & Updates.
@@ -1485,12 +1555,17 @@ function App() {
   const [folded, setFolded] = useState('') // the pinned news chips out of the bar for want of room: 'setup,update'
   const fitBar = useFit(setFolded)
   const foldedList = folded ? folded.split(',') : []
+  // Any agent at work, here or on your other computers: the dot on a phone's Bridge AI icon.
+  const atWork = !wide && (agents.some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running)) || (macs?.machines || []).some((m) => m.state === 'linked' && m.online && !m.notLetIn && m.agents?.some?.((a) => a.status === 'working')))
   const pins = usePins() // what's in the desktop's bar besides its three places (src/pins.js)
   const topbarFor = (railBtn = null) => (
     <>
     <header className="topbar" ref={wide ? fitBar : null}>
       <div className="top-left">
-      <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />
+      {/* On a phone, Bridge AI's icon opens the one card (src/card/): what needs you, the recording with
+          its Stop, Focus and the rest, which were a button each in this bar. */}
+      {!wide && !cloudOnly ? <Quiet name="The card"><PhoneButton needs={needN} working={atWork} quota={quota.data} primary={primary} onNeeds={() => setInbox({})} onAgents={() => setMtab('agents')} /></Quiet>
+        : <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />}
       {railBtn}
       {wide && <BackForward />}
       {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} /></Quiet>}
@@ -1509,7 +1584,7 @@ function App() {
         <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, meetings and files')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
       </button>
       <div className="top-right">
-        <Quiet name="Recording"><RecordingPill /></Quiet>
+        {(wide || cloudOnly) && <Quiet name="Recording"><RecordingPill /></Quiet>}
         {/* Talk to Chief of Staff, from anywhere (voice/Talk.jsx): held, it listens. */}
         {!cloudOnly && wide && <TalkButton keys={conf?.talk || null} />}
         {/* What needs you opens Home when it's on, so the chip waits for the settings that say:
@@ -1520,10 +1595,10 @@ function App() {
               <StatusDot status="blocked" size={8} /> {needsYou.length}<span className="needs-word"> {needsYou.length === 1 ? t('needs you') : t('need you')}</span>
             </button>
           )
-          : conf && <NeedsYouChip count={needN} counted={counted} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
+          : wide && conf && <NeedsYouChip count={needN} counted={counted} review={toReview} open={!!inbox} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
-            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
+            <Quiet name="Today"><TodayButton open={view === 'command' && todayShown} onClick={() => { if (view === 'command' && todayShown) closeToday(); else { picked.current = true; setView('command'); openTodayBeside() } }} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
             {/* What's pinned: in the bar while there's room, and in the Status menu always. The news
                 (data-fold) is counted on the Status button while it has no room. With Focus on, none
                 of it: it waits in Status, uncounted (src/focusmode.js). */}
@@ -1543,8 +1618,7 @@ function App() {
           </>
         )}
         {toStart && <button className="win-btn" onClick={toStart} aria-label={t('Your computer')} title={t('Back to the start: pair or open a computer')}><Icon name="laptop" size={wide ? 15 : 18} /></button>}
-        {!cloudOnly && !wide && <Quiet name="Focus"><FocusButton phone size={18} via="phone" /></Quiet>}
-        {!cloudOnly && !wide && <Quiet name="Sounds"><SoundButton conf={conf} size={18} /></Quiet>}
+        {!cloudOnly && !wide && <PhoneTalkButton />}
         <button className="win-btn settings-btn" data-tour="settings" onClick={() => { if (setDot) { upNote.seen(); setSettings('about') } else setSettings('all') }} aria-label={t('Settings')}
           title={setDot ? t('Bridge AI {latest} is available (you have {current})', { latest: update.data.latest, current: update.data.current }) : t('Settings (⌘,)')}>
           <Icon name="settings" size={wide ? 15 : 18} />
@@ -1561,7 +1635,7 @@ function App() {
   const homeProps = {
     phone: !wide, calendar: !!conf?.calendar, fleet,
     onView: (id) => openAgent(id), onMeetingsTab: meetingsTab, onLaunched: fromHome, onMoreAgent: (init) => setNewAgent(init),
-    onOpen: (it) => openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true }),
+    onOpen: openItem,
     // A meeting, a whiteboard or a Chief of Staff that isn't running, on another computer: that
     // computer's own page, at it, saying this window switched (with Back to this one, which opens
     // what you had here).
@@ -1630,7 +1704,7 @@ function App() {
     setView('command')
     if (pl.settings) { window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: pl.settings } })); return }
     setSettings(null)
-    if (pl.max === 'dock') { if (pl.today) setTodayTab(pl.today); set({ max: 'dock', dockMin: false, todayOpen: true }); return }
+    if (pl.max === 'dock') { if (pl.today) setTodayTab(pl.today); set({ max: 'dock' }); return }
     if (pl.max === 'board') { set({ max: 'board', boardMin: false }); return }
     set({ max: pl.max || null })
     if (!pl.tab) return
@@ -1840,7 +1914,7 @@ function App() {
               <div className={`m-today-body tab-${todayTab}`}><TodayBody onOpenAgent={openAgent} tab={todayTab} setTab={setTodayTab} stackClass="m-stack" /></div>
             </div>
           )}
-          {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
+          {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} failed={ny.failed} heard={ny.at} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
           {/* A file in Studio has its own way back, to Studio. */}
           {shownTab === 'studio' && StudioHome && <div className="m-view m-place">{viewFor(tabIn.studio || 'view:studio')}</div>}
           {shownTab === 'tools' && <div className="m-view m-place">{viewFor('view:tools')}</div>}
@@ -1868,17 +1942,6 @@ function App() {
   }
 
   // ---------- Desktop ----------
-  const railPx = L.railOpen ? L.railW : 52
-  // Until you drag it, the Today panel widens with big screens (24% of the window, 380 to 520px).
-  const dockW = L.dockW === LAYOUT.dockW && cmdW > 0 ? Math.round(Math.min(520, Math.max(LAYOUT.dockW, cmdW * 0.24))) : L.dockW
-  const autoDock = cmdW > 0 && !L.dockMin && cmdW - railPx - dockW - 30 < MIN_WORK
-  // The simple layout (new installs): Today waits behind one button (and opens full size when
-  // there's no room beside the agents), and the Agents board shows once there's an agent besides
-  // the chief of staff.
-  const todayHidden = simple && L.max !== 'dock' && (!L.todayOpen || autoDock)
-  const dockMin = L.dockMin || autoDock || todayHidden
-  const autoRail = cmdW > 0 && L.railOpen && cmdW - L.railW - (dockMin ? 58 : dockW) - 30 < MIN_WORK
-  const railOpen = L.railOpen && !autoRail
   const canSplit = !rowW || rowW >= MIN_PANE * 2 + 10
   const split = W.split && !!byId[W.side] && W.side !== W.active && canSplit
   // The Agents board sits under an agent's chat (its Terminal and the rest too, and one on another of
@@ -1919,7 +1982,7 @@ function App() {
           ? <ShellTab key={sessionKey + a.paneId} tab={a} onOpenInHerdr={openInHerdr} controls={controls} />
           : popped.has(a.paneId)
             ? poppedPane(a.paneId, nameOf(a))
-            : <ErrorBoundary key={sessionKey + a.paneId} name="This agent's view" resetKey={a.paneId}><Console agent={a} variant={a.chief ? 'mate' : 'focus'} simple={simple} onOpenInHerdr={openInHerdr} onPopOut={() => popOut(a)} controls={controls} queued={queuedFor(a.paneId)} delivered={deliveredFor(a.paneId)}
+            : <ErrorBoundary key={sessionKey + a.paneId} name="This agent's view" resetKey={a.paneId}><Console agent={a} variant={a.chief ? 'mate' : 'focus'} onOpenInHerdr={openInHerdr} onPopOut={() => popOut(a)} controls={controls} queued={queuedFor(a.paneId)} delivered={deliveredFor(a.paneId)}
               agents={a.chief ? agents : undefined} onThread={(id) => openAgent(id, { replace: a.paneId })} /></ErrorBoundary>}
       </div>
     )
@@ -1966,15 +2029,21 @@ function App() {
       onMinimize={() => set({ boardMin: L.max === 'board' || !boardMin, boardSet: true, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
   )
   const dockEl = (
-    <Dock minimized={L.dockMin && L.max !== 'dock'} maximized={L.max === 'dock'} onOpenAgent={openAgent}
-      onMinimize={() => set(simple ? { todayOpen: false, dockMin: false, max: null } : { dockMin: !L.dockMin, max: null })} onMaximize={() => set({ max: L.max === 'dock' ? null : 'dock', dockMin: false })} />
+    <Dock maximized={L.max === 'dock'} onOpenAgent={openAgent} onClose={closeToday}
+      onMaximize={L.max !== 'dock' ? () => set({ max: 'dock' }) : room.todayFits ? () => { setTodayHere(true); set({ today: true, todayT: Date.now(), max: underToday }) } : null} />
+  )
+  const todaySlot = room.today && (
+    <>
+      <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockW: LAYOUT.dockW })} label={t('Resize Today panel')} />
+      <div className="slot dock-slot" style={{ width: dockW }}>{dockEl}</div>
+    </>
   )
   const maxEl = { main: paneFor(W.active, 'main'), side: split && paneFor(W.side, 'side'), board: boardEl, dock: dockEl }[L.max]
 
   return (
     <div className="app wide">
       {topbarFor(view === 'command' && (
-        <button className="win-btn rail-btn" onClick={() => set({ railOpen: !railOpen })} aria-label={railOpen ? t('Collapse sidebar') : t('Expand sidebar')} aria-expanded={railOpen} title={railOpen ? t('Collapse sidebar') : t('Expand sidebar')}>
+        <button className="win-btn rail-btn" onClick={toggleRail} aria-label={railOpen ? t('Collapse sidebar') : t('Expand sidebar')} aria-expanded={railOpen} title={railOpen ? t('Collapse sidebar') : t('Expand sidebar')}>
           <Icon name="panel-left" size={16} />
         </button>
       ))}
@@ -1988,14 +2057,14 @@ function App() {
       <div className="views" style={untilAsks}>
         <main className="cmd" hidden={view !== 'command'} ref={cmdRef}>
           <div className="slot rail-slot" style={{ width: railOpen ? L.railW : 52 }}>
-            <Rail fleet={fleet} live={live} collapsed={!railOpen} onToggle={() => set({ railOpen: !L.railOpen })}
+            <Rail fleet={fleet} live={live} collapsed={!railOpen} onToggle={toggleRail}
               selected={W.active} onOpen={(id) => (id === 'view:home' ? openHome() : openAgent(id))} onOpenInHerdr={openInHerdr} onOpenFiles={openFiles} onNewAgent={(init) => (init ? setNewAgent(init) : openNew())} onNewTerminal={newTerminal} onHistory={() => setHistory(true)}
               onMeetings={openMeetings} recording={!!meetings?.rec} needs={needN} pinned={sidePins} />
           </div>
-          {railOpen && <Handle axis="x" size={L.railW} min={180} max={380} onSize={(v) => set({ railW: v })} onToggle={() => set({ railOpen: false })} label={t('Resize sidebar')} />}
+          {railOpen && <Handle axis="x" size={L.railW} min={180} max={380} onSize={(v) => set({ railW: v })} onToggle={toggleRail} label={t('Resize sidebar')} />}
 
           {maxEl ? (
-            <div className="work maxed">{maxEl}</div>
+            <><div className="work maxed">{maxEl}</div>{todaySlot}</>
           ) : (
             <>
               <div className="work">
@@ -2012,12 +2081,7 @@ function App() {
                 {showBoard && !boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v, boardSet: true })} onToggle={() => set({ boardMin: true, boardSet: true })} label={t('Resize agents board')} />}
                 {showBoard && <div className={`slot board-slot ${boardMin ? 'min' : ''}`} style={boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
               </div>
-              {!dockMin && <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockMin: true })} label={t('Resize Today panel')} />}
-              <div className="slot dock-slot" style={dockMin ? undefined : { width: dockW }}>{todayHidden
-                ? <Dock minimized simple onOpenAgent={openAgent} onMinimize={() => set({ todayOpen: true, dockMin: false, ...(autoDock ? { max: 'dock' } : {}) })} />
-                : dockMin && !L.dockMin
-                  ? <Dock minimized onOpenAgent={openAgent} onMinimize={() => set({ dockMin: false, max: 'dock' })} />
-                  : dockEl}</div>
+              {todaySlot}
             </>
           )}
         </main>

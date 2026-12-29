@@ -498,6 +498,18 @@ try {
     ok(!!hiddenMenu.find((i) => i.label === 'Show in Dock') && !shownMenu.find((i) => i.label === 'Show in Dock') && did2.includes('showDock'), 'no Dock icon: the menu bar\'s menu has Show in Dock (only then), which brings it back', hiddenMenu.map((i) => i.label))
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
     ok(/app\.on\('activate', \(\) => \{ forward\(\);/.test(mainJs), 'opening Bridge AI again with no Dock icon brings the app forward with its window')
+    // Electron makes the whole app one with no Dock icon and no menus, until it's opened again, for an ordinary window
+    // over full-screen apps. So each of the app's is a panel that leaves the app alone (desktop/overapps.js).
+    const files = fs.readdirSync(path.join(ROOT, 'desktop')).filter((f) => f.endsWith('.js') && f !== 'overapps.js').map((f) => [f, fs.readFileSync(path.join(ROOT, 'desktop', f), 'utf8')])
+    const own = files.filter(([, js]) => /setVisibleOnAllWorkspaces|type: 'panel'/.test(js)).map(([f]) => f)
+    const over = files.map(([f, js]) => [f, (js.match(/\boverApps\(\w+\)/g) || []).length, (js.match(/\.\.\.PANEL\b/g) || []).length]).filter((x) => x[1] || x[2])
+    ok(!own.length && over.reduce((n, x) => n + x[1], 0) >= 9 && over.reduce((n, x) => n + x[1] - x[2], 0) === 0, 'every window over other apps is a panel, made in the one place that leaves Bridge AI its Dock icon and menus', { own, over })
+    const said = []
+    for (const on of ['darwin', 'win32']) {
+      const out = spawnSync(process.execPath, ['-e', `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(on)} }); const o = require(${JSON.stringify(path.join(ROOT, 'desktop', 'overapps.js'))}); o.overApps({ setVisibleOnAllWorkspaces: (...a) => console.log(JSON.stringify([o.PANEL, ...a])) })`], { encoding: 'utf8' })
+      said.push(JSON.parse(out.stdout))
+    }
+    ok(said[0][0].type === 'panel' && said[0][1] === true && said[0][2].visibleOnFullScreen && said[0][2].skipTransformProcessType === true && !said[1][0].type && said[1][2].skipTransformProcessType === false, 'over full-screen apps, on every desktop, with the app left as it is; nothing of it on Windows', said)
     const pc = create({ app: { dock }, globalShortcut: gs, platform: 'win32', report: (x) => told.push(x) })
     const before = did.length
     pc.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: true } })
@@ -515,9 +527,9 @@ try {
       const calls = await kit.api('/calls')
       ok(on.app.toolsKey === 'Control+Alt+T' && calls.mac?.toolsKey === 'Control+Alt+T' && calls.mac.heard === false, 'picked: the app takes it from what it asks every few seconds', calls.mac)
       // Your dictation key too: dictation has it, said beside both keys, and the app isn't given it for Tools.
-      await kit.api('/settings', { dictation: { key: 'Control+Alt+T' } }, 'PATCH')
+      await kit.you('/settings', { dictation: { key: 'Control+Alt+T' } }, 'PATCH')
       const both = { dictation: (await kit.api('/config')).dictation.clash, tools: (await kit.api('/mac')).app.toolsClash, key: (await kit.api('/calls')).mac.toolsKey }
-      await kit.api('/settings', { dictation: { key: null } }, 'PATCH')
+      await kit.you('/settings', { dictation: { key: null } }, 'PATCH')
       ok(both.dictation === 'tools' && both.tools === 'dictation' && both.key === null && (await kit.api('/calls')).mac.toolsKey === 'Control+Alt+T', 'your dictation key too: dictation has it, and both say so', both)
       const far = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false }, { 'x-bridge-relay': '1' })
       await kit.app('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })

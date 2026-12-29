@@ -198,7 +198,11 @@ try {
     // to the real one once it's let go (before, the window follows the real pointer instead).
     const edgeIs = (g) => until(async () => (await el.evaluate(() => globalThis.resizing())) === g, 5000, 20)
     const resize = async (g, dx, dy) => {
-      const box = await card.locator(`.fc-grip.${g}`).boundingBox()
+      // (Not there: what the card is then, or that its page doesn't answer at all.)
+      const box = await card.locator(`.fc-grip.${g}`).boundingBox({ timeout: 10000 }).catch(async (e) => {
+        const now = await Promise.race([card.evaluate(() => ({ card: document.querySelector('.float-card')?.className, grips: document.querySelectorAll('.fc-grip').length, words: document.body.innerText.slice(0, 300) })).catch((x) => x.message), sleep(4000).then(() => "its page didn't answer in 4 s")])
+        throw new Error(`no ${g} corner to take: ${JSON.stringify({ now, window: await Promise.race([bounds(), sleep(4000).then(() => "the app didn't answer in 4 s")]) })}\n${e.message}`)
+      })
       if (!box) return null
       await point(1000, 500)
       await card.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -617,7 +621,8 @@ try {
   ok(false, `crashed: ${x.stack}`)
   console.log(kit.log().slice(-1500))
 } finally {
-  await el?.close().catch(() => {})
+  // (One that doesn't answer isn't waited for: that took the rest of the suite's time, and its results.)
+  if (el) { const app = el.process(); await Promise.race([el.close().catch(() => {}), sleep(10000)]); if (app.exitCode == null) app.kill('SIGKILL') }
   kit.stop()
   screenOk?.xvfb?.kill()
 }

@@ -83,10 +83,11 @@ const TABBED = {
   'Agents & Models': ['Agents', 'Model Providers', 'Which Model Does What', 'MCP Servers'],
   'Meetings & Voice': TABS,
   'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It'],
+  'Back Up & Move': ['Back Up & Move', 'Recently Deleted'],
 }
 const SECTIONS = ['You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
 const FIRST = {
-  You: ['Home', 'Tools', 'Widgets You Make', 'Your name', 'Location', 'Layout', 'Enter Key', 'Color Mode', 'Theme', "Home's Tiles", 'Density', 'Text Size', 'Language'],
+  You: ['Home', 'Tools', 'Widgets You Make', 'Your name', 'Location', 'Enter Key', 'Color Mode', 'Theme', "Home's Tiles", 'Density', 'Text Size', 'Language'],
   Agents: ['Scheduled Routines', 'Default agent', 'Pick up unfinished work', 'Chief of Staff', 'Runs on', 'Helpers at once', 'Your Agents'],
   'Model Providers': ['Usage Across Every Provider', /model labs/i, /run locally/i],
   'Which Model Does What': ['Agents and the Chief of Staff', 'New agents and chats', 'Models for Each Task', 'Speech and Dictation', 'Speech to text'],
@@ -111,7 +112,7 @@ const FIRST = {
 // its place with Advanced opened. Platform's own: Mail only on a Mac, Prepare for each meeting only
 // with a calendar (a Mac).
 const ALL = {
-  You: ['input|Your name', 'button|Both', 'button|Simple', 'button|Everything', 'button|Smart', 'button|Always Sends', 'button|Enter Sends', 'button|Use my location', 'input|Search for a city', 'button|Light', 'button|Dark', 'button|Sync with system', 'button|Midnight', 'button|Custom', "button|Theme's", 'button|Blue', 'input|Any color', 'button|None', 'button|Sunset', 'button|Picture', 'select|Terminal font', 'select|Terminal text size', 'button|Export', 'button|Import', 'button|Small', 'button|Large', 'button|Comfortable', 'button|Compact', 'button|Geist', 'button|Rounded', 'input|Weather', 'input|Clock', 'input|Usage', 'input|Updates', 'input|Restart to apply', 'input|Setup', 'input|Notification sounds', 'select|Language', 'button|Reset appearance', 'input|Home'],
+  You: ['input|Your name', 'button|Both', 'button|Everything', 'button|Smart', 'button|Always Sends', 'button|Enter Sends', 'button|Use my location', 'input|Search for a city', 'button|Light', 'button|Dark', 'button|Sync with system', 'button|Midnight', 'button|Custom', "button|Theme's", 'button|Blue', 'input|Any color', 'button|None', 'button|Sunset', 'button|Picture', 'select|Terminal font', 'select|Terminal text size', 'button|Export', 'button|Import', 'button|Small', 'button|Large', 'button|Comfortable', 'button|Compact', 'button|Geist', 'button|Rounded', 'input|Weather', 'input|Clock', 'input|Usage', 'input|Updates', 'input|Restart to apply', 'input|Setup', 'input|Notification sounds', 'select|Language', 'button|Reset appearance', 'input|Home'],
   Agents: ['input|Scheduled Routines', 'button|More agents', 'button|Refresh', 'button|Install', 'button|Copy the install command', 'button|Set up', 'select|Chief of Staff runs on', 'select|Helpers at once', 'button|Off', 'button|On', 'select|Terminal app', 'button|Built in', 'button|herdr', 'input|Keep agents running when Bridge AI quits', 'input|Pick up unfinished work after an update, a crash or a restart'],
   'Model Providers': ['input|Usage Across Every Provider', 'input|Show more models (Qwen Code, DeepSeek, Kimi, GLM)', 'button|Anthropic', 'button|OpenAI', 'button|Azure OpenAI', 'button|AWS Bedrock', 'button|OpenRouter', 'button|Groq', 'button|Ollama', 'button|LM Studio', 'button|Deepgram', 'button|AssemblyAI', 'button|Another speech service', 'button|Cursor', 'button|GitHub Copilot', 'button|Jules'],
   'Which Model Does What': ['button|Model for Meeting notes', 'button|Model for Diagrams', 'button|Change'],
@@ -294,7 +295,7 @@ try {
       if (FIRST[name]) ok(!want.length, `${name}: what most people change shows first`, { missing: want.map(String), shown: shown.slice(0, 600) })
       const has = await adv(p).count() && await adv(p).isVisible()
       if (TABBED[section]) ok(await p.locator('.st-head p').count() === 0, `${name}: no line under the section's name, where its tabs are`)
-      if (['Which Model Does What', 'Ask From Any App', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
+      if (['Which Model Does What', 'Ask From Any App', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio', 'Recently Deleted'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
       else ok(has && (await isOpen(p)) === false, `${name}: the rest under Advanced, at the end, closed`, { has, open: await isOpen(p) })
       // A feature out of beta: its switch here, an ordinary one.
       for (const [id, at] of Object.entries(OUT_AT)) {
@@ -399,7 +400,7 @@ try {
     ok(await lands('beta-usage-everywhere', 'Agents & Models', 'Model Providers', '[data-setting="usage-everywhere"]') && await lands('beta-assist-answers', 'Meetings & Voice', 'Meetings', '[data-setting="assist-answers"]')
       && await lands('beta-remote-screen', 'Devices & Access', 'Remote Access', '[data-setting="remote-screen-on"]') && await lands('beta-share-links', 'Devices & Access', 'Share Links', '[data-setting="share-links-on"]'), 'the old Beta switches\' places land at their own switches now', await at())
     ok(await lands('config', 'About & Updates', null, '[data-setting="config-file"]') && await isOpen(p) === true, 'the config file: About & Updates, under Advanced', await at())
-    ok(await lands('backup', 'Back Up & Move', null, '[data-setting="backup"]'), 'Back Up & Move', await at())
+    ok(await lands('backup', 'Back Up & Move', 'Back Up & Move', '[data-setting="backup"]') && await lands('deleted', 'Back Up & Move', 'Recently Deleted', '[data-setting="deleted"]'), 'Back Up & Move, and Recently Deleted beside it', await at())
     ok(await lands('ask-before-signing', 'Studio', null, '[data-setting="ask-before-signing"]') && await lands('signatures', 'Studio', null, '[data-setting="signatures"]') && await lands('studio', 'Studio', null, '[data-setting="signatures"]'), 'Ask Before Signing and Your Signatures: Studio', await at())
     ok(await lands('setup', 'Agents & Models', 'Agents', '[data-setting="setup"]') && await lands('features', 'You', null, '[data-setting="tools"]'), 'Set up: Agents & Models › Agents; and a link to Your Features, which went with Home\'s tiles, opens Settings at its first, You', await at())
     await lands('meetings', 'Meetings & Voice', 'Meetings', '.st-meet')

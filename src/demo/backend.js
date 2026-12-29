@@ -2,13 +2,14 @@
 // that work, ask, finish and reply on a script (world.js), in made-up repos (repos.js). Plugged in
 // at src/standalone/serve.js; nothing leaves the page.
 import { version } from '../../package.json'
-import { HOME, CHIEF_DIR, makeRepos } from './repos.js'
+import { HOME, CHIEF_DIR, makeRepos, code } from './repos.js'
 import { SPACES, AGENTS, SHELLS, TAB_ORDER, FRESH, finishedNote, reply, chiefReply } from './world.js'
 import * as F from './feeds.js'
 import { screenOf, shell as shellScreen, COLS, ROWS } from './screens.js'
 import { editLines, gitDiff, count, undoHunk } from './diff.js'
 import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
+import { createFindings } from './findings.js'
 import { createYou } from './you.js'
 import { demoCatalogue, demoModels } from './openmodels.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
@@ -546,6 +547,40 @@ export function createDemo({ everything = true } = {}) {
   const routes = []
   const on = (method, pattern, fn) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn])
 
+  // Recently Deleted (server/trash.js), and what's only taken off a list (server/undoonce.js): this
+  // tab's, as everything here is. back(): puts it back, and says what more to tell of it.
+  const deleted = [] // newest first
+  const undos = new Map() // key -> back
+  let nth = 0
+  const kept = (kind, title, back) => {
+    const id = `deleted-${++nth}`
+    deleted.unshift({ id, kind, title, at: iso(), until: new Date(Date.now() + 30 * 864e5).toISOString(), bytes: 0, back })
+    return { ok: true, kept: id, undo: id }
+  }
+  const undoable = (back) => { const key = `undo-${++nth}`; undos.set(key, back); return { ok: true, undo: key } }
+  // Out of one of S's lists, by its id. -> the way back, to where it was; null when it isn't in it.
+  const takeOut = (of, key, id) => {
+    const n = of[key].findIndex((x) => x.id === id)
+    if (n < 0) return null
+    const x = of[key][n]
+    of[key] = of[key].filter((y) => y !== x)
+    return { x, back: () => { of[key] = [...of[key].slice(0, n), x, ...of[key].slice(n)] } }
+  }
+  const eachDeleted = (ids, fn) => {
+    const out = { done: [], failed: [] }
+    for (const id of ids || []) {
+      const n = deleted.findIndex((x) => x.id === id)
+      if (n < 0) { out.failed.push({ id, error: "That isn't in Recently Deleted any more: it was restored, or deleted for good." }); continue }
+      const [x] = deleted.splice(n, 1)
+      out.done.push({ id, kind: x.kind, title: x.title, ...fn(x) })
+    }
+    return out
+  }
+  on('GET', '/trash', () => ({ days: 30, can: true, items: deleted.map(({ back: _, ...x }) => x), bytes: 0 }))
+  on('POST', '/trash/restore', ({ body }) => eachDeleted(body?.ids, (x) => x.back()))
+  on('POST', '/trash/delete', ({ body }) => eachDeleted(body?.all ? deleted.map((x) => x.id) : body?.ids, () => ({})))
+  on('POST', '/undo', ({ body }) => { const back = undos.get(body?.key) || fail("It's too late to undo that.", 410); undos.delete(body.key); back(); return ok })
+
   on('GET', '/fleet', () => fleet())
   on('GET', '/config', () => ({ version, name: S.cfg.name || '', location: S.cfg.location?.label || null, hasMortgage: false, runtime: { name: 'builtin', liveView: false, reorder: true, splits: false }, platform: 'darwin', mail: true, calendar: true, defaultAgent: S.cfg.defaultAgent || 'claude', use: S.cfg.use || 'both', chiefKind: S.cfg.chief?.kind || 'claude', setupDone: true, simple: !!S.cfg.simple, features: features(), trials: { 'home-widgets': true }, alertSounds: S.cfg.alertSounds !== false, focus: S.cfg.focus?.on ? S.cfg.focus : { on: false }, enterKey: S.cfg.enterKey || 'smart' }))
   on('POST', '/alerts/sound', ({ body }) => { S.cfg.alertSounds = body?.on !== false; return { on: S.cfg.alertSounds } })
@@ -553,7 +588,7 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
   on('GET', '/previews', () => ({ ...Object.fromEntries([...S.agents.values()].map((a) => [a.paneId, preview(a)])), ...cloud.previews() }))
-  on('GET', '/places', () => places())
+  on('GET', '/folders', ({ query }) => { const all = places(); const of = String(query?.get?.('of') ?? query?.of ?? '').split(','); return { folders: Object.fromEntries([...S.agents.values(), ...S.shells.values()].filter((x) => of.includes(x.paneId)).map((x) => [x.paneId, all[x.cwd] ?? null])), later: false } })
   on('GET', '/panes', () => ({ panes: panes() }))
   on('GET', '/agent-kinds', () => F.kinds())
   on('GET', '/agents/catalog', () => F.catalog())
@@ -865,7 +900,7 @@ export function createDemo({ everything = true } = {}) {
     bump()
     return it
   })
-  on('DELETE', '/agents/:pane/queue/:id', ({ p }) => { S.queue[p.pane] = (S.queue[p.pane] || []).filter((x) => x.id !== p.id); bump(); return ok })
+  on('DELETE', '/agents/:pane/queue/:id', ({ p }) => { const out = S.queue[p.pane] && takeOut(S.queue, p.pane, p.id); bump(); return out ? undoable(() => { out.back(); bump() }) : ok })
   // Send now: never stops what it's doing (as the server: index.js); here it goes first in line.
   on('POST', '/agents/:pane/steer', ({ p, body }) => {
     agent(p.pane)
@@ -1252,7 +1287,7 @@ export function createDemo({ everything = true } = {}) {
 
   // History
   on('GET', '/archive', () => ({ items: S.archive.map(({ log, ...x }) => x) }))
-  on('DELETE', '/archive/:id', ({ p }) => { S.archive = S.archive.filter((x) => x.id !== p.id); return ok })
+  on('DELETE', '/archive/:id', ({ p }) => { const out = takeOut(S, 'archive', p.id); return out ? undoable(out.back) : ok })
   on('GET', '/search', ({ query }) => {
     const q = (query.get('q') || '').trim().toLowerCase()
     if (q.length < 2) return { results: [] }
@@ -1316,7 +1351,7 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/prompts', ({ body }) => { const x = { id: uid(), name: String(body?.name || 'Prompt'), text: String(body?.text || ''), used: 0, createdAt: iso() }; S.prompts.unshift(x); return x })
   on('PATCH', '/prompts/:id', ({ p, body }) => { const x = S.prompts.find((y) => y.id === p.id); if (x) Object.assign(x, body); return x || ok })
   on('POST', '/prompts/:id/used', ({ p }) => { const x = S.prompts.find((y) => y.id === p.id); if (x) x.used++; return ok })
-  on('DELETE', '/prompts/:id', ({ p }) => { S.prompts = S.prompts.filter((y) => y.id !== p.id); return ok })
+  on('DELETE', '/prompts/:id', ({ p }) => { const out = takeOut(S, 'prompts', p.id); return out ? kept('prompt', out.x.name, out.back) : ok })
 
   // Today
   on('GET', '/brief', ({ query }) => brief(query.get('primary') || 'claude'))
@@ -1434,7 +1469,7 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/routines', () => ({ routines: S.routines, week: 43, fetchedAt: iso() }))
   on('POST', '/routines', ({ body }) => { const r = { id: uid(), name: body?.name, command: body?.command, cwd: body?.cwd || '~/', every: body?.every || 'week', workspace: body?.workspace || '', state: 'never', note: null, last: null, lastLaunch: null, link: null }; S.routines.push(r); return r })
   on('PATCH', '/routines/:id', ({ p, body }) => { const r = S.routines.find((x) => x.id === p.id); if (r) Object.assign(r, body); return r || ok })
-  on('DELETE', '/routines/:id', ({ p }) => { S.routines = S.routines.filter((x) => x.id !== p.id); return ok })
+  on('DELETE', '/routines/:id', ({ p }) => { const out = takeOut(S, 'routines', p.id); return out ? kept('routine', out.x.name, () => { out.back(); return { routine: p.id } }) : ok })
   on('POST', '/routines/:id/done', ({ p }) => { const r = S.routines.find((x) => x.id === p.id); if (r) Object.assign(r, { state: 'ok', note: null, last: { at: iso(), source: 'you' } }); return ok })
   on('POST', '/routines/:id/run', ({ p }) => {
     const r = S.routines.find((x) => x.id === p.id) || fail('No such routine')
@@ -1443,7 +1478,6 @@ export function createDemo({ everything = true } = {}) {
     Object.assign(r, { state: 'ok', note: null, lastLaunch: { at: iso(), paneId: a.paneId } })
     return { paneId: a.paneId }
   })
-  on('POST', '/insights/run', () => needs('Writing insights'))
   on('GET', '/insights', () => demoInsights())
   const you = createYou({ all })
   on('GET', '/insights/you', () => you.view())
@@ -1455,6 +1489,16 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/insights/you/focus/end', ({ body }) => you.end(body?.done === true))
   on('POST', '/insights/you/not-now', ({ body }) => you.notNow(String(body?.id || '')))
   on('POST', '/insights/you/remember', ({ body }) => you.remember(body))
+  const told = createFindings({ all, code, meetings: S.meetings })
+  on('GET', '/insights/story', () => told.story())
+  on('GET', '/insights/story/plan', () => told.plan())
+  on('POST', '/insights/story', () => needs('Having the report written'))
+  on('POST', '/insights/story/rule', ({ body }) => told.storyRule(body))
+  on('POST', '/insights/story/weekly', () => needs('Having the report written'))
+  on('GET', '/insights/findings', () => told.view())
+  on('POST', '/insights/findings/again', () => told.view())
+  on('POST', '/insights/findings/not-now', ({ body }) => told.notNow(body))
+  on('POST', '/insights/findings/rule', ({ body }) => told.rule(body))
   // Open Models: what the page shows; a download and Hugging Face need the app.
   on('GET', '/llm', () => demoModels())
   on('GET', '/llm/catalog', () => demoCatalogue())
@@ -1498,7 +1542,7 @@ export function createDemo({ everything = true } = {}) {
     if (body?.done != null) it.done = !!body.done
     return it
   })
-  on('DELETE', '/ideas/:id', ({ p }) => { S.ideas = S.ideas.filter((x) => x.id !== p.id); return ok })
+  on('DELETE', '/ideas/:id', ({ p }) => { const out = takeOut(S, 'ideas', p.id); return out ? kept('idea', out.x.text, out.back) : ok })
   on('POST', '/ideas/:id/send', ({ p }) => {
     const it = S.ideas.find((x) => x.id === p.id) || fail('No such idea')
     const chief = [...S.agents.values()].find((a) => a.chief)
@@ -1539,7 +1583,7 @@ export function createDemo({ everything = true } = {}) {
       // The Studio Mac (?m=studio) is the busy one, shown through this one.
       const head = { id: `${a.paneId}@${a.seq}`, paneId: a.paneId, seq: a.seq, agent, since: iso(d?.since || Date.now()), machine: all ? 'studio' : null, device: all ? 'Studio Mac' : HERE.name, online: true }
       if (a.status === 'blocked') {
-        if (a.cloud) return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, answers: a.cloud.canApprove ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null }
+        if (a.cloud) { const x = a.cloud.canApprove ? a.cloud.allows : null; return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, about: x?.text || null, whole: x?.text || null, qid: x?.key || null, answers: x ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null } }
         return { ...head, type: 'question', text: d?.question?.text || null, qid: 'screen', answers: null }
       }
       if (a.cloud?.failed) return { ...head, type: 'failed', text: a.cloud.error || null }
@@ -1627,7 +1671,7 @@ export function createDemo({ everything = true } = {}) {
   })
   on('POST', '/home-widgets/:id/refresh', ({ p }) => { const w = S.home.widgets.find((x) => x.id === p.id) || fail('No such widget'); return { ...w, at: iso(), error: null, old: false } })
   on('POST', '/home-widgets/:id/press', () => fail("In the demo there's no Chief of Staff to send it to: in Bridge AI, it would get these words."))
-  on('DELETE', '/home-widgets/:id', ({ p }) => { S.home.widgets = S.home.widgets.filter((x) => x.id !== p.id); for (const k of FOR) if (S.home.layouts[k]?.tiles) S.home.layouts[k].tiles = S.home.layouts[k].tiles.filter((x) => x !== `w:${p.id}`); return ok })
+  on('DELETE', '/home-widgets/:id', ({ p }) => { const out = takeOut(S.home, 'widgets', p.id), was = Object.fromEntries(FOR.map((k) => [k, S.home.layouts[k]?.tiles])); for (const k of FOR) if (was[k]) S.home.layouts[k].tiles = was[k].filter((x) => x !== `w:${p.id}`); return out ? kept('widget', out.x.title, () => { out.back(); for (const k of FOR) if (was[k] && S.home.layouts[k]) S.home.layouts[k].tiles = was[k] }) : ok })
   on('POST', '/home-pins', ({ body }) => {
     const id = String(body?.id || '').trim().slice(0, 300) || fail('Say which one to pin')
     if (body?.on !== false) S.home.pins[id] = Date.now()
@@ -1748,6 +1792,13 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/bots/assist', () => ({ messages: [], proposal: null, change: null, pending: { people: [], channels: [], defaults: [] }, platform: 'slack', draft: false, options: { folders: [], mcp: [], templates: [], answerers: [], connections: [], suggested: 'my_bot' }, assist: { model: { id: 'demo', label: 'AI Assist' } } }))
   on('POST', '/bots/assist', () => fail("In the demo there's no computer of yours for a bot to answer from: in Bridge AI, AI Assist would propose the whole bot from these words."))
   on('POST', '/tools/run', () => needs('Running a tool'))
+  // For the one card on a phone (src/card/): the calendar's meeting now and the next. No calls to hear.
+  on('GET', '/calls', () => {
+    const c = F.calendar(), now = Date.now()
+    const next = [...c.today, ...c.tomorrow].filter((e) => !e.canceled && !e.allDay && Date.parse(e.end) > now).slice(0, 2)
+    return { calendar: 'ok', next: next.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, join: e.join || null, now: Date.parse(e.start) <= now })), recording: null, prompt: null, menuBar: true, focus: S.cfg.focus?.on === true }
+  })
+  on('GET', '/tools/jobs', () => ({ running: [], awake: false }))
   on('GET', '/tools/jobs/:id', () => fail("That job isn't here any more", 404))
   on('POST', '/tools/jobs/:id/stop', () => ok)
   on('GET', '/push/key', () => needs('Notifications', 'need'))

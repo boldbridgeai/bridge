@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import { api, BASE, onThisComputer } from '../../api.js'
 import PermissionFix from '../PermissionFix.jsx'
 import { clock } from './recording.jsx'
+import { takeOut } from './undoing.js'
 import { useMedia } from '../layout.jsx'
 import { t, locale } from '../../i18n/index.js'
 
@@ -42,7 +43,7 @@ function Row({ id, l, onChange, onMsg }) {
     if (l.kind === 'file' && !here()) { window.open(`/api${base}/file`, '_blank', 'noopener'); return }
     try { await api(`${base}/open`, { method: 'POST', body: { reveal } }) } catch (e) { onMsg({ error: true, text: e.message }) }
   }
-  const remove = async () => { try { await api(base, { method: 'DELETE' }); onChange() } catch (e) { onMsg({ error: true, text: e.message }) } }
+  const remove = () => takeOut(() => api(base, { method: 'DELETE' }), { text: t('Removed {name}.', { name: l.name }), back: t('{title} is back.', { title: l.name }) }, onChange).catch((e) => onMsg({ error: true, text: e.message }))
   const from = l.from === 'invite' ? t('From the invite') : l.from === 'mail' || l.mail ? (l.mail?.from ? t("From {name}'s email", { name: l.mail.from }) : t('From an email')) : ''
   const tip = [l.kind === 'file' ? l.path : l.kind === 'url' ? l.url : `${l.mail?.from ? t('Email from {name}', { name: l.mail.from }) : t('Email')}${l.mail?.received ? `, ${when(l.mail.received)}` : ''}`, from, gone ? t("It isn't where it was: move it back, or remove it here.") : l.kind === 'file' && l.readable === false ? t("Its words can't be read for the notes, but it's linked.") : ''].filter(Boolean).join('\n')
   const where = l.kind === 'file' ? l.path.replace(/^\/Users\/[^/]+/, '~') : l.kind === 'url' ? l.url : `${l.mail?.from ? t('From {name}', { name: l.mail.from }) : t('An email')}${l.mail?.received ? `, ${when(l.mail.received)}` : ''}${l.mail?.files?.length ? ` · ${l.mail.files.join(', ')}` : ''}`

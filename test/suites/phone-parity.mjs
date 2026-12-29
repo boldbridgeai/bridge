@@ -109,6 +109,7 @@ const PATHS = {
   'a:topbar': { none: 'What\'s pinned to the desktop\'s top bar; a phone\'s bar keeps to what needs you now, the rest in Today and a line under it' },
   'a:theme': { phone: 'Search › Color mode' },
   'a:ideas': { phone: 'Search › Add an idea' },
+  'a:today': { phone: 'Today', shows: '.m-today' },
   'a:cal': { phone: 'Today › Calendar', mac: true }, // the calendar reads macOS Calendar
   'a:mail': { phone: 'Today › Mail', mac: true },
   'a:triage': { phone: 'Search › Triage my inbox', mac: true },
@@ -153,7 +154,8 @@ const PATHS = {
   // (server/account.js: account-ui follows it on a phone, and each way into the section and its tabs).
   'settings:account-backup': { phone: 'More › Settings › Back Up & Move' },
   'settings:account': { phone: 'More › Settings › Account & Backup › Account', accounts: true },
-  'settings:backup': { phone: 'More › Settings › Back Up & Move' },
+  'settings:backup': { phone: 'More › Settings › Back Up & Move › Back Up & Move' },
+  'settings:deleted': { phone: 'More › Settings › Back Up & Move › Recently Deleted', shows: '.modal.settings .st-tabs [role="tab"]:has-text("Recently Deleted")' },
   'settings:about': { phone: 'More › Settings › About & Updates' },
   // The sidebar's rows and tools, by their names (Rail.jsx).
   'rail:Home': { phone: 'Home', shows: '.hm', trial: 'home' },

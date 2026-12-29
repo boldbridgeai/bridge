@@ -13,7 +13,21 @@ import { t } from '../i18n/index.js'
 
 const ID = 'new'
 const KEY = 'cc-start-draft'
-const kept = () => { const d = store.get(KEY, null); return { text: typeof d?.text === 'string' ? d.text : '', files: Array.isArray(d?.files) ? d.files.filter((f) => typeof f?.path === 'string') : [] } }
+const draftOf = (d) => ({ text: typeof d?.text === 'string' ? d.text : '', files: Array.isArray(d?.files) ? d.files.filter((f) => typeof f?.path === 'string') : [] })
+// What you had in it while New Agent has a message written for you instead (lend): { lent, text, files }.
+const ASIDE = 'cc-start-aside'
+// The draft with yours back: a message written for you goes if you left it as it was, and stays before
+// yours if you changed it.
+const joined = (d, was) => (!was ? d : { text: [d.text === was.lent ? '' : d.text, was.text].filter((x) => x.trim()).join('\n\n'), files: [...d.files, ...was.files] })
+const kept = () => {
+  const d = draftOf(store.get(KEY, null)), a = store.get(ASIDE, null)
+  if (!a) return d
+  // (Reloaded with New Agent still open.)
+  const both = joined(d, { ...draftOf(a), lent: a.lent })
+  store.set(KEY, both)
+  store.drop(ASIDE)
+  return both
+}
 // { text, files, uploading, note }: the draft, how many files are on their way, what to say.
 let now = null
 const subs = new Set()
@@ -27,6 +41,15 @@ const change = (p) => {
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
 const setDraft = (f) => { const { text, files } = f(read()); change({ text, files }) }
 const setNote = (note) => change({ note })
+// New Agent opened with a message written for you (Insights' findings): that one is in the box, and what
+// you had begun yourself is back once it closes, started or not. Returns what puts it back.
+export function lend(text) {
+  const { text: mine, files } = read()
+  const was = { lent: text, text: mine, files }
+  store.set(ASIDE, was)
+  change({ text, files: [], note: null })
+  return () => { const { text: is, files: has } = read(); store.drop(ASIDE); change(joined({ text: is, files: has }, was)) }
+}
 const setCount = (f) => change({ uploading: f(read().uploading) })
 
 // The boxes on screen: { root, caret(from, to) }.
