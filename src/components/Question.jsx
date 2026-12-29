@@ -15,8 +15,9 @@ import { shown as seen } from '../../shared/unseen.js' // (what wouldn't show as
 // past its "?" ("…one you trust? (Like your own code…"): up to the "?".
 function asked(q) {
   if (q.kind !== 'menu') return ''
+  if (q.shortcuts) return q.line || ''
   const lines = [...(q.ask || [])].reverse()
-  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || (q.shortcuts ? lines.at(-1) || '' : '')
+  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || ''
 }
 
 // The keys for an answer: an explicit shortcut key (e.g. ctrl+k), its number, or in a menu without

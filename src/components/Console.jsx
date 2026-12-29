@@ -11,7 +11,7 @@ import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
 import { expectOf, inChat, newAt } from './questionParse.js'
 import AskCard from './AskCard.jsx'
-import { useShown, Exact } from './AllOf.jsx'
+import { useMoving, useShown, Exact } from './AllOf.jsx'
 import { shown as seenAs } from '../../shared/unseen.js' // (what wouldn't show as it is, as its code)
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
@@ -504,7 +504,7 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name: agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
@@ -513,6 +513,11 @@ function QueuedMsg({ q, agent, actions }) {
     </div>
   )
 }
+
+// Held because its agent waits on an answer from you (server/promptsafe.js), as a message, or as its
+// state in the agents' list says it (Codex's own question takes a message: asks.js).
+const FOR_ANSWER = /^a question (?:is waiting|came up) for your answer$/
+const waitsOnYou = (a) => (a.asking ? a.asking.status : a.status) === 'blocked'
 
 // going: this agent's messages on their way from here or just answered (sendbox.js); queued: what
 // your computer holds for it; delivered: what it sent it lately, until the chat shows each.
@@ -949,7 +954,7 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
-function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
+function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null) // why the last answer wasn't given
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900)
@@ -967,11 +972,14 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
   const lines = plain.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^[─━\s]+$/.test(l))
   const upTo = byKey.length ? lines.findLastIndex((l) => l.trim().startsWith(byKey[0].label)) : -1
   const every = seenAs(upTo < 0 ? lines.join('\n') : lines.slice(0, upTo).map((l) => l.trim()).join('\n'))
-  const whole = useShown(q ? null : every)
+  const whole = useShown(q ? null : every, { look: data })
   const wait = !data || !whole.seen
+  const { moving, over } = useMoving(q ? newAt(q) : whole.id)
+  const onKey = (k) => { over(); press(k) }
   const why = wait ? t('Scroll to the end to answer Yes') : undefined
   const send = async (steps, picked) => {
     setBusy(true)
+    over()
     // Which question it answers, and what you picked: with your computer offline, the phone keeps
     // the answer for it, and it's only given if the same question is still waiting.
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
@@ -996,6 +1004,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
       <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Needs You') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
       {said && <p className="blocked-why" role="status">{said}</p>}
+      {moving && !said && <p className="blocked-why" role="status">{t('What it shows keeps changing, so it can\'t be read to its end here. Open in Terminal to answer.')}</p>}
       {q ? <Question key={newAt(q)} q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
           <pre {...whole.box} className={`blocked-screen ${whole.cls}`}>{whole.top}{every ? <Exact text={every} /> : t('Loading…')}{whole.end}</pre>
@@ -1316,10 +1325,13 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
+      if (way === 'steer') setFlash(r?.queued && FOR_ANSWER.test(r.reason || '') ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
-      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
+      // It waits on an answer from you: typed in now, your message would have been the answer.
+      const asks = r?.queued && FOR_ANSWER.test(r.reason || '')
+      if (asks) setFlash(t('Held, not lost: {name} is waiting for your answer. Answer it, and your message goes in after that.', { name: agent.kindLabel || agent.kind }))
+      else if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (queued or sent).
       return r || true

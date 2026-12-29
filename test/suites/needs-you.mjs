@@ -166,14 +166,22 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const n = notify.question(s)
     ok(!n?.whole && !n?.simple?.length, `Antigravity CLI: a long command that ends like ${name} has no Yes`, n)
   }
+  // An answer that begins with No and isn't one waits as a Yes does.
+  {
+    const { turnsDown } = await import('../../src/components/questionParse.js')
+    const no = (label) => turnsDown({}, { label })
+    const yes = ['No sandbox, run it anyway', 'No limit', 'No, run it without the sandbox', 'No, continue anyway', 'Cancel the sandbox and run it'].filter(no)
+    const nos = ['No', 'No, and tell Claude what to do differently (esc)', 'No, suggest changes (esc)', 'No, reject this change', 'No, don\'t run it', 'Deny', 'Reject', 'Cancel'].filter((l) => !no(l))
+    ok(!yes.length && !nos.length, 'an answer that begins with No and goes ahead isn\'t taken for a No', { yes, nos })
+  }
   // And read from its terminal, with more over it than is read for a question: a Yes only where the start of
   // its prompt is certain, whatever the lines of a command look like, and as before in a long conversation.
   {
     const askRead = await import('../../server/askread.js').then((m) => m.askRead, () => (rt, pane) => rt.read(pane, 60))
     const { itemOf } = await import('../../server/needsyou.js')
     let n = 0
-    const at = async (all) => {
-      const rt = { read: async (_p, lines) => all.slice(-lines).join('\r\n') }
+    const at = async (all, alt = false) => {
+      const rt = { read: async (_p, lines) => all.slice(-lines).join('\r\n'), modes: () => (alt == null ? null : { alt }) }
       const s = await askRead(rt, `r${n++}`), q = notify.question(s), p = parseScreen(s)
       return { inbox: itemOf({ paneId: 'p', seq: 1, status: 'blocked' }, { q })?.whole || null, notified: (q?.simple || []).filter((o) => !o.no).length, chat: (p?.options || []).filter((o) => /^yes/i.test(o.label) && !o.terminal).length, about: p?.context }
     }
@@ -194,6 +202,12 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const cmd = await at([...talk, ...agy(['npm test'])]), edit = await at([...talk, ...file(['Edit src/date.js', '  12 + one'])])
     ok(cmd.inbox === 'npm test' && cmd.notified === 1 && cmd.chat === 1 && cmd.about === 'npm test', 'Antigravity CLI: a short command late in a long conversation has its Yes in all three', cmd)
     ok(/date\.js/.test(edit.inbox || '') && edit.chat === 1, 'and a short edit', edit)
+    // On the full screen (its Alt-Screen mode) its terminal keeps nothing over what shows, so there's no
+    // telling what a long command begins with: no Yes at any size, nor where that isn't known.
+    const cut = agy([LAST, ...steps(90), H, 'ls'])
+    const full = []
+    for (const rows of [24, 40, 50, 59, 80]) for (const alt of [true, null]) { const r = await at(cut.slice(-rows), alt); if (!none(r)) full.push([rows, alt, r]) }
+    ok(!full.length && none(await at(agy(['npm test']), true)), 'Antigravity CLI on the full screen, 24 to 80 lines of it: no Yes under what may be the end of a longer command', full)
   }
 
   // An answer from a page of 3.29.4 or before, which sends the lines right over the answers and no
@@ -613,7 +627,7 @@ try {
       const sent = []
       const v = await page(b, a.url, { phone, ...(phone ? { width, height: 700 } : {}), mode: 'light', theme: 'sky', before: async (cx) => {
         await noServiceWorker(cx)
-        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60(&ask=1)?$/, (r) => r.fulfill({ json: { ansi: fake } }))
+        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60(&ask=1)?$/, (r) => r.fulfill({ json: { ansi: typeof fake === 'function' ? fake() : fake } }))
         await cx.route(/\/api\/panes\/[^/]+\/(input|keys)$/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
       } })
       await listening(v.p, 'bridge-open-agent')
@@ -656,6 +670,39 @@ try {
       const was = [await keys(), (await box.textContent()).includes(LAST)]
       await toEnd(box)
       ok(was[0] === 'Esc,\u2191,\u2193,Tab' && was[1] && /Enter/.test(await keys()), `${on}: Chat: a screen it has no card for shows every line it read, and 1, 2, 3 and Enter wait for its end`, { was, now: await keys() })
+      // With a clock on it, and a spinner: what was read stays read as they tick, and a key goes in. Another
+      // command there, even one that differs in a number, is to be read again.
+      const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
+      const ticks = (cmd) => () => ['Something this page has no card for', `  ${'\u280b\u2819\u2839\u2838'[secs() % 4]} waited ${secs()} s`, ...steps(38), cmd, '  Press enter to go on', `  ${'|/-\\'[secs() % 4]}`].join('\r\n')
+      fake = ticks('rm -rf build1')
+      await until(async () => (await box.textContent()).includes('build1'), 6000, 100)
+      await v.p.waitForTimeout(3000)
+      const first = await keys()
+      await toEnd(box)
+      await v.p.waitForTimeout(1500)
+      const looks = []
+      for (let i = 0; i < 16; i++) { looks.push(/Enter/.test(await keys())); await v.p.waitForTimeout(300) }
+      const n0 = sent.length, moved = await box.textContent()
+      await enter.click({ timeout: 4000 }).catch(() => {})
+      await v.p.waitForTimeout(300)
+      ok(!/Enter/.test(first) && looks.every(Boolean) && sent.length === n0 + 1 && sent.at(-1)?.keys?.join() === 'enter' && moved.includes('waited'), `${on}: Chat: with a clock and a spinner on such a screen, what was read to its end stays read, and Enter goes in`, { first, looks, sent: sent.slice(n0) })
+      fake = ticks('rm -rf build2')
+      await until(async () => (await box.textContent()).includes('build2'), 6000, 50)
+      const off = []
+      for (let i = 0; i < 8; i++) { off.push(/Enter/.test(await keys())); await v.p.waitForTimeout(600) }
+      ok(!off.some(Boolean), `${on}: Chat: and another command there, one number apart, is read to its end again first`, off)
+      // A line that asks yes or no: all that's over it, its own question, and only its No here.
+      fake = [LAST, ...steps(20), 'Proceed? (y/n)'].join('\r\n')
+      await until(async () => (await card.innerText().catch(() => '')).includes('Proceed?'), 6000, 100)
+      await v.p.waitForTimeout(500)
+      const yn = { on: await opts(), title: await card.locator('.q-title').innerText(), all: (await box.textContent()).includes(LAST) && (await box.textContent()).includes('step 20'), says: await card.innerText() }
+      await card.locator('.q-opt', { hasText: 'No' }).click({ timeout: 3000 }).catch(() => {})
+      await v.p.waitForTimeout(400)
+      ok(yn.on === 'No' && yn.title === 'Proceed? (y/n)' && yn.all && /Terminal/.test(yn.says) && sent.at(-1)?.steps?.[0]?.keys?.join() === 'n', `${on}: Chat: a (y/n) line shows every line over it and what it asks, with only its No: its Yes is given in the Terminal`, { yn, sent: sent.at(-1) })
+      await shot(v.p, `${tag}needs-you-chat-yn-${width || 'desktop'}`)
+      // One that's another question each second: said, with where to answer it.
+      fake = () => claude([...steps(26), `sleep ${secs()}`])
+      ok(!!(await until(async () => /keeps changing/.test(await card.innerText().catch(() => '')), 9000, 200)), `${on}: Chat: a question that keeps being another one says so, and to answer it in the Terminal`)
       ok(v.errors.length === 0, `${on}: no page errors there`, v.errors)
       await v.ctx.close()
     }

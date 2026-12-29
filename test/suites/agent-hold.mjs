@@ -55,12 +55,12 @@ ok(ASKS.every((x) => reach(x)), 'what those routes ask first comes to the hold i
 ok(/cloud\.routes\(app, \{[^\n]*hold: \(req\) => agentHold\(req\)/.test(index) && /asks\.routes\(app, \{[^\n]*hold: agentHold/.test(index), 'cloud agents and Codex\'s questions are given it')
 
 // One that acts for you: by the end of its address, or by what it calls.
-const NAMED = /\/(answer|allow|approve|confirm|consent|ai-consent|reply|send|sends|asks|prompt|queue|steer|input|keys|text|keep|pair|verify|apply|budget|push|pr|merge|shares?|questions|delegate|retry|talk|press|limit|screen|act|countdown-\w+)(\/:\w+)*$/
+const NAMED = /\/(answer|allow|approve|confirm|consent|ai-consent|reply|send|sends|asks|prompt|queue|steer|input|keys|text|keep|pair|verify|apply|budget|push|pr|merge|shares?|questions|delegate|retry|talk|press|limit|screen|act|mcp|countdown-\w+)(\/:\w+)*$/
 const CALLS = /\b(rt\.(keys|paneKeys|text)|notify\.(answer|pick)|waiting\.answer|cloud\.(approve|send|launch)|sendPrompt|sendTo|promptPane|promptSafe|tellChief|typeLine|desk\.\w*([dD]ecide|Act)|relay\.answerAsk|files\.push|pr\.create|shares\.create|aiConsent\.allow(All)?|quota\.allow|talk\.act|remote\.(answer\w*|approveCountdown)|outside\.decide|issues\.(merge|reply)|answerCheck|answerBudget|applySubagent|crashes\.send\w*|conductor\.approve|meetItems\.(approve|answer))\(/
 const actsForYou = (r) => NAMED.test(r.p) || CALLS.test(r.does)
 
 // Those that needn't ask, and why.
-const MESSAGE = 'a message, which one agent may send another as you may: never typed into a question it waits on'
+const MESSAGE = 'a message, which one agent may send another as you may: held while it waits on an answer, never typed into its question, whichever agent (promptsafe.js; message-held.mjs tries them all)'
 const START = 'starts an agent as Start does: one with Full Access is what waits'
 const YOURS = 'your own notes, meetings or files: nothing is allowed, sent out or answered'
 const LESS = 'takes something back: that never waits'
@@ -90,6 +90,8 @@ const NOT_HELD = {
   'delete /api/cloud/keys/:provider': LESS,
   'delete /api/agents/:pane/queue/:id': LESS,
   'delete /api/shares/:id': LESS,
+  'delete /api/mcp/:name': LESS,
+  'all /mcp': 'another app\'s tools here, with its own key: what it suggests waits in Needs You (mcptools.js)',
   'delete /api/ai-consent/:id': LESS,
   'post /api/remote/live/countdown-cancel': LESS,
   'post /api/remote/countdown-cancel': LESS,
@@ -119,6 +121,9 @@ const src = (f) => fs.readFileSync(path.join(ROOT, 'server', f), 'utf8')
 const remote = src('remote.js'), pilot = src('screenpilot.js')
 ok(/function answer\(id, allow\) \{[\s\S]{0,260}?if \(allow\) widen\(\)/.test(remote) && /function approveOf\([\s\S]{0,900}?if \(here\) widen\(\)/.test(remote) && /if \(here\) \{ if \(change\) remote\.widen\?\.\(\); return \}/.test(pilot)
   && /function steer\([\s\S]{0,120}?mayUse\(s, req, \{ change: true \}\)/.test(pilot) && /function confirm\([\s\S]{0,120}?mayUse\(s, req, \{ change: approve === true \}\)/.test(pilot) && /if \(pk\) macAsk\(req/.test(index) && /const macAsk = \(req, what\) => \{ if \(!personOf\(req\)\)/.test(index), 'those said to ask it themselves do')
+// (And a message is what that says: each of its ways in goes through the look for a question.)
+const safe = src('promptsafe.js')
+ok(/if \(atQuestion\(agent\)\) throw new NotAtPrompt\(WAITS\)/.test(safe) && /if \(atQuestion\(agent\)\) return /.test(bodyOf('holdFor')) && !/\brt\.prompt\(/.test(index), 'a message to one that waits on an answer is held, and nothing in the server types one in past that look')
 // The check itself: a route like these with no hold is found.
 const made = [{ id: 'post /api/x/:id/approve', p: '/api/x/:id/approve', does: 'wrap((req) => x.approve(req.params.id)))' }, { id: 'post /api/x/go', p: '/api/x/go', does: 'wrap((req) => cloud.approve(x, req.body.key)))' }]
 ok(made.every((r) => actsForYou(r) && !held(r)) && held({ does: 'wrap((req) => { agentHold(req); return x() }))' }) && !held({ does: 'wrap((req) => ({ canOk: !!personOf(req, { look: true }) })))' }), '(a new one with no hold is told, by its address or by what it calls)')
@@ -167,6 +172,15 @@ try {
   someone = true
   const yes = await call(APPROVE, { pane: waits }, { key: 'use_1' })
   ok(asked === 1 && yes.code !== 'agentScreen', 'with someone here, its Allow is taken up', yes)
+
+  // An MCP server added: its command would start with every later session of your agents'.
+  const { mcpRoutes } = await import(path.join(ROOT, 'server', 'mcp.js'))
+  someone = false
+  mcpRoutes(app, { installed: () => { throw new Error('looked for agents') }, hold: () => { if (!someone) throw Object.assign(new Error('An agent is using this screen'), { status: 403, code: 'agentScreen' }) } })
+  const add = await call('post /api/mcp', {}, { name: 'notes', transport: 'stdio', command: 'npx notes' })
+  someone = true
+  const added = await call('post /api/mcp', {}, {})
+  ok(add.status === 403 && add.code === 'agentScreen' && added.status === 502, 'adding an MCP server waits for someone here too', { add, added })
 
   const notify = await import(path.join(ROOT, 'server', 'notify.js'))
   let did = 0

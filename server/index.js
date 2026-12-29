@@ -89,7 +89,7 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied, atQuestion, WAITS } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
@@ -2733,10 +2733,14 @@ const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null
 // works (it would fold what's typed in now into one message with whatever else comes, or take it
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
 // in, before its screen says so. A side question (/btw) goes in now: it's answered while it works.
+// And while it waits on an answer from you.
 const holdFor = (paneId, agent, text) => {
   if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
   if (agent?.reopening) return 'working' // (it goes once it's back)
   if (agent?.gone) return null // (nothing to wait for: sending says it has stopped)
+  // (Waiting on your answer, a permission say: what's typed in would be the answer, its Enter a yes. So
+  // for every agent, whatever the message is and whoever sends it, until it's answered.)
+  if (atQuestion(agent)) return signedOut.of(paneId) && !queue.isLogin(text) ? 'signin' : WAITS
   // (Held till its account is signed in again, while its own check says it isn't: signins.js. /login is
   // how to sign in from its terminal, so it goes.)
   if (signedOut.of(paneId) && agent?.status !== 'working') return queue.isLogin(text) ? null : 'signin'
@@ -3209,10 +3213,10 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
       if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
-      if (agent && !agent.reopening && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
+      if (agent && !agent.reopening && !atQuestion(agent) && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
       const item = queue.add(pane, text, { now: true, cid, asks: !!want })
       screenUse.hold(item.id, want)
-      return { agent, r: { ...item, now: true, queued: true, position: queue.placeOf(pane, item.id) } }
+      return { agent, r: { ...item, now: true, queued: true, ...(atQuestion(agent) ? { reason: WAITS } : {}), position: queue.placeOf(pane, item.id) } }
     })
     pushFleet()
     if (req.body?.typed && agent) { youDid(req, 'messages', text); noteTyped(req.body, agent); touched(agent.paneId, agent) }
@@ -4141,7 +4145,7 @@ async function tellChief(text, { thread = null, same = false } = {}) {
   try {
     // One at a time into it, as from the message box (onPane, holdFor).
     return await onPane(mate.paneId, async () => {
-      if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
+      if (holdFor(mate.paneId, mate, text)) return held()
       await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
       await promptSafe(rt, mate.paneId, told(mate, text), mate)
@@ -4162,7 +4166,7 @@ async function tellChief(text, { thread = null, same = false } = {}) {
 async function handTo(paneId, text) {
   return onPane(paneId, async () => {
     const agent = await findAgent(paneId)
-    if (agent.status === 'blocked' || holdFor(paneId, agent, text)) {
+    if (holdFor(paneId, agent, text)) {
       const item = queue.add(paneId, text)
       pushFleet()
       return { queued: true, id: item.id }
@@ -4398,6 +4402,9 @@ rt.whenInterrupted?.((paneId, why) => {
   queue.add(paneId, `${CARRY_ON[why] || CARRY_ON.restart} Carry on from where you left off. Anything you had running in the background (subagents, shells, servers) stopped too, so start it again if you still need it.`, { now: true })
   pushFleet()
 })
+// An agent's first message, held because it asks something as it starts (its folder's trust): it goes
+// first, once that's answered.
+rt.onHeld?.((paneId, text) => { queue.add(paneId, text, { now: true }); pushFleet() })
 // A CLI started with a pinned model that exited immediately blaming the model name: builtin.js
 // retried it on its default model, so update the remembered pick and refresh the fleet view.
 rt.onModelFallback?.((a) => {
@@ -10052,7 +10059,7 @@ app.delete('/api/llm', wrap(async (req) => {
   return llmView()
 }))
 providerRoutes(app, { cfg, installed })
-mcpRoutes(app, { cfg, installed })
+mcpRoutes(app, { cfg, installed, hold: agentHold })
 
 // ---------- Bridge AI as an MCP server (mcpServer.on: off until you turn it on) ----------
 // Other apps (Claude Code, Claude Desktop, Cursor, Codex) reach your boards, Studio files in your
@@ -10069,8 +10076,9 @@ const mcpTools = makeMcpTools({
   // As a message from the app is: typed in now, or held until the agent is free.
   deliver: (pane, text) => onPane(pane, async () => {
     const agent = await findAgent(pane)
-    if (holdFor(pane, agent, text)) { queue.add(pane, text, {}); pushFleet(); return { queued: true } }
-    return sendPrompt(pane, text, agent)
+    if (holdFor(pane, agent, text)) { queue.add(pane, text, {}); pushFleet(); return { queued: true, waits: atQuestion(agent) } }
+    const r = await sendPrompt(pane, text, agent)
+    return { ...r, waits: r.reason === WAITS }
   }),
 })
 // Who's calling, as it says (shown, never trusted for anything).
@@ -11740,9 +11748,9 @@ app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {
 }))
 // ...and a change it proposes as a pull request, whole, to read before you approve it.
 app.get('/api/bots/questions/:id/change', botsGuard, wrapBot((req) => {
-  const diff = desk.changeDiff(req.params.id)
-  if (diff == null) throw Object.assign(new Error('That change isn\'t kept any more'), { status: 404 })
-  return { diff }
+  const c = desk.changeDiff(req.params.id)
+  if (!c) throw Object.assign(new Error('That change isn\'t kept any more'), { status: 404 })
+  return c
 }))
 app.post('/api/bots/:id/writes/:cid/undo', botsGuard, wrapBot((req) => { botsSaid(req, 'undo a change a bot made'); return desk.undoWrite(recordOr404(req.params.id).id, String(req.params.cid), { via: 'app', ...changedBy(req) }) }))
 // Your decision about a run at its time limit, from Needs You (on a computer, or the phone through

@@ -473,10 +473,12 @@ function answered(a, chief) {
   // Nothing of it here, and nothing on its way: said, with its chat a click away, never waited for on
   // and on. (Asking you something: at once.)
   if (!a.found || !a.texts.length) {
-    const asks = a.found && chief?.status === 'blocked'
+    // (Held for it while it waits on your answer: said too, never that it's finishing something.)
+    const held = !!chief?.queued && !a.found
+    const asks = (a.found || held) && chief?.status === 'blocked'
     turn.quiet = working || chief?.queued ? 0 : turn.quiet || Date.now()
     if (asks || (turn.quiet && Date.now() - turn.quiet > (turn.started ? START_MS : LOST_MS))) {
-      noAnswer(asks ? t('The Chief of Staff needs an answer from you in its chat.')
+      noAnswer(asks && held ? t('The Chief of Staff needs an answer from you in its chat first. What you said goes to it after that.') : asks ? t('The Chief of Staff needs an answer from you in its chat.')
         : a.found ? t('The Chief of Staff stopped before it answered. Its chat says why.') : t('Its answer couldn\'t be read here. It\'s in its chat.'))
       return
     }
