@@ -68,7 +68,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Bridge AI keeps its Dock icon and its menus** on a Mac when dictation, Ask From Any App, the floating meeting card or another small window opens over other apps.
 - **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
 - **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
-- **A message to an agent that's waiting for your answer** is held until you've answered, for every agent, and Chat says so. It could be taken for a yes.
+- **A message to an agent that's waiting for your answer** is held until you've answered, for the questions Bridge AI knows, and Chat says so. It could be taken for a yes. **Send Anyway** sends one that's held where Chat has no card for the question, in the app or on your phone.
 - **In Chat, a (y/n) question** shows the lines above it. No is answered there, Yes in the Terminal. Antigravity CLI's commands in Alt-Screen are approved in the Terminal too.
 - **What you've read to the end** in Chat stays read while a clock or a spinner on the agent's screen changes.
 - **A bot's change too long to show whole** can't be approved in Needs You: ask the bot for smaller parts.
