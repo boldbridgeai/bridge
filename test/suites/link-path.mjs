@@ -79,7 +79,7 @@ try {
       const f = l.j?.id ? await send(fetch, {})(`/meetings/${M}/links/${l.j.id}/file`) : null
       ok(l.status === 200 && /Halvorsen/.test(f?.text || ''), 'a file in the home folder still is, and downloads', [l, f])
     }
-    const [seen, not] = [await tab(`/agents/home/file?path=${encodeURIComponent('Work/Brief.md')}`), await tab(`/agents/${encodeURIComponent(`place:${place}`)}/file?path=${encodeURIComponent(inTop(secret))}`)]
+    const [seen, not] = [await tab(`/agents/home/file?path=${encodeURIComponent('Work/Brief.md')}`), await tab(`/agents/${encodeURIComponent(`place:${place}`)}/file?path=${encodeURIComponent(inTop(secret))}`)] // private-ok: a route's own path, not a home folder
     ok(/Halvorsen/.test(seen.text) && not.status >= 400 && !/Quillfeather/.test(not.text), 'the same ones Files opens, and keeps out of, for that tab', [seen, not])
   })
 
