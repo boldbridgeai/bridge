@@ -470,7 +470,7 @@ function LiveActivity({ paneId, local = null }) {
 
 // A message waiting for the agent to be free, in the order they'll go: change it or take it back
 // until it goes. Changing it holds the agent's messages until you're done (two minutes at most).
-function QueuedMsg({ q, agent, actions }) {
+function QueuedMsg({ q, agent, actions, next = false }) {
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const ready = !!q.id && !q.sending && !q.local
@@ -490,6 +490,12 @@ function QueuedMsg({ q, agent, actions }) {
   // Enter as in the message box (src/enter.js), saving the change: from the end of it, or ⌘Enter. A
   // phone's keyboard on the screen makes a new line, as before, and Save saves.
   const enter = useEnter(draft, () => { if (!busy) save() }, { onScreen: 'newline' })
+  // Send Anyway, on the next to go: held for a question that has no card here to answer it on. The
+  // server says whether it's offered (never to a browser tab), and asks who it is again when it's pressed.
+  const stuck = next && ready && !q.failed && !q.pick && !editing && !isWorking(agent) && (waitsOnYou(agent) || !!q.why)
+  const { data: anyway } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/queue/anyway`, 2000, { enabled: stuck })
+  const name = agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind
+  const sendAnyway = async () => { setBusy(true); await actions.anyway(q.id); setBusy(false) }
   return (
     <div ref={ref} className={`msg user queued ${editing ? 'editing' : ''}`}>
       <div className="msg-text">
@@ -504,11 +510,11 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name: agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button>{stuck && anyway?.offer && <><button className="link" disabled={busy} onClick={sendAnyway}>{t('Send Anyway')}</button><small className="queued-anyway">{t('What\'s typed could answer a question on {name}\'s screen.', { name })}</small></>}</>}
       </div>
     </div>
   )
@@ -517,7 +523,8 @@ function QueuedMsg({ q, agent, actions }) {
 // Held because its agent waits on an answer from you (server/promptsafe.js), as a message, or as its
 // state in the agents' list says it (Codex's own question takes a message: asks.js).
 const FOR_ANSWER = /^a question (?:is waiting|came up) for your answer$/
-const waitsOnYou = (a) => (a.asking ? a.asking.status : a.status) === 'blocked'
+// (takes: it says so with nothing to answer, its box free, and takes a message.)
+const waitsOnYou = (a) => !a.takes && (a.asking ? a.asking.status : a.status) === 'blocked'
 
 // going: this agent's messages on their way from here or just answered (sendbox.js); queued: what
 // your computer holds for it; delivered: what it sent it lately, until the chat shows each.
@@ -898,7 +905,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
-        {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
+        {held.map((q, i) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} next={i === 0} />)}
       </div>
       {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
       {left && (
@@ -1367,6 +1374,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
     remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
+    anyway: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}/anyway`, { method: 'POST', body: {} }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {

@@ -89,7 +89,7 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied, atQuestion, WAITS } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied, atQuestion, leftInBox, WAITS } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
@@ -207,7 +207,7 @@ import { makeMcp, connection, MODERN, LEGACY } from './mcpproto.js'
 import * as notify from './notify.js'
 import { askRead } from './askread.js'
 import * as terminalCode from './terminalcode.js'
-import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
+import { parseScreen, sameQuestion, inChat } from '../src/components/questionParse.js'
 import * as push from './push.js'
 import * as phone from './phone.js'
 import * as relay from './relay.js'
@@ -2652,6 +2652,14 @@ async function chiefPane(pane) {
 // from then on, as one sent from Chat is (sent: the steps as you made them, drafts.js yourLines).
 const MINE = new Set(['person', 'page'])
 async function typesIn(who, pane, steps, type, sent = steps) {
+  // (An Enter on a held message's words, left in its box when a question came up, sends them: that message
+  // has gone, and isn't typed in again.)
+  const left = origin.entered(steps) ? await leftInBox(rt, pane) : null
+  const r = await typesFrom(who, pane, steps, type, sent)
+  left?.().then((text) => { const it = text && queue.went(pane, text); if (it) { screenUse.forget(it.id); wentIn.set(pane, Date.now()); pushFleet() } }).catch((e) => console.log(`A held message sent from its box: ${e.message}`))
+  return r
+}
+async function typesFrom(who, pane, steps, type, sent) {
   if (!MINE.has(who)) {
     if (!(await chiefPane(pane))) return type('bridge')
     return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type('bridge') })
@@ -2715,7 +2723,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
   } catch (e) {
     if (e.code !== 'not_at_prompt') throw e
     // Hold it and send when the input box is back (the queue checks before each try).
-    const item = queue.add(paneId, text, { cid, asks: !!want })
+    const item = queue.add(paneId, text, { cid, asks: !!want, why: e.reason })
     screenUse.hold(item.id, want)
     pushFleet()
     return { ok: true, queued: true, reason: e.reason, id: item.id, position: queue.placeOf(paneId, item.id) }
@@ -3282,6 +3290,27 @@ const autoHandoff = makeAutoHandoff({
   spaceOf: spaceAccountsOf,
 })
 asks.routes(app, { wrap, findAgent, hold: agentHold, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
+
+// One held for an agent, put in: in its typing lock, with what it was held with (deliver, Send Anyway).
+const putIn = (id, text, a, item, { anyway = false } = {}) => onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
+// Send Anyway, on a message held for a question Chat has no card for: yours only, in Bridge AI's own window
+// or on a phone paired with this computer (personOf), as what's typed could answer that question. Where
+// Chat has its card, the answer is there. look: whether it's offered, to whoever asks.
+const cardFor = async (a) => atQuestion(a) && !!inChat(parseScreen(await askRead(rt, a.paneId, { fresh: true })))
+const maySendAnyway = async (a) => !!a && !a.gone && !a.reopening && !a.cantReopen && a.status !== 'working' && !signedOut.of(a.paneId) && !(await cardFor(a))
+app.get('/api/agents/:pane/queue/anyway', wrap(async (req) => ({ offer: !!personOf(req, { look: true }) && await maySendAnyway(await findAgent(req.params.pane).catch(() => null)) })))
+app.post('/api/agents/:pane/queue/:id/anyway', wrap(async (req) => {
+  const { pane, id } = req.params
+  if (!personOf(req)) throw Object.assign(new Error(`A held message is sent anyway ${yourPlace()}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  const a = await findAgent(pane).catch(() => null)
+  if (!(await maySendAnyway(a))) throw Object.assign(new Error('It can\'t be sent anyway just now: answer what the agent asks, or wait until it\'s free.'), { status: 409, code: 'not_now' })
+  const it = queue.held(pane, id)
+  if (it?.pick) throw Object.assign(new Error('A model change waits until the agent is free.'), { status: 409, code: 'not_now' })
+  await queue.send(pane, id, a, (p, text, agent, item) => putIn(p, text, agent, item, { anyway: true }))
+  touched(pane, a)
+  for (const ms of [0, 150, 700, 1600]) setTimeout(pushFleet, ms)
+  return { ok: true }
+}))
 
 // ---------- From an issue to merged (issues.js) ----------
 // A message to an agent as one typed in goes: now, or held behind what's queued or while it works.
@@ -4318,7 +4347,7 @@ async function lookAtFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f

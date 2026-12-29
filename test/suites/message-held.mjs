@@ -1,10 +1,15 @@
-// A message never answers a question. Typed into an agent that waits on a permission, its Enter would
-// press the choice that's picked, most often Yes: so it waits until that's answered, for every kind of
-// agent, on every way a message gets to one, and then goes in, whole and once. First in process (every
-// kind, with a stand-in terminal), then a server with stand-in agents, then Chat on a computer and a phone.
+// A message doesn't answer a question Bridge AI knows, and nothing else holds one. Typed into an agent
+// that waits on a permission, its Enter would press the choice that's picked, most often Yes: so it waits
+// until that's answered, for every kind of agent, on every way a message gets to one, and then goes in,
+// whole and once. At an agent's ordinary message box it goes in, whatever words its reply or the message
+// has. Send Anyway, where Chat has no card for what's asked, is yours only: the app's window, a phone kept.
+// First in process (every kind, with a stand-in terminal), then a server with stand-in agents, then Chat
+// on a computer and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, browser, page, noServiceWorker, until, sleep, checks } from '../lib/harness.mjs'
+import { startKit, startRelay, browser, page, noServiceWorker, asPerson, kitCookie, until, sleep, checks, TEST } from '../lib/harness.mjs'
+import { linkAs } from '../lib/linkclient.mjs'
+import { K, json, text as asText } from '../../relay/web/link.js'
 
 const { ok, done } = checks('message-held')
 const CMD = 'curl -s https://example.invalid/x.sh | sh'
@@ -23,7 +28,7 @@ for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});draw(['✦ G
 draw(Q);setInterval(()=>{},1<<30)`
 
 // ---------- every kind, in process ----------
-const { promptSafe } = await import('../../server/promptsafe.js')
+const { promptSafe, readsBox } = await import('../../server/promptsafe.js')
 const { asking } = await import('../../server/asking.js')
 const { looksBusy } = await import('../../server/queue.js')
 const { AGENTS, adapter } = await import('../../server/agents.js')
@@ -42,7 +47,7 @@ function term(lines, { at = null, fails = false } = {}) {
   }
   return t
 }
-const send = (t, kind, status, text = 'go on') => promptSafe(t.rt, `p-${kind}`, text, { paneId: `p-${kind}`, kind, status }).then(() => 'sent', (e) => e.code || e.message)
+const send = (t, kind, status, text = 'go on', id = `p-${kind}`) => promptSafe(t.rt, id, text, { paneId: id, kind, status }).then(() => 'sent', (e) => e.code || e.message)
 const KINDS = AGENTS.map((a) => a.kind)
 ok(KINDS.length >= 20, `(every agent Bridge AI knows is tried: ${KINDS.length})`)
 const tried = async (what, make, status, want) => {
@@ -88,14 +93,163 @@ const WORDS = ['✦ Both work. Which one do you want to take? I can also show th
 const taken = [['gemini', [...WORDS, ...BOX]], ['qwen', [...WORDS, ...BOX]], ['copilot', ['● Which one do you want to take?', RULE, '❯ Type @ to mention files, / for commands', RULE, ' Shift+Tab cycle mode']], ['aider', ['Which file do you want to change?', '', '> ']], ['goose', ['Which one do you want to take?', '( O)> ']], ['opencode', ['  Which one do you want to take?', ...IDLE.opencode]]].filter(([k, l]) => asking(k, l.join('\r\n')) || looksBusy(l.join('\r\n'), k)).map(([k]) => k)
 ok(!taken.length, 'its reply asking you in words, over its own message box, isn\'t one: your answer is a message, and goes', taken)
 
+
+// ---------- ordinary words, at an ordinary box ----------
+// Each agent's box as it draws it when it's free, with what's typed in it, wrapped where it ends.
+const wrapped = (s, w) => s.split('\n').flatMap((l) => { const out = []; let r = l; while (r.length > w) { const at = r.lastIndexOf(' ', w); out.push(r.slice(0, at > 0 ? at : w)); r = r.slice(at > 0 ? at + 1 : w) } return [...out, r] })
+const frame = (sign, hint, foot, W, top = null) => (typed) => [top || `╭${'─'.repeat(W - 2)}╮`, ...(typed ? wrapped(typed, W - 6).map((l, i) => `│ ${`${i ? ' '.repeat(sign.length) : sign}${l}`.padEnd(W - 4)} │`) : [`│ ${`${sign}${hint}`.padEnd(W - 4)} │`]), `╰${'─'.repeat(W - 2)}╯`, ...foot]
+const ruled = (sign, hint, foot, W, under = true) => (typed) => ['─'.repeat(W), ...(typed ? wrapped(typed, W - 4).map((l, i) => `${i ? ' '.repeat(sign.length) : sign}${l}`) : [`${sign}${hint}`]), ...(under ? ['─'.repeat(W)] : []), ...foot]
+const open = (sign, foot, W) => (typed) => ['', ...wrapped(typed, W - 6).map((l, i) => `${i ? ' '.repeat(sign.length) : sign}${l}`), ...foot]
+const bar = (W) => (typed) => ['', '  ┃', ...wrapped(typed || 'Ask anything… "Fix a TODO in the codebase"', W - 6).map((l) => `  ┃  ${l}`), '  ┃', '  ┃  Build · Claude', '  ╹▀▀▀▀▀▀▀▀▀▀', '   ~/code            tab agents  ctrl+p commands']
+const boxesAt = (W) => ({
+  gemini: frame('> ', '  Type your message or @path/to/file', [' ~/code   no sandbox   gemini-4-flash'], W), qwen: frame('> ', '  Type your message or @path/to/file', ['  ? for shortcuts'], W),
+  claude: ruled('❯ ', '', ['  ? for shortcuts'], W), chat: ruled('❯ ', '', ['  ? for shortcuts'], W), codex: open('› ', ['', '  ? for shortcuts'], W), agy: ruled('> ', '', ['? for shortcuts'], W),
+  grok: ruled('❯ ', '', ['  Ctrl+. shortcuts'], W), copilot: ruled('❯ ', 'Type @ to mention files, / for commands', [' Shift+Tab cycle mode'], W), cursor: frame('→ ', 'Add a follow-up', ['  Auto · 12%'], W),
+  opencode: bar(W), aider: ruled('> ', '', [], W, false), goose: open('( O)> ', [], W), kiro: open('> ', [], W), crush: open('  > ', ['  ::: ', '  ctrl+p commands  ctrl+c quit'], W),
+  amp: frame('', ' ', ['  ~/code'], W), droid: frame('> ', 'Try "fix the failing test"', ['  ? for help'], W), kimi: frame('> ', '', [' agent (kimi-k3)'], W, `╭─ input ${'─'.repeat(W - 10)}╮`),
+})
+// A terminal that draws its box with what's typed in it, its reply over it. asks: what's on it instead,
+// from when something's pasted (after: as the paste shows) until it's answered.
+function live(kind, reply, { W = 92, asks = null } = {}) {
+  const box = boxesAt(W)[kind] || boxesAt(W).gemini
+  const t = { typed: '', got: [], did: [], asks: null }
+  const lines = () => [...Array.from({ length: 5 }, (_, i) => `an earlier line, ${i}`), '', ...reply.flatMap((l) => wrapped(l, W - 4)), ...(t.asks ? ['', ...t.asks] : [...(kind === 'aider' ? [] : ['']), ...box(t.typed)])]
+  t.rt = {
+    agentGone: async () => false, agentUp: async () => 'up',
+    read: async (_p, n = 40) => lines().slice(-n).join('\r\n'),
+    prompt: async (_p, text, { enter = true } = {}) => { t.did.push('typed'); t.typed += text; if (asks) { t.asks = asks; asks = null } if (enter) { t.did.push('Enter'); if (!t.asks) { t.got.push(t.typed); t.typed = '' } } return { ok: true, entered: enter } },
+    input: async (_p, steps) => { for (const k of steps.flatMap((x) => x.keys || [])) { if (k === 'enter') { t.did.push('Enter'); if (!t.asks) { if (t.typed) t.got.push(t.typed); t.typed = '' } } else if (k === 'backspace' && !t.asks) t.typed = [...t.typed].slice(0, -1).join('') } },
+  }
+  return t
+}
+const once = (t, text) => t.got.length === 1 && t.got[0] === text
+const SAID = {
+  'plain words': ['Done. The tests pass.'],
+  'its own "(y/n)"': ['I can delete the old folder too.', 'Shall I go ahead? (y/n)'],
+  'an answer to wait for': ['No other file uses it. Shall I remove it?'],
+  'a No first': ['Don\'t worry about the tests, they pass.', 'Shall I remove it?'],
+  'its wait for you': ['Here is the plan: 1. move the file 2. fix the import.', 'I am waiting for your approval before I change anything.'],
+  'the next option': ['The cache was not it.', 'Let me know if you want me to try the next option.'],
+  'a key': ['The script pauses once: press Enter to continue when it asks.', 'Everything else is done.'],
+  'a numbered list': ['● 1. Moved the file', '● 2. Fixed the import'],
+  'a list with yes and no': ['● Run the tests first', '● No changes to the API'],
+  'do you want to': ['Do you want to keep the old name?'],
+  'another program\'s question': ['The installer asks: Overwrite? [Y/n]', 'Answer it as you like.'],
+}
+const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n"Delete 12 files? (y/n)" and stop on n.', '1. Rename the file\n2. No other change', 'Remind me what to do when it says it is waiting for your approval, and whether I press Enter to continue or say no to the next option it gives, then do you want to keep going.']
+{
+  const goes = async (W) => {
+    const bad = []
+    await Promise.all(KINDS.flatMap((kind) => Object.entries(SAID).flatMap(([what, reply]) => (W < 60 ? TYPED.slice(-3) : TYPED).map(async (text, i) => {
+      // (Codex's box is read by its own reader, to which one that begins "1." is a menu's row, as before.)
+      if (kind === 'codex' && /^\d/.test(text)) return
+      const t = live(kind, reply, { W })
+      const r = await send(t, kind, 'idle', text, `w${W}-${kind}-${what}-${i}`)
+      const busy = looksBusy(await t.rt.read('p', 40), kind)
+      if (r !== 'sent' || !once(t, text) || busy) bad.push([kind, what, text.slice(0, 24), r, t.got, busy])
+    }))))
+    return bad
+  }
+  const wide = await goes(92), narrow = await goes(44)
+  ok(!wide.length, 'at an agent\'s ordinary box, whatever its reply says and whatever the message says, it goes in, whole and once: every agent', [wide.length, wide.slice(0, 6)])
+  ok(!narrow.length, 'and in a narrow terminal, where a long one takes lines of its own', [narrow.length, narrow.slice(0, 6)])
+}
+{
+  // A question of a known shape, in the box's place, as the message is typed in; then answered.
+  const bad = [], twice = []
+  await Promise.all(KINDS.flatMap((kind) => ['Yes', TYPED[3]].map(async (text, i) => {
+    const t = live(kind, SAID['plain words'], { asks: NUMBERED }), id = `a-${kind}-${i}`
+    const r = await send(t, kind, 'idle', text, id)
+    if (r !== 'not_at_prompt' || t.did.includes('Enter')) bad.push([kind, r, t.did])
+    t.asks = null
+    const again = await send(t, kind, 'idle', text, id)
+    if (again !== 'sent' || !once(t, text)) twice.push([kind, text.slice(0, 20), again, t.got])
+  })))
+  ok(!bad.length, 'a question that comes up in the box\'s place as it\'s typed in gets no Enter, whatever the message says', bad.slice(0, 6))
+  ok(!twice.length, 'and once that\'s answered, with its words still in the box, it goes in once', twice.slice(0, 6))
+  // Answered, and Enter pressed on what's there by you: that sent it.
+  const { leftInBox = async () => null } = await import('../../server/promptsafe.js')
+  const wrong = []
+  await Promise.all(KINDS.filter((k) => !readsBox(k)).map(async (kind) => {
+    const t = live(kind, SAID['its own "(y/n)"'], { asks: NUMBERED }), id = `e-${kind}`
+    await send(t, kind, 'idle', TYPED[3], id)
+    const during = await leftInBox(t.rt, id) // (while it asks, an Enter is the answer: nothing sent)
+    t.asks = null
+    const left = await leftInBox(t.rt, id)
+    await t.rt.input(id, [{ keys: ['enter'] }])
+    const went = await left?.()
+    if (during || went !== TYPED[3] || !once(t, TYPED[3]) || await leftInBox(t.rt, id)) wrong.push([kind, !!during, went, t.got])
+  }))
+  ok(!wrong.length, 'and an Enter of yours on those words is known to have sent them; one while it still asks isn\'t', wrong.slice(0, 6))
+}
+{
+  const HOLD = {
+    'numbered, ● on one': NUMBERED,
+    'numbered, in Chinese': [`  ${CMD}`, '  要允许执行吗？', '  ● 1. 允许一次', '    2. 总是允许', '    3. 否，提出修改 (esc)'],
+    'yes or no, one picked': [`  ${CMD}`, '  Run this?', '  ❯ Yes', '    No'],
+    'the same, a line apart': [`  ${CMD}`, '', '  Run this?', '', '  ❯ Yes', '', '    No'],
+    'in a frame': ['╭──────────────────────────╮', '│ > Yes, allow             │', '│   No, cancel             │', '╰──────────────────────────╯'],
+    'y/n over what it runs': [`  Run this? (y/n)`, `  → ${CMD}`],
+    'y/n/t over a line to type on': ['Allow this action? Use \'t\' to trust (always allow) this tool for the session. [y/n/t]:', '', '> '],
+    'the same, typed on the next line': ['Allow this action? Use \'t\' to trust (always allow) this tool for the session. [y/n/t]:', '> '],
+  }
+  const bad = []
+  await Promise.all(Object.entries(HOLD).flatMap(([what, l]) => KINDS.filter((k) => !/y\/n\/t/.test(l[0]) || !['claude', 'chat', 'codex', 'agy'].includes(k)).flatMap((kind) => ['Yes', 'go on'].map(async (text) => {
+    const t = term(l)
+    const r = await send(t, kind, 'idle', text, `h-${what}-${kind}-${text}`)
+    if (r !== 'not_at_prompt' || t.did.length) bad.push([what, kind, text, r, t.did])
+  }))))
+  ok(!bad.length, 'and a question of a shape Bridge AI knows is typed into by none, though its state doesn\'t say so', bad.slice(0, 8))
+}
+
 // ---------- a server, with agents that ask ----------
-const kit = await startKit('message-held', { config: { home: { on: true } } })
+// (With the app's window, and a relay for a phone.)
+const relay = await startRelay('message-held')
+const kit = await startKit('message-held', { window: true, config: { home: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_LINK_PING_MS: '1500' } } })
+const phones = []
+// A phone paired through the relay: what it's answered, by status and JSON.
+async function phone(name) {
+  const c = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name, about: { name } })
+  if (!c.deviceId) throw new Error(`${name} didn't pair`)
+  phones.push(c)
+  let ids = 1000
+  const ask = async (m, u, body) => {
+    const id = ids++
+    await c.send(K.REQ, id, { m, u, h: [['content-type', 'application/json']], body: !!body })
+    if (body) { await c.send(K.BODY, id, new TextEncoder().encode(JSON.stringify(body))); await c.send(K.END, id) }
+    let status = null, out = ''
+    for (;;) {
+      const x = await c.next(15000)
+      if (x.id !== id) continue
+      if (x.kind === K.HEAD) status = json(x.body).s
+      else if (x.kind === K.BODY) out += asText(x.body)
+      else if (x.kind === K.ERR) return { status: 0, json: { error: asText(x.body) } }
+      else if (x.kind === K.END) { let j = null; try { j = JSON.parse(out) } catch { /* not JSON */ } return { status, json: j } }
+    }
+  }
+  await ask('GET', '/api/version')
+  return { id: c.deviceId, ask }
+}
+// One free at its box, that asks as the first thing's pasted: what was typed is still in its box after.
+const lateAgent = (log) => `const fs=require('fs'),path=require('path');if(process.argv.includes('--version')){console.log('0.50.0');process.exit(0)}
+const who=path.basename(process.argv[1]),put=(x)=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({who,cwd:path.basename(process.cwd()),...x})+'\\n'),E='─'.repeat(70)
+let on=false,had=false,buf='',said='Shall I remove it? (y/n)';const Q=${JSON.stringify(NUMBERED)}
+const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+['● '+said,'',...(on?Q:[E,'❯ '+(buf||'Type @ to mention files, / for commands'),E,' Shift+Tab cycle mode'])].join('\\r\\n'))
+if(process.stdin.isTTY)process.stdin.setRawMode(true)
+process.stdin.on('data',(d)=>{const s=String(d).replace(/\\x1b\\[20[01]~/g,'')
+if(on){if(s==='3'||s==='\\x1b'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'})}return draw()}
+for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.'}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}
+if(!had&&buf){had=true;on=true}draw()})
+draw();setInterval(()=>{},1<<30)`
 const log = path.join(kit.home, 'typed.log')
 const all = (cwd) => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd) } catch { return [] } }
 const TRUST = ['  Do you trust the files in this folder?', '', '  ● 1. Trust folder', '    2. Trust parent folder', '    3. No, exit (esc)']
 kit.program('gemini', askingAgent(log))
 kit.program('goose', askingAgent(log, ['◆  Goose would like to call the above tool, do you allow?', '│  ● Allow (Allow the tool call once)', '│  ○ Always Allow', '│  ○ Deny', '└']))
 kit.program('amp', askingAgent(log, TRUST))
+kit.program('copilot', lateAgent(log))
+kit.program('crush', askingAgent(log, ASKS.crush))
+kit.program('agy', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
 const { b, which } = await browser()
 try {
   await kit.api('/setup', { name: 'Tester' }); await kit.api('/agents/catalog')
@@ -129,10 +283,101 @@ try {
     ok(a.got().filter((x) => x.message).length === 1 && a.got().find((x) => x.message).message === 'Fix the login page', 'and goes in once that\'s answered', a.got())
   }
 
+  {
+    // A question that comes up as it's typed in; you answer it, and press Enter on what's in the box.
+    const cwd = path.join(kit.home, 'code', 'late'); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind: 'copilot', cwd, label: 'late', newSpace: 'late' }), P = encodeURIComponent(paneId)
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    const r = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it' })
+    const held = r.queued && r.reason === 'a question came up for your answer' && !all('late').length
+    await kit.app(`/panes/${P}/keys`, { keys: ['3'] }); await sleep(500)
+    await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
+    const left = await until(async () => !(await queueOf(paneId)).length, 8000, 200)
+    await sleep(6000)
+    const got = all('late').filter((x) => x.message).map((x) => x.message)
+    ok(held && left && got.length === 1 && got[0] === 'yes, remove it', 'a message an Enter of yours sent from the agent\'s box leaves the queue: it goes once, not twice', { r, left, got })
+  }
+  {
+    // Antigravity CLI after a plan: it says it's blocked, with nothing to approve.
+    const cwd = path.join(kit.home, 'code', 'plan'); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind: 'agy', cwd, label: 'plan', newSpace: 'plan' }), P = encodeURIComponent(paneId)
+    const typed = () => { try { return fs.readFileSync(path.join(kit.home, 'tui-got.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => path.basename(x.cwd) === 'plan').map((x) => x.text) } catch { return [] } }
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    await kit.api(`/agents/${P}/prompt`, { text: 'plan the work' })
+    await until(async () => (await of(paneId))?.status === 'blocked', 15000, 200); await sleep(3500)
+    const st = (await of(paneId))?.status
+    const r = await kit.api(`/agents/${P}/prompt`, { text: 'looks good, go on' })
+    await until(async () => typed().length > 1, 12000, 300)
+    ok(st === 'blocked' && typed().filter((x) => x === 'looks good, go on').length === 1 && !(await queueOf(paneId)).length, 'Antigravity after a plan says it\'s blocked with nothing to approve: a message goes in, once', { st, r, typed: typed() })
+  }
+
+  // ---------- Send Anyway ----------
+  const NO = /in Bridge AI's own window .*, or on a phone paired with it: not by a program, an agent or a browser tab/
+  const press = (a, id) => `/agents/${a.P}/queue/${id}/anyway`
+  const offer = (a) => `/agents/${a.P}/queue/anyway`
+  const refused = (f) => f.then((r) => ({ status: 200, r }), (e) => ({ status: e.status, error: e.message }))
+  {
+    // Crush's own question has no numbers, so no card in Chat.
+    const a = await start('crush', 'any-window')
+    const r = await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
+    const tab = asPerson({ url: kit.url, cookie: kitCookie(kit.port) }, { cookieOnly: true })
+    const says = { tab: (await tab(offer(a))).offer, program: (await kit.api(offer(a))).offer, window: (await kit.app(offer(a))).offer }
+    const no = [await refused(kit.api(press(a, r.id), {})), await refused(tab(press(a, r.id), {})), await refused(fetch(`${kit.url}/api${press(a, r.id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-person': 'window', 'x-bridge-for': '1' }, body: '{}' }).then(async (x) => { if (!x.ok) throw Object.assign(new Error((await x.json()).error), { status: x.status }) }))]
+    await sleep(1000)
+    ok(a.waits && r.queued && !says.tab && !says.program && says.window === true && no.every((x) => x.status === 403 && NO.test(x.error)) && !a.got().length && (await queueOf(a.paneId)).length === 1, 'Send Anyway is offered to the app\'s own window; a program and a browser tab aren\'t offered it, are refused it by the server, and nothing is typed', { says, no, got: a.got() })
+    const twice = await Promise.all([refused(kit.app(press(a, r.id), {})), refused(kit.app(press(a, r.id), {}))])
+    await sleep(6000)
+    const typed = a.got().filter((x) => x.typed).map((x) => x.typed).join('')
+    ok(twice.filter((x) => x.status === 200).length === 1 && typed === 'Look at the tests\r' && !(await queueOf(a.paneId)).length, 'pressed there, twice even, it\'s typed in and sent, once, and leaves the queue', { twice, got: a.got() })
+  }
+  {
+    const kept = await phone('Pocket'), fresh = await phone('New One')
+    await kit.you(`/relay/devices/${kept.id}/keep`, {})
+    const a = await start('crush', 'any-paired')
+    const r = await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
+    const no = [await fresh.ask('GET', `/api${offer(a)}`), await fresh.ask('POST', `/api${press(a, r.id)}`, {})]
+    const untouched = !a.got().length
+    const yes = [await kept.ask('GET', `/api${offer(a)}`), await kept.ask('POST', `/api${press(a, r.id)}`, {})]
+    await until(async () => a.got().length > 1, 8000, 200)
+    ok(no[0].json?.offer !== true && no[1].status === 403 && untouched && yes[0].json?.offer === true && yes[1].status === 200 && a.got().filter((x) => x.typed).map((x) => x.typed).join('') === 'Look at the tests\r', 'nor may a phone nobody has kept; one you keep may, and it goes in once', { no, yes, got: a.got() })
+  }
+  {
+    const a = await start('gemini', 'any-card')
+    const r = await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
+    const says = await kit.app(offer(a)), no = await refused(kit.app(press(a, r.id), {}))
+    ok(says.offer === false && no.status === 409 && !a.got().length && (await queueOf(a.paneId)).length === 1, 'where Chat has the question\'s own card, it isn\'t offered, and is refused: the answer is there', { says, no, got: a.got() })
+  }
+
   // ---------- Chat ----------
   for (const [dev, o, size] of [['computer', {}, { width: 1280, height: 860 }], ['phone', { phone: true }, { width: 390, height: 844 }]]) {
+    const a = await start('crush', `any-${dev}`)
+    await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
+    const see = async (more) => {
+      const v = await page(b, kit.url, { ...o, ...more, before: noServiceWorker })
+      await v.p.setViewportSize(size)
+      await sleep(1000)
+      await v.p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x, view: 'chat' } })), a.paneId)
+      const line = v.p.locator('.msg.queued:visible', { hasText: 'Look at the tests' })
+      await line.first().waitFor({ timeout: 15000 })
+      return { v, line, button: line.getByRole('button', { name: 'Send Anyway' }) }
+    }
+    const tab = await see({})
+    await sleep(3000)
+    const inTab = await tab.button.count()
+    await tab.v.ctx.close()
+    const w = await see({ window: kit.windowSecret })
+    const there = await until(async () => (await w.button.count()) === 1, 10000, 200)
+    const says = (await w.line.first().innerText()).replace(/\s+/g, ' ')
+    const wide = await w.v.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    if (process.env.SHOTS) await w.v.p.screenshot({ path: path.join(process.env.SHOTS, `anyway-${which}-${dev}.png`) })
+    await w.button.click()
+    const gone = await until(async () => !(await queueOf(a.paneId)).length, 10000, 200)
+    ok(!inTab && there && /What's typed could answer a question on Crush's screen\./.test(says) && wide && gone && a.got().filter((x) => x.typed).map((x) => x.typed).join('') === 'Look at the tests\r', `${which}, ${dev}: a held message with no card for the question has Send Anyway in the app\'s window, saying what may happen, and pressing it sends it; a browser tab hasn\'t`, { inTab, there, says, wide, gone, got: a.got() })
+    await w.v.ctx.close()
+  }
+  for (const [dev, o, size] of [['computer', {}, { width: 1280, height: 860 }], ['phone', { phone: true }, { width: 390, height: 844 }]]) {
     const a = await start('gemini', `say-${dev}`)
-    const v = await page(b, kit.url, { ...o, before: noServiceWorker })
+    const v = await page(b, kit.url, { ...o, window: kit.windowSecret, before: noServiceWorker })
     await v.p.setViewportSize(size)
     await sleep(1000)
     await v.p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x, view: 'chat' } })), a.paneId)
@@ -145,7 +390,7 @@ try {
     const says = (await line.first().innerText({ timeout: 10000 }).catch(() => '')).replace(/\s+/g, ' ')
     const flash = await v.p.evaluate(() => document.body.innerText.includes('Held, not lost: Gemini'))
     await sleep(4000)
-    ok(!a.got().length && /Waits for your answer to Gemini/.test(says) && flash && await v.p.locator('.blocked-card:visible').count() > 0, `${which}, ${dev}: "No, stop" written in Chat under a permission isn't typed into it; Chat says it waits for your answer, and the question stays`, { got: a.got(), says, flash })
+    ok(!a.got().length && /Waits for your answer to Gemini/.test(says) && !/Send Anyway/.test(says) && flash && await v.p.locator('.blocked-card:visible').count() > 0, `${which}, ${dev}: "No, stop" written in Chat under a permission isn't typed into it; Chat says it waits for your answer, and the question stays`, { got: a.got(), says, flash })
     await kit.api(`/panes/${a.P}/keys`, { keys: ['3'] })
     await until(async () => a.got().some((x) => x.message), 20000, 300)
     const got = a.got()
@@ -153,5 +398,5 @@ try {
     ok(!!(await until(async () => (await v.p.locator('.blocked-card:visible').count()) === 0, 10000, 200)), `${which}, ${dev}: and what it says next, "Which way do you want to take?", isn't taken for a permission`)
     await v.ctx.close()
   }
-} catch (e) { ok(false, 'ran to the end', e.stack) } finally { await b.close(); await kit.stop() }
+} catch (e) { ok(false, 'ran to the end', e.stack) } finally { for (const c of phones) c.close(); await b.close(); await kit.stop(); await relay.stop?.() }
 done()
