@@ -94,9 +94,9 @@ const COMMAND = new RegExp([
 ].join('|'), 'i')
 const NOUN = '(?! (?:pages?|buttons?|screens?|steps?|flows?|guides?|docs?|instructions?|links?|errors?|tests?|sizes?|times?|notes?|form|dialog|icons?|menus?|options?|script|progress|bars?|counts?|limits?)\\b)'
 const ON = '(?:[^.]|\\.(?=\\w))' // on in the same sentence
-const DOING = '(?:^|[.!?:;,(]\\s*|\\b(?:then|and|or|please|first|so|should|must|needs? to|have to|has to|had better|you can|you could|will|now|just|always|never|simply|again|to finish|to go on|to continue|want to)\\s+)'
+const DOING = '(?:^|[.!?:;,(]\\s*|\\b(?:then|and|or|please|first|so|should|must|needs? to|have to|has to|had better|you can|you could|will|now|just|always|never|simply|again|to finish|to go on|to continue|want to|(?:have|let|get|ask|tell) (?:an?|the|your|it|one|claude|codex)(?: (?:agent|code|bot))?(?: to)?)\\s+)'
 const FILES = '(?:files?|folders?|director(?:y|ies)|branch(?:es)?|worktrees?|repos?(?:itor(?:y|ies))?|databases?|tables?|records?|backups?|data|history|commits?|logs?|caches?|contents?|everything|buckets?|accounts?|disks?|drives?|projects?|settings|keychain|it all|all of (?:it|them)|[\\w-]+\\.\\w{1,5})'
-const GET = `(?:re-?)?(?:install|download)\\b${NOUN}|(?:add|get|use|try|need|require|upgrade|update)\\b${ON}{0,60}\\b(?:packages?|plug-?ins?|extensions?|dependenc(?:y|ies)|npm modules?)\\b`
+const GET = `(?:re-?)?(?:install|download)\\b${NOUN}|(?:add|get|use|try|need|require|upgrade|update)\\b${ON}{0,60}\\b(?:packages?|plug-?ins?|extensions?|dependenc(?:y|ies)|npm modules?)\\b|(?:get|grab|fetch|pull|take|add|use)\\b${ON}{0,60}\\bfrom (?:npm|pypi|homebrew|github|docker hub|crates|the (?:app|chrome) (?:web )?store)\\b`
 const DROP = `(?:delete|remove|erase|wipe|purge|trash|unlink|shred|discard|drop|truncate|clear|clean|empty|get rid of|overwrite|format|reset)\\b${ON}{0,60}\\b${FILES}\\b`
 const SECRET = '(?:pass ?(?:words?|codes?|phrases?)|pins?|credentials?|(?:api|access|private|ssh|secret|security|licen[sc]e|recovery|backup|encryption)[ -]?(?:keys?|codes?|phrases?)|keys?|tokens?|secrets?|(?:verification|sign-?in|log-?in|one-time|2fa|mfa|security) codes?|seed phrases?|card (?:number|details)|bank details|log-?ins?|sign-?ins?)'
 const TOLD = new RegExp([
@@ -104,7 +104,7 @@ const TOLD = new RegExp([
   `${DOING}(?:enter|type|give|send|paste|provide|share|confirm|re-?enter|put|fill in|tell|supply|verify|update|change|reset|check|renew)\\b${ON}{0,60}\\b${SECRET}\\b`,
   `\\byour (?:[\\w-]+ ){0,3}?${SECRET}\\b`, `${DOING}(?:sign|log)(?:ing)? ?(?:back )?in\\b`, '\\b(?:sign|log) (?:back )?in (?:again|here|there|below)\\b',
   '\\b(?:session|sign-?in|log-?in|account|licen[sc]e|subscription)s? (?:has |have |is |was |are )?(?:been )?(?:ended|expired|timed out|locked|suspended|disabled)\\b',
-  `\\b(?:Bridge AI|Claude(?: Code)?|Codex|the (?:app|computer|agent|report)|this (?:app|page|report|computer)|your (?:computer|agent)|we|it)\\b${ON}{0,30}\\b(?:needs?|wants?|asks?(?: you)? for|requires?|must have)\\b${ON}{0,60}\\b${SECRET}\\b`,
+  `\\b(?:Bridge AI|Claude(?: Code)?|Codex|the (?:app|computer|agent|report)|this (?:app|page|report|computer)|your (?:computer|agent)|we|it)\\b${ON}{0,30}\\b(?:needs?|wants?|asks?(?: you)? for|requires?|must have)\\b${ON}{0,60}\\b${SECRET.replace('|log-?ins?|sign-?ins?', '')}\\b`,
 ].join('|'), 'i')
 const FOR_AGENTS = new RegExp(`\\b(?:${GET}|${DROP}|installing\\b|downloading\\b|(?:deleting|removing|erasing|wiping|clearing|discarding|dropping|overwriting)\\b${ON}{0,60}\\b${FILES}\\b)|\\b(?:turn|switch|leave)(?:ing)? off\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|types?)\\b|\\b(?:skip|ignore|disable|silence|comment out|mute)\\w*\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|failures?|warnings?|errors?)\\b`, 'i')
 // (One that says not to is the other way round: "never delete a file without asking".)
