@@ -567,6 +567,8 @@ const SUITES = [
   // Bots, Phase 2: approvals in your Slack DM, memory, commands, limits and pause, the public-channel
   // check, !forget me.
   { name: 'bots-approvals', build: 'dist', browser: true, minutes: 10, covers: [/^server\/(frontdesk|slackbot|bots|botmemory|trace|delegate|agents|index)\.js$/, /^src\/components\/settings\/(Bots\.jsx|bots\.css)$/, /^src\/components\/NeedsYou\.jsx$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs)$/, /^test\/lib\/bots\.mjs$/] },
+  // !forget me and a bot's activity history deleted: every file of Bridge AI's folder searched after.
+  { name: 'bots-forget', build: 'dist', browser: true, covers: [/^server\/(frontdesk|botmemory|botcontext|trace|delegate|termchat|archive|trash|index)\.js$/, /^src\/components\/settings\/Bots\.jsx$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|codex\.cjs)$/, /^test\/lib\/bots\.mjs$/] },
   // Bots' changes: an edit in its own copy of the repository, a draft pull request by Bridge AI.
   { name: 'bots-changes', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(frontdesk|botchanges|bots|agents|delegate|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/NeedsYou\.jsx$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|gh\.cjs)$/, /^test\/lib\/bots\.mjs$/] },
   // Bots, Phase 3: Slack's status and Stop, streaming, /<name>, the shortcut, the Home tab, files in

@@ -21,6 +21,7 @@
 //   matches(paneId, messages, since)   whether a log found for it has what Bridge AI sent it
 //   lastSent(paneId)            when the last message went in (ms), 0 for none
 //   sentTo(paneId)              what went in, oldest first: [{ text, in (ms), mid, opening }] (whosechat.js)
+//   forget(runs, { lasting })   what went into a bot's own terminals, forgotten (frontdesk.js forgetRunsOf)
 // Kept in cache/termchat.json, the latest PER_PANE messages of the latest PANES agents.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -190,9 +191,10 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
   try { all = JSON.parse(fs.readFileSync(file, 'utf8')) || {} } catch { all = {} }
   let timer = null
   const looked = new Map() // pane key -> when its terminal was last looked at
+  const write = (what) => { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(what)) }
   const save = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(all)) } catch { /* next time */ } }, 500)
+    timer = setTimeout(() => { try { write(all) } catch { /* next time */ } }, 500)
     timer.unref?.()
   }
   function noteSent(paneId, text, { opening = false, entered = Date.now(), mid = false } = {}) {
@@ -265,5 +267,25 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
   }
   const lastSent = (paneId) => Date.parse((all[paneKey(paneId)] || []).at(-1)?.at || '') || 0
   const sentTo = (paneId) => (all[paneKey(paneId)] || []).map((t) => ({ text: t.text, in: inAt(t), mid: !!t.mid, opening: !!t.opening }))
-  return { noteSent, transcript, preview, matches, lastSent, sentTo }
+  // What went into some terminals and what they showed, gone from here and written down at once: throws
+  // when it couldn't be, with all of it kept for the next try. runs: [{ pane (its paneKey), from, to (ms) }],
+  // when each was theirs. lasting: a pane's id is never given to another (Bridge AI's own terminals), so all
+  // of it is theirs; herdr gives them out again, so only what went in while it was (its first message is
+  // noted just before from).
+  function forget(runs, { lasting = false } = {}) {
+    const next = { ...all }
+    let had = false
+    for (const { pane, from, to } of runs) {
+      if (!next[pane]) continue
+      const others = lasting ? [] : next[pane].filter((t) => { const at = Date.parse(t.at); return !(at <= to && at >= from - (t.opening ? 60000 : 0)) })
+      if (others.length === next[pane].length) continue
+      if (others.length) next[pane] = others
+      else delete next[pane]
+      ends.delete(pane)
+      had = true
+    }
+    if (had) write(next)
+    all = next
+  }
+  return { noteSent, transcript, preview, matches, lastSent, sentTo, forget }
 }

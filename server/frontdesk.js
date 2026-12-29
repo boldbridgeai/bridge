@@ -158,6 +158,7 @@ import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
 import { makeMemory, forgetDeleted } from './botmemory.js'
+import { paneKey } from './scope.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -590,6 +591,8 @@ const TRY = {
 // close(paneId): an answering agent's tab closed, its question done. told(q): a question waits on
 // you now (a notification). toldFolder({ bot, folder, leadsTo }): a bot stopped reading one of its
 // folders, which leads somewhere else now (a notification, once for each change).
+// forgetRuns([{ pane, sessionId, from, to }]): what's kept of its agents' terminals and of the ones
+// closed, forgotten; what couldn't be is given back, by name.
 // readsOf(h): the files a helper's agent opened ([{ tool, what }]).
 // transcriptOf(h): the file its agent keeps its conversation in (kept in the trace). modelOf(kind):
 // the model an agent starts on. computer(): this computer's name. commandOf(bot), shortcutOf(bot):
@@ -604,7 +607,7 @@ const TRY = {
 // files (botwrite.js screenWith); none, the screen's own rules only.
 // (doer(): whose doing what's asked of it now is, for a bot's record: you, or a program or a browser tab,
 // as near as index.js can tell.)
-export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', doer = you, changed = () => {}, close = async () => {}, told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
+export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', doer = you, changed = () => {}, close = async () => {}, forgetRuns = () => [], told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
   let data = { v: 2, outbox: [] }
   let old = null // the Slack Bot's questions (#216), to carry over
   try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (Array.isArray(j.questions)) old = j; else if (Array.isArray(j.outbox)) data = { v: 2, outbox: j.outbox } } catch { /* none yet */ }
@@ -709,7 +712,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       case 'run.tools': if (run) run.tools = e.tools || []; break
       case 'run.skipped': case 'run.passed': (q.skips ||= []).push({ label: e.answerer?.label || e.answerer?.id || '', why: e.why || '' }); break
       case 'run.finished':
-        if (run) Object.assign(run, { end: e.end, endedAt: e.at, session: e.session || null, took: e.took ?? null, transcript: e.transcript || null })
+        if (run) Object.assign(run, { end: e.end, endedAt: e.at, session: e.session || null, took: e.took ?? null, transcript: e.transcript || null, pane: e.pane || null, cli: e.session || e.cli || null })
         if (c && e.end === 'finished' && e.session) c.session = { id: e.session, kind: e.agent, cwd: e.cwd, upTo: e.upTo || q.ts }
         if (e.helper === q.helper) q.ask = null
         // (Stopped at its time limit for want of an answer: how a Continue would pick it up, and how
@@ -1335,8 +1338,12 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (cmd === 'forget me') {
       const r = await forgetPerson(id, q.from, { by: q.from?.name || q.from?.id || 'them' })
       const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`
-      if (r.left) return say(`Not all of it: I couldn't delete ${things(r.left)} I remembered about you just now. Say !forget me again in a while. The rest is deleted (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
-      return say(`Done: I've deleted what I remembered about you (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
+      // (What stays is said too: its record of the answers, and the agent's own log, which isn't Bridge AI's.)
+      const stays = `That we talked stays in it, with my answers.${r.logs ? ` The agent I answer with also keeps its own log of our conversations on ${ownerName(botOf(id))}'s computer, and I can't delete that.` : ''}`
+      const blanked = r.unblanked ? '' : ', and your words in my record are blanked'
+      const not = [r.left && `${things(r.left)} I remembered about you`, r.unblanked && 'your words in my record', r.copies && `the copies of our conversations on ${ownerName(botOf(id))}'s computer`].filter(Boolean)
+      if (not.length) return say(`Not all of it: I couldn't delete ${not.length > 1 ? `${not.slice(0, -1).join(', ')} and ${not.at(-1)}` : not[0]} just now. Say !forget me again in a while. The rest is deleted (${things(r.memory)})${blanked}. ${stays}`)
+      return say(`Done: I've deleted what I remembered about you (${things(r.memory)})${blanked}. ${stays}`)
     }
     return say(`I don't know "!${cmd}". Say !help for what I can do.`)
   }
@@ -1411,7 +1418,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   }
   // !forget me: their memory deleted, their words in the record blanked (the record that an exchange
   // happened stays, and the chain still holds), the transcripts of conversations they were in and
-  // the files they sent deleted; what it did is itself in the record.
+  // the files they sent deleted, with every other copy of those conversations Bridge AI keeps
+  // (forgetRunsOf); what it did is itself in the record. What couldn't be deleted is given back: left
+  // (things remembered), unblanked, copies; logs: an agent answered them, whose own log stays.
   async function forgetPerson(id, person, { by }) {
     const b = bots.get(id)
     const pid = person?.id
@@ -1420,28 +1429,60 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const waited = await forgetDeleted(id, pid) // (and of what you had deleted: trash.js)
     const memory = gone.length + waited.gone, left = waited.left ? { left: waited.left } : {}
     const ctx = b.people.forget(pid)
-    const convs = new Set([...b.st.questions.values()].filter((x) => x.from?.id === pid || x.more.some((y) => y.person?.id === pid)).map((x) => x.conv))
-    const qs = [...b.st.questions.values()].filter((x) => convs.has(x.conv))
+    // (Their conversations, and the others' whose agent read what they said: what was around a question
+    // asked where they talk, and the sessions that heard them.)
+    const all = [...b.st.questions.values()]
+    const convs = new Set(all.filter((x) => x.from?.id === pid || x.more.some((y) => y.person?.id === pid)).map((x) => x.conv))
+    const read = new Set(b.trace.events().filter((e) => ['messages', 'pins'].some((k) => (e[k] || []).some((x) => x?.person?.id === pid))).map((e) => e.q))
+    const heard = new Set(sessions.all().filter((s) => s.bot === id && (s.people || []).some((p) => p.id === pid)).map((s) => s.id))
+    for (const x of all) if (x.session && (convs.has(x.conv) || read.has(x.id))) heard.add(x.session)
+    const qs = all.filter((x) => convs.has(x.conv) || read.has(x.id) || heard.has(x.session))
+    // (The sessions put away, not to go on: they'd carry their words on.)
+    let copies = (await forgetRunsOf(id, qs, going().filter((s) => heard.has(s.id)), { why: '!forget me', by })).length
     let transcripts = 0
     for (const x of qs) {
-      for (const r of x.runs) if (r.transcript?.file && b.trace.dropKept(r.transcript.file)) transcripts++
-      for (const d of [path.join(FILES, x.id), path.join(OUT, x.id)]) fs.rmSync(d, { recursive: true, force: true })
+      for (const r of x.runs) try { if (r.transcript?.file && b.trace.dropKept(r.transcript.file)) transcripts++ } catch { copies++ }
+      for (const d of [path.join(FILES, x.id), path.join(OUT, x.id)]) try { fs.rmSync(d, { recursive: true, force: true }) } catch { copies++ }
     }
-    delegate.scrub?.(qs.flatMap((x) => x.runs.map((r) => r.helper)).filter(Boolean))
-    // (The sessions they spoke in, which carry their words on: put away, not to go on.)
-    for (const s of going().filter((x) => x.bot === id && ((x.people || []).some((p) => p.id === pid) || qs.some((q) => q.session === x.id)))) endSession(s, { why: '!forget me', by }).catch(() => {})
-    const events = b.trace.forget((e) => {
+    let unblanked = false
+    let events = 0
+    try { events = b.trace.forget((e) => {
       const out = []
       if (e.person?.id === pid) out.push('text', 'before', 'after')
       for (const k of ['messages', 'pins']) (e[k] || []).forEach((x, i) => { if (x?.person?.id === pid) out.push(`${k}.${i}.text`) })
       if (e.item?.kind === 'person' && e.item.of === pid) out.push('item.text')
       return out
-    })
+    }) } catch { unblanked = true }
     b.st = fresh()
     for (const e of b.trace.events()) apply(b.st, e)
-    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory, ...left, context: ctx.kept + ctx.proposed, events, transcripts, by })
+    const not = { ...left, ...(unblanked ? { unblanked } : {}), ...(copies ? { copies } : {}) }
+    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory, ...not, context: ctx.kept + ctx.proposed, events, transcripts, by })
     changed()
-    return { memory, ...left, events, transcripts }
+    return { memory, ...not, events, transcripts, logs: qs.some((x) => x.runs.some((r) => r.agent && r.agent !== 'model')) }
+  }
+  // Every copy of some questions' runs that Bridge AI keeps beside the bot's record, gone (!forget me,
+  // its history deleted). What's still at work on them is stopped and their terminals closed first: one
+  // that's open is written down again as it closes. Then what each helper was asked and said, its
+  // task's outcome (delegate.js scrub), what went into its terminal and its place among the closed
+  // agents (forgetRuns). What couldn't be written is given back, by name. Their agent's own log of a
+  // conversation (~/.claude, ~/.codex) is that agent's: it stays, and whoever asked is told so.
+  async function forgetRunsOf(id, qs, ss, { why, by }) {
+    const agents = (await fleet().catch(() => null))?.agents || []
+    for (const q of qs) if (q.state === 'answering') await stopRun(id, q, { why: 'ended', by }).catch(() => {})
+    for (const s of ss) await endSession(s, { why, by }).catch(() => {})
+    const runs = qs.flatMap((q) => q.runs)
+    const ids = [...new Set([...runs.map((r) => r.helper), ...ss.map((s) => s.helper)].filter(Boolean))]
+    // (The record has each run's terminal too: the helpers kept are only the latest.)
+    // (One begun as a copy of a conversation of yours: never that one, whatever its agent was taken to be on.)
+    const theirs = runs.filter((r) => r.pane).map((r) => ({ pane: r.pane, sessionId: r.cli === r.from ? null : r.cli, from: Date.parse(r.at), to: Date.parse(r.endedAt) }))
+    for (const h of ids.map((x) => delegate.get(x)).filter(Boolean)) {
+      // (Still in its terminal, not another agent herdr gave its number to since.)
+      const still = !!h.paneId && (h.state !== 'ended' || agents.some((a) => a.paneId === h.paneId && a.sessionId && a.sessionId === h.sessionId))
+      if (still) await close(h.paneId).catch(() => {})
+      if (h.state !== 'ended') await delegate.drop(h.id).catch(() => {})
+      if (h.paneId) theirs.push({ pane: `${h.session ? `@${h.session}/` : ''}${h.paneId}`, sessionId: h.sessionId === h.fork ? null : h.sessionId, from: Date.parse(h.startedAt), to: still ? Date.now() : Date.parse(h.endedAt) })
+    }
+    return [...delegate.scrub(ids), ...forgetRuns(theirs)]
   }
 
   // ---------- Running context ----------
@@ -2055,7 +2096,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // (Done while you were being asked whether it may go on: nothing left to decide.)
     const asked = q.ask
     const took = s ? Date.now() - Date.parse(run.at) : h.startedAt ? Date.now() - Date.parse(h.startedAt) : null
-    record(id, 'run.finished', at(q, { helper: h.id, end: h.end, error: h.error || null, took, session: h.sessionId || null, agent: h.kind, ...(h.chat ? { model: h.model } : {}), cwd: h.cwd, upTo, transcript: keepTranscript(b, q, h), ...(s ? { sid: s.id, turn: run.turn || null } : {}) }))
+    record(id, 'run.finished', at(q, { helper: h.id, end: h.end, error: h.error || null, took, session: h.sessionId || null, agent: h.kind, ...(h.chat ? { model: h.model } : {}), cwd: h.cwd, upTo, transcript: keepTranscript(b, q, h), ...(h.paneId ? { pane: paneKey(h.paneId) } : {}), ...(s ? { sid: s.id, turn: run.turn || null } : {}) }))
     if (s) sessions.patch(s.id, { claudeSession: h.sessionId || s.claudeSession, upTo, lastAt: now(), ran: (s.ran || 0) + (took || 0), day: dayPlus(s, took), paneId: h.paneId || s.paneId })
     if (asked) settleLimit(id, asked.handle, 'It finished before you decided: nothing to do')
     setStatus(id, q, false)
@@ -2861,6 +2902,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // time (expired: kept, to be picked up where it stopped); or your Stop when asked (limit).
   // A session's turn is interrupted (Esc) instead, its session kept, ready for its next turn; at its
   // Longest Run whoever asked is told to say "carry on".
+  // (The terminal a stopped run was in and its agent's conversation, for forgetRunsOf.)
+  const termOf = (h) => (h?.paneId ? { pane: paneKey(h.paneId), cli: h.sessionId || null } : {})
   async function stopRun(id, q, { why, by = null }) {
     const b = bots.get(id)
     if (!b || q.state !== 'answering' || q.stopping) return false
@@ -2876,7 +2919,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       const timed = ['timeout', 'longest', 'expired'].includes(why)
       record(id, 'run.finished', at(q, {
         helper: q.helper, end: timed ? 'timeout' : 'stopped', why, by, took: run?.at ? Date.now() - Date.parse(run.at) : null, ...(timed ? { minutes: why === 'timeout' ? bot?.limits.minutes ?? null : ran } : {}),
-        ...(why === 'expired' ? keptToGoOn(b, q, h, run) : {}), agent: h?.kind || run?.agent || null,
+        ...(why === 'expired' ? keptToGoOn(b, q, h, run) : {}), agent: h?.kind || run?.agent || null, ...termOf(h),
       }))
       if (h?.paneId) await close(h.paneId).catch(() => {})
       if (h) await delegate.drop(h.id).catch(() => {})
@@ -2903,7 +2946,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const asked = q.ask
     const ran = ranOf(q)
     const timed = ['timeout', 'longest', 'expired'].includes(why)
-    record(id, 'run.finished', at(q, { helper: q.helper, end: timed ? 'timeout' : 'stopped', why, by, took: run?.at ? Date.now() - Date.parse(run.at) : null, ...(timed ? { minutes: why === 'timeout' ? bot?.limits.minutes ?? null : ran } : {}), agent: 'claude', sid: run.session, turn: run.turn || null, interrupted: true }))
+    record(id, 'run.finished', at(q, { helper: q.helper, end: timed ? 'timeout' : 'stopped', why, by, took: run?.at ? Date.now() - Date.parse(run.at) : null, ...(timed ? { minutes: why === 'timeout' ? bot?.limits.minutes ?? null : ran } : {}), agent: 'claude', ...termOf(h), sid: run.session, turn: run.turn || null, interrupted: true }))
     if (h) takeBack(h.id)
     if (h?.paneId) await keysOf?.(h.paneId, ['esc']).catch(() => {})
     if (h && h.state !== 'ended') await delegate.drop(h.id).catch(() => {})
@@ -3760,7 +3803,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     for (const q of questionsIn(s).filter((x) => x.state === 'answering')) await stopRun(s.bot, q, { why: 'ended', by }).catch(() => {})
     const h = s.helper ? delegate.get(s.helper) : null
     if (s.full) await stopShellsOf(s)
-    if (h?.paneId) await close(h.paneId).catch(() => {})
+    // (Idle, its pane was closed already, and herdr may have given its number to another agent since.)
+    if (h?.paneId && s.state !== 'idle') await close(h.paneId).catch(() => {})
     if (h && h.state !== 'ended') await delegate.drop(h.id).catch(() => {})
     // (Its pane just closed: on Windows its copies may take a moment to be free to go.)
     const st = botsessions.readStage(s.id)
@@ -4497,15 +4541,19 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
 
   // Its activity history deleted, when you said so: every month of its record goes, and a
   // trace.deleted line takes their place, as when months go for their age, so that it was deleted,
-  // when and by whom stays in the record (until the time it's kept for runs out).
-  function clear(id, why, { device = null } = {}) {
+  // when and by whom stays in the record (until the time it's kept for runs out). With it goes every
+  // other copy of its conversations Bridge AI keeps (forgetRunsOf), first: when one of them can't, the
+  // record stays, which is what finds them again, and it says so.
+  async function clear(id, { why = 'Its activity history was deleted', device = null } = {}) {
     const b = bots.get(id)
     if (!b) return
+    const by = doer()
+    const left = await forgetRunsOf(id, [...b.st.questions.values()], going().filter((s) => s.bot === id), { why, by })
+    if (left.length) throw Object.assign(new Error('Its activity history is still here: Bridge AI couldn\'t delete every copy of its conversations just now. Try again in a while.'), { status: 500 })
     const months = b.trace.clear()
-    delegate.scrub?.([...b.st.questions.values()].flatMap((x) => x.runs.map((r) => r.helper)).filter(Boolean)) // (what each was asked and said, as for !forget me)
     botwrite.prune(writesDir(id))
     b.st = fresh()
-    record(id, 'trace.deleted', { months, all: true, by: doer(), ...(device ? { device } : {}), why })
+    record(id, 'trace.deleted', { months, all: true, by, ...(device ? { device } : {}), why })
   }
 
   // The threads it's answering in, lately, for its channel to read what was missed in them.
@@ -4623,10 +4671,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       setTimeout(() => next(id), 2000).unref?.()
     },
     // A bot deleted: its channel stopped, what waited on you discarded (it can't be sent now),
-    // nothing left to post; its record kept, and the deletion in it. history: its activity history
-    // deleted too (clear() below). device: the one of yours it was deleted from, when it isn't this
-    // computer.
-    remove(id, { history = false, device = null } = {}) {
+    // nothing left to post; its record kept, and the deletion in it (its activity history deleted too:
+    // forget(), after). device: the one of yours it was deleted from, when it isn't this computer.
+    remove(id, { device = null } = {}) {
       const b = bots.get(id)
       if (!b) return
       b.channel?.stop()
@@ -4634,12 +4681,11 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       data.outbox = data.outbox.filter((o) => o.bot !== id)
       save()
       for (const q of b.st.questions.values()) if (['draft', 'answering', 'queued', 'starting'].includes(q.state)) record(id, 'discarded', at(q, { by: doer(), why: 'The bot was deleted' }))
-      record(id, 'settings.changed', { setting: 'deleted', old: null, new: { history: history ? 'deleted' : 'kept' }, by: doer(), ...(device ? { device } : {}) })
-      if (history) clear(id, 'Its activity history was deleted with the bot', { device })
+      record(id, 'settings.changed', { setting: 'deleted', old: null, new: { history: 'kept' }, by: doer(), ...(device ? { device } : {}) })
       changed()
     },
-    // A deleted bot's activity history, deleted now (clear() below).
-    forget: (id, o) => clear(id, 'Its activity history was deleted', o),
+    // A deleted bot's activity history, deleted now (clear() above). Throws when not all of it could be.
+    forget: (id, o) => clear(id, o),
     // When a deleted bot's activity history was deleted, if it was.
     cleared: (id) => bots.get(id)?.st.cleared || null,
     // Its latest changes outside its conversations, the newest first (apply() above).

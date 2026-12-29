@@ -10325,9 +10325,17 @@ async function helperNow(h) {
   try { p = preview(a) } catch { /* no transcript yet */ }
   return { status: a.status, asking: a.asking?.title ? String(a.asking.title).slice(0, 200) : a.status === 'blocked' ? 'its terminal' : null, doing: a.status === 'working' && p?.tool ? String(p.tool).slice(0, 200) : null }
 }
+// What's kept of a bot's terminals beside its record, forgotten with it (frontdesk.js forgetRunsOf):
+// what went into them (termchat.js) and where they closed (archive.js).
+const forgetRuns = (runs) => {
+  const left = []
+  try { termChat.forget(runs, { lasting: rt.name !== 'herdr' }) } catch { left.push('terminals') }
+  try { archive.forget(runs) } catch { left.push('closed agents') }
+  return left
+}
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),
@@ -11737,18 +11745,20 @@ app.get('/api/bots/:id/people', botsGuard, wrapBot(async (req) => ({ people: awa
 // Recently Deleted (trash.js), never a token: put back, one with connections of its own is paused, for
 // you to connect it again: with a connection of its own there still, empty, never on your shared one
 // instead (moving it there is a person's to do: /move).
-function botGone({ id, history, device, files }) {
+async function botGone({ id, history, device, files }) {
   const b = botsStore.get(id)
   if (b && files && (b.createdAt || null) !== (JSON.parse(files['bot.json']).createdAt || null)) return // (another one, with its id since)
   if (b) {
     desk.channel(id)?.forget()
-    desk.remove(id, { history, device })
+    desk.remove(id, { device })
     botsStore.remove(id)
   }
   // (Its own connections go with it; the shared ones stay, for the other bots.)
   for (const c of conns.list().filter((x) => x.bot === id)) { hubs.drop(c.id); conns.remove(c.id) }
   hubs.sync()
   pushFleet()
+  // (Not all of it deleted: it's among the deleted bots with its history, to delete again, and the page says so.)
+  if (b && history) await desk.forget(id, { device, why: 'Its activity history was deleted with the bot' }).catch(() => {})
 }
 // The connection it's on for each platform (its id and when it was made: an id may be given out again).
 const onNow = (id) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(id, p)]).filter(([, c]) => c).map(([p, c]) => [p, `${c.id} ${c.createdAt}`]))
@@ -11776,10 +11786,11 @@ app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id, { draft: true }) // (a draft: gone whole, there's nothing of it to keep)
   const history = req.query.history === '1'
   const gone = { id: b.id, history, device: deviceOfReq(req) }
-  if (b.draft) { botGone(gone); return { ok: true, record: null } }
+  if (b.draft) { await botGone(gone); return { ok: true, record: null } }
   const own = [...new Set(conns.list().filter((x) => x.bot === b.id).map((x) => x.platform))]
   const kept = await keepBot(b.name, { ...gone, own, on: onNow(b.id), files: botsStore.whole(b.id, { history: !history }) })
-  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id) })
+  const left = history && desk.has(b.id) && !desk.cleared(b.id)
+  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id), ...(left ? { historyLeft: true } : {}) })
 }))
 // A deleted bot's activity history, deleted now: the record keeps only that it was.
 app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
@@ -11787,7 +11798,7 @@ app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
   if (!d || !desk.has(d.id)) throw Object.assign(new Error('No such deleted bot'), { status: 404 })
   // (Each person's running context, which waits with it in Recently Deleted, first: it can't come back.)
   for (const e of trash.waiting('bot')) if (e.data.id === d.id && e.data.files['people.json']) { const files = { ...e.data.files }; delete files['people.json']; trash.note(e.id, { files }) }
-  desk.forget(d.id, { device: deviceOfReq(req) })
+  await desk.forget(d.id, { device: deviceOfReq(req) })
   return { ok: true }
 }))
 // Activity: its conversations (narrowed by q, person, channel, from, to, outcome), whether its

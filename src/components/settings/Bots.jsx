@@ -42,6 +42,8 @@ const saved = (k, v) => { try { if (v === undefined) return localStorage.getItem
 const sizeOf = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 // A bot's name as a branch's part: bot/pricing-desk/…
 const slugOf = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bot'
+// What deleting a bot's activity history leaves: the log its agent (Claude Code, Codex) keeps itself.
+const agentLogs = () => t('The agents that answered for it keep their own logs of those conversations on the computer it ran on. Bridge AI doesn\'t delete those.')
 // Words someone asked it to forget (!forget me): the record keeps that they said something.
 const wordsOf = (s) => (s == null ? t('(their words were forgotten)') : s)
 
@@ -294,6 +296,7 @@ function Identity({ d, save, onDelete, fields = true }) {
           <div className="st-row sb-sure" role="alert">
             <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days. If it has its own app, the app\'s tokens are deleted now, and you connect it again after restoring it. Its activity stays, to look at and export here, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
             <label className="st-check sb-full"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span className="small">{t('Also delete its activity history')}</span></label>
+            {history && <span className="muted small sb-full">{agentLogs()}</span>}
             <button type="button" className="btn small danger" onClick={() => onDelete(history)}><Icon name="trash" size={12} /> {t('Delete {bot}', { bot: d.name })}</button>
             <button type="button" className="ghost-btn" onClick={() => { setSure(false); setHistory(false) }}>{t('Cancel')}</button>
           </div>
@@ -1764,7 +1767,7 @@ function eventLine(e) {
     case 'context.kept': return t('{name} kept {n} of {person}\'s conversations in their running context', { name: by, n: e.n ?? 0, person: who })
     case 'context.dropped': return t('{name} let go of {n} of {person}\'s conversations', { name: by, n: e.n ?? 0, person: who })
     case 'context.forgotten': return t('{name} forgot {person}\'s running context', { name: by, person: who })
-    case 'forgotten': return [t('{name} asked it to forget them: {memory} things it remembered deleted, their words blanked in {events} events', { name: who, memory: e.memory ?? 0, events: e.events ?? 0 }), e.left ? t('{n} more couldn\'t be deleted then: see Recently Deleted', { n: e.left }) : null].filter(Boolean).join('; ')
+    case 'forgotten': return [t('{name} asked it to forget them: {memory} things it remembered deleted, their words blanked in {events} events', { name: who, memory: e.memory ?? 0, events: e.events ?? 0 }), e.left ? t('{n} more couldn\'t be deleted then: see Recently Deleted', { n: e.left }) : null, e.unblanked || e.copies ? t('some of their words couldn\'t be deleted then') : null].filter(Boolean).join('; ')
     case 'status': return e.ok === false ? t('Couldn\'t set Slack\'s working status: {why}', { why: e.error || '' }) : e.on ? t('Showed Slack\'s working status') : t('Cleared Slack\'s working status')
     case 'trace.deleted': return e.all ? (e.device ? t('Its activity history was deleted, on {device}', { device: e.device }) : t('Its activity history was deleted')) : t('Months deleted for their age: {months}', { months: (e.months || []).join(', ') })
     // (The test message at the end of setting it up: its own words, in a channel it's in.)
@@ -2287,7 +2290,7 @@ export function Bot({ id, onGone, onChanged, phone = false, status = null, assis
     return done
   }
   const again = async () => { try { await api(`/bots/${id}/connect`, { method: 'POST' }) } catch (e) { setNote(e.message) } load() }
-  const remove = async (history) => { try { await removeKept(`/bots/${id}${history ? '?history=1' : ''}`, d.name, { changed: () => onChanged?.(), pathOf: (x) => `/bots/${x.bot}`, back: botBack }); onGone() } catch (e) { setNote(e.message) } }
+  const remove = async (history) => { try { await removeKept(`/bots/${id}${history ? '?history=1' : ''}`, d.name, { changed: () => onChanged?.(), pathOf: (x) => `/bots/${x.bot}`, back: botBack, text: (r) => (r?.historyLeft ? t('Deleted {title}, but not all of its activity history: delete that again under Deleted Bots.', { title: d.name }) : null) }); onGone() } catch (e) { setNote(e.message) } }
   const pickTab = (x) => { setTab(x); saved('cc-bot-tab', x) }
   // (A bot just imported: what to check on it, from its import, until its page is opened again.)
   const [notice] = useState(() => { try { const k = `cc-bot-imported-${id}`; const x = JSON.parse(sessionStorage.getItem(k) || 'null'); sessionStorage.removeItem(k); return Array.isArray(x) ? x : null } catch { return null } })
@@ -2464,7 +2467,7 @@ export function DeletedBot({ d, reload }) {
       {!d.cleared && (sure
         ? (
           <div className="st-row sb-sure" role="alert">
-            <span className="small">{t('Delete {bot}\'s activity history? It can\'t be brought back.', { bot: d.name })}</span>
+            <span className="small">{t('Delete {bot}\'s activity history? It can\'t be brought back.', { bot: d.name })} {agentLogs()}</span>
             <button type="button" className="btn small danger" onClick={forget}><Icon name="trash" size={12} /> {t('Delete the history')}</button>
             <button type="button" className="ghost-btn" onClick={() => setSure(false)}>{t('Cancel')}</button>
           </div>

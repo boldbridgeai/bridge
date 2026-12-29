@@ -1,0 +1,230 @@
+// What a person said to a bot, looked for in every file of Bridge AI's folder after "!forget me", and
+// everyone's after its activity history is deleted (BR-479): none of it is left in any of them, whatever
+// keeps it. Someone else's words, another bot's and yours stay. With the stand-in Slack and Claude Code,
+// in the test's own folders; the stand-in's own log (its .claude) is told apart, as it stays and the bot
+// says so. Also: what you had deleted that waits in Recently Deleted, words of theirs another person's
+// question was read with, a file that can't be written (told, and gone the next time), a helper no longer
+// on the list, a task from a version before, and Bridge AI killed or restarted in between.
+import fs from 'node:fs'
+import path from 'node:path'
+import { checks, until, sleep, browser, page, phoneFaults, shot, TEST } from '../lib/harness.mjs'
+import { botKit, openBot, openBots, M } from '../lib/bots.mjs'
+import { makeTermChat } from '../../server/termchat.js'
+
+const { ok, done } = checks('bots-forget')
+const { slack, kit, connected, posted, draftOf } = await botKit('bots-forget', { folders: ['notes'] })
+const { app, api, data: D } = kit
+kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
+fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
+fs.writeFileSync(path.join(kit.home, '.codex', 'auth.json'), JSON.stringify({ tokens: { id_token: 'x', access_token: 'x' } }))
+const unix = process.platform !== 'win32'
+
+// Every file under a folder with the word in it, or in its name (read whole, whatever it is).
+const search = (word, dir) => {
+  const out = []
+  const walk = (d) => {
+    let list = []
+    try { list = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
+    for (const x of list) {
+      const f = path.join(d, x.name)
+      if (x.isDirectory()) { walk(f); continue }
+      try { if (x.name.includes(word) || (x.isFile() && fs.readFileSync(f).includes(word))) out.push(path.relative(dir, f).split(path.sep).join('/')) } catch { /* gone meanwhile */ }
+    }
+  }
+  walk(dir)
+  return out
+}
+const find = (word) => search(word, D)
+const agentLog = (word) => search(word, path.join(kit.home, '.claude'))
+// None of these words in any file (a file being written now is looked at again), or where they are.
+const none = async (words, ms = 6000) => {
+  const at = () => Object.fromEntries(words.map((w) => [w, find(w)]).filter(([, l]) => l.length))
+  return (await until(() => !Object.keys(at()).length, ms)) ? null : at()
+}
+const SET = { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], auto: true, trustYou: true, memory: 'auto' }
+const inThread = async (ts, by) => (await posted()).filter((x) => x.thread_ts === ts && (!by || x.app === by))
+// Asked, and what the bot said to it.
+const ask = async (user, text, { thread = null, channel = null } = {}) => {
+  const n = thread ? (await inThread(thread)).length : 0
+  const a = await slack.ask({ user, text, ...(thread ? { thread } : {}), ...(channel ? { channel } : {}) })
+  const at = thread || a.ts
+  return { ts: at, said: await until(async () => { const l = await inThread(at); return l.length > n ? l.at(-1).text : null }, 40000) }
+}
+const forgetMe = async () => (await ask('U0DANA', `${M} !forget me`)).said || ''
+const events = (id = 'b1') => { const dir = path.join(D, 'bots', id, 'trace'); return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))) }
+const read = (...f) => { try { return fs.readFileSync(path.join(D, ...f), 'utf8') } catch { return '' } }
+const LOG = /its own log of our conversations on Tester's computer, and I can't delete that/
+
+try {
+  await api('/setup', { name: 'Tester' })
+  await api('/agents/catalog')
+  await api('/bots', { name: 'Helpdesk' })
+  await app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+  await app('/bots/b1/settings', SET)
+  const F = (await api('/bots', { name: 'Front Desk' })).id
+  await app(`/bots/${F}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+  // (Codex answers for the other one: an agent of its own for each question, not a session.)
+  await app(`/bots/${F}/settings`, { ...SET, answerers: ['agent:codex'], fallback: false })
+  ok(!!(await connected()) && !!(await connected(F)), 'two bots, connected')
+
+  // ---------- What each keeps ----------
+  // Dana's: a question and one more in its thread, what's remembered of them, and one of those deleted.
+  // Sam's with the same bot, Dana's with the other one (a direct message: nothing of it around the rest),
+  // and yours: a task of the Chief of Staff's and an agent you closed.
+  await app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text: 'Dana likes Thistledown' })
+  const x = await app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text: 'Dana likes Foxglove' })
+  await app(`/bots/b1/memory/${x.id || x.item?.id}`, null, 'DELETE')
+  await app('/bots/b1/memory', { kind: 'person', of: 'U0SAM', ofName: 'Sam', text: 'Sam likes Wickerwork' })
+  await api('/chief/tasks', { title: 'Mine about Pennywhistle' })
+  const a = await ask('U0DANA', `${M} What does Quillfeather cost? [answer Marrowbone is ten.]`)
+  const a2 = await ask('U0DANA', 'And Quillfeather twice? [answer Marrowbone is twenty.]', { thread: a.ts })
+  // (Dana says a word to Sam there, to no bot, before Sam asks: read around Sam's question.)
+  const root = await slack.ask({ user: 'U0SAM', text: 'Anyone seen Cobblestone?' })
+  await slack.ask({ user: 'U0DANA', text: 'I keep mine under Larkspur', thread: root.ts })
+  const s = await ask('U0SAM', `${M} Where is Cobblestone? [answer Next to Hollyhock.]`, { thread: root.ts })
+  const s2 = await ask('U0SAM', `${M} Cobblestone, still there? [answer Yes, Hollyhock.]`, { thread: s.ts })
+  const f = await slack.ask({ user: 'U0DANA', text: 'Who has Nightshade?', dm: true, app: 'A2' })
+  const draft = await draftOf('Nightshade')
+  ok(/Marrowbone is ten/.test(a.said || '') && /twenty/.test(a2.said || '') && /Hollyhock/.test(s.said || '') && /Hollyhock/.test(s2.said || '') && draft, 'each answered, the other bot\'s waiting for you', [a.said, a2.said, s.said, s2.said, draft, f.ts])
+  await sleep(1500) // (what's written a moment after)
+  ok(find('Quillfeather').some((y) => y.endsWith('termchat.json')) && find('Quillfeather').includes('chief-helpers.json') && find('Marrowbone').includes('chief-helpers.json') && !find('Marrowbone').includes('front-desk/state/tasks.md') && find('Foxglove').some((y) => y.startsWith('.trash/')) && find('Larkspur').length > 0, 'their words are in what each keeps', { Quillfeather: find('Quillfeather'), Marrowbone: find('Marrowbone'), Foxglove: find('Foxglove'), Larkspur: find('Larkspur') })
+  const others = ['Cobblestone', 'Hollyhock', 'Wickerwork', 'Nightshade', 'Pennywhistle']
+  // (Of Sam's and the other bot's: their own record, which nothing of Dana's asking may touch.)
+  const said = (id, type, who) => events(id).filter((e) => e.type === type && (!who || e.person?.id === who)).map((e) => e.text)
+  const kept = () => ({ sam: said('b1', 'received', 'U0SAM'), answers: said('b1', 'sent'), other: JSON.stringify([said(F, 'received'), said(F, 'sent'), read('bots', F, 'people.json')]), chief: read('chief', 'state', 'tasks.md') })
+  const before = kept()
+  const theirs = ['Quillfeather', 'Thistledown', 'Foxglove', 'Larkspur']
+
+  // ---------- !forget me, where a file can't be written ----------
+  if (unix) {
+    const cache = path.dirname(path.join(D, find('Quillfeather').find((y) => y.endsWith('termchat.json'))))
+    const record = path.join(D, 'bots', 'b1', 'trace')
+    for (const d of [cache, record]) fs.chmodSync(d, 0o500)
+    const no = await forgetMe()
+    for (const d of [cache, record]) fs.chmodSync(d, 0o700)
+    ok(/^Not all of it: I couldn't delete your words in my record and the copies of our conversations on Tester's computer just now\. Say !forget me again in a while\./.test(no) && !/are blanked/.test(no) && !/Done/.test(no) && find('Quillfeather').some((y) => y.endsWith('termchat.json')), 'a copy that can\'t be written: they\'re told it isn\'t all gone, and which', no)
+    ok(events().filter((e) => e.type === 'forgotten').at(-1)?.copies === 1 && events().filter((e) => e.type === 'forgotten').at(-1).unblanked === true, 'and the record says so', events().filter((e) => e.type === 'forgotten').at(-1))
+  }
+  // ---------- Bridge AI killed, then !forget me again ----------
+  await kit.crash()
+  await connected()
+  const bye = await forgetMe()
+  ok(/^Done: I've deleted what I remembered about you/.test(bye) && /your words in my record are blanked/.test(bye), '!forget me again, after Bridge AI was killed in between: done', bye)
+  ok(LOG.test(bye) && agentLog('Quillfeather').length > 0, 'she\'s told that the agent\'s own log stays, and it does', [bye, agentLog('Quillfeather')])
+  const at = await none(theirs)
+  ok(!at, 'not one file of Bridge AI\'s has a word they said, or what was remembered of them: asked, deleted before, or read around someone else\'s question', at)
+  // (What the bot answered them stays in its record, and nowhere else.)
+  ok(find('Marrowbone').every((y) => /^bots\/b1\/trace\/[\d-]+\.jsonl$/.test(y)), 'what it answered them is in its record alone', find('Marrowbone'))
+  const now = kept()
+  ok(before.sam.length >= 2 && JSON.stringify(now.sam) === JSON.stringify(before.sam) && before.answers.every((t) => now.answers.includes(t)) && find('Wickerwork').includes('bots/b1/memory.json'), 'Sam\'s words, what\'s remembered of Sam and what it answered stay', [before.sam, now.sam])
+  ok(now.other === before.other && now.chief === before.chief && find('Nightshade').some((y) => y.endsWith('termchat.json')) && find('Nightshade').includes('chief-helpers.json') && (await draftOf('Nightshade', 5000)), 'the other bot\'s and your own aren\'t touched', { Nightshade: find('Nightshade'), Pennywhistle: find('Pennywhistle') })
+  await kit.restart()
+  await connected()
+  await sleep(1500)
+  ok(!(await none(theirs)), 'nor after Bridge AI starts again', await none(theirs, 500))
+
+  // ---------- The bot deleted, then its activity history ----------
+  const s3 = await ask('U0SAM', `${M} And Buttercup? [answer Under Snapdragon.]`)
+  const s4 = await ask('U0SAM', `${M} And Goldenrod? [answer By Elderflower.]`)
+  ok(/Snapdragon/.test(s3.said || '') && /Elderflower/.test(s4.said || ''), 'Sam goes on asking it', [s3.said, s4.said])
+  await sleep(1500)
+  await app('/bots/b1', null, 'DELETE')
+  // Between the two: Bridge AI restarted, one helper off its list since (it keeps the latest 80), and a
+  // task with what was answered in it, as a version before kept it.
+  await kit.restart(() => {
+    const file = path.join(D, 'chief-helpers.json')
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const of = (re) => j.helpers.find((h) => h.sessionId && re.test(h.said?.text || ''))
+    const old = of(/Elderflower/)
+    j.helpers.splice(j.helpers.indexOf(of(/Snapdragon/)), 1)
+    fs.writeFileSync(file, JSON.stringify(j))
+    const tasks = path.join(D, 'front-desk', 'state', 'tasks.md')
+    fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(new RegExp(`^(- .*<!-- id:${old.task} .*)$`, 'm'), '$1\n  Outcome: By Elderflower.'))
+  })
+  await until(async () => (await api('/bots')).deleted?.some((y) => y.id === 'b1'), 20000)
+  const all = ['Cobblestone', 'Hollyhock', 'Buttercup', 'Snapdragon', 'Goldenrod', 'Elderflower', 'Marrowbone', ...theirs]
+  ok(find('Buttercup').some((y) => y.endsWith('termchat.json')) && JSON.parse(read('chief-helpers.json')).helpers.every((h) => !/Under Snapdragon/.test(h.said?.text || '')) && find('Elderflower').includes('front-desk/state/tasks.md'), 'deleted, its record and the copies of its conversations stay until you say', { Buttercup: find('Buttercup'), Elderflower: find('Elderflower') })
+  if (unix) {
+    const dir = path.join(D, 'front-desk', 'state')
+    fs.chmodSync(dir, 0o500)
+    const e = await app('/bots/b1/history', null, 'DELETE').then(() => null, (err) => err.message)
+    fs.chmodSync(dir, 0o700)
+    ok(/still here: Bridge AI couldn't delete every copy/.test(e || '') && !(await api('/bots')).deleted.find((y) => y.id === 'b1')?.cleared && events().some((y) => y.type === 'received'), 'a copy that can\'t be written: it says so, and the history stays to delete again', e)
+  }
+  // On the page, from Deleted Bots.
+  const { b } = await browser()
+  try {
+    const p = await b.newPage({ viewport: { width: 1280, height: 900 } })
+    await p.goto(kit.url)
+    await openBots(p, 'bots')
+    const gone = p.locator('.bh .bh-gone-one[data-bot="b1"]')
+    if (!(await gone.isVisible())) await p.locator('.bh summary', { hasText: 'Deleted Bots' }).first().click()
+    await gone.locator(':scope > summary').click()
+    await gone.locator('button', { hasText: 'Delete its activity history…' }).click()
+    const sure = gone.locator('.sb-sure')
+    ok(/keep their own logs of those conversations on the computer it ran on\. Bridge AI doesn't delete those\./.test(await sure.innerText()), 'the page says what stays before you delete it', await sure.innerText())
+    await sure.scrollIntoViewIfNeeded()
+    await shot(p, 'bots-forget-sure')
+    await sure.locator('button', { hasText: 'Delete the history' }).click()
+    ok(!!(await until(async () => (await api('/bots')).deleted.find((y) => y.id === 'b1')?.cleared, 15000)), 'deleted from there')
+  } finally { await b.close() }
+  const left = await none(all)
+  ok(!left, 'its activity history deleted: not one file of Bridge AI\'s has a word anyone said to it, or it answered', left)
+  ok(find('Nightshade').length > 2 && find('Nightshade').includes('chief-helpers.json') && find('Pennywhistle').includes('chief/state/tasks.md'), 'the other bot\'s and your own stay', others.map((w) => [w, find(w).length]))
+  // (What it remembers is the bot's own, not its history: it waits in Recently Deleted with the bot, as the page says.)
+  ok(find('Wickerwork').length === 1 && /^\.trash\/[^/]+\/entry\.json$/.test(find('Wickerwork')[0]), 'what it remembers waits with it in Recently Deleted, and nowhere else', find('Wickerwork'))
+  await kit.crash()
+  await until(async () => (await api('/bots')).deleted?.some((y) => y.id === 'b1'), 20000)
+  await sleep(1500)
+  ok(!(await none(all)), 'nor after Bridge AI is killed and starts again', await none(all, 500))
+  // Another bot deleted with its history in one go: not all of it the first time, where it can't be.
+  // (From the phone's page.)
+  const cache = path.join(D, 'cache')
+  const c = await browser()
+  try {
+    const { p, errors } = await page(c.b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
+    await openBot(p, 'Front Desk')
+    await p.locator('button', { hasText: 'Delete this bot…' }).click()
+    const sure = p.locator('.sb-sure')
+    await sure.locator('input[type="checkbox"]').check()
+    ok(/keep their own logs of those conversations/.test(await sure.innerText()), 'a bot deleted with its history: what stays is said there too', await sure.innerText())
+    await sure.scrollIntoViewIfNeeded()
+    const faults = await phoneFaults(p, '.sb-sure')
+    ok(!faults.length, 'on a phone it fits', faults)
+    await shot(p, 'bots-forget-phone')
+    if (unix) fs.chmodSync(cache, 0o500)
+    await sure.locator('button', { hasText: 'Delete Front Desk' }).click()
+    const gone = await until(async () => (await api('/bots')).deleted.find((y) => y.id === F), 15000)
+    if (unix) {
+      const note = p.locator('.undo-note', { hasText: 'not all of its activity history' })
+      ok(gone && await note.waitFor({ timeout: 15000 }).then(() => true, () => false), 'a copy of it that can\'t be written: the bot is deleted, and it says its history isn\'t', await p.locator('.undo-note').innerText().catch(() => null))
+      await shot(p, 'bots-forget-phone-note')
+      fs.chmodSync(cache, 0o700)
+      ok(!(await api('/bots')).deleted.find((y) => y.id === F)?.cleared, '(it\'s there to delete again)')
+      await app(`/bots/${F}/history`, null, 'DELETE')
+    }
+    ok(!errors.length, 'no error on the page', errors)
+  } finally { await c.b.close() }
+  const last = await none(['Nightshade'])
+  ok((await api('/bots')).deleted.find((y) => y.id === F)?.cleared && !last, 'its history gone too: none of it is left', last)
+  ok(!(await api('/fleet')).agents.some((y) => y.kind === 'codex') && search('Nightshade', path.join(kit.home, '.codex')).length === 1, 'its agent\'s terminal is closed, and the agent\'s own log is as it was')
+
+  // ---------- herdr's terminals ----------
+  // herdr gives a closed terminal's number to the next agent: only what went in while it was the bot's goes.
+  const file = path.join(kit.home, 'termchat.json')
+  const t0 = Date.parse('2026-12-01T10:00:00Z')
+  const note = (id, min, opening = false) => ({ id, text: `words ${id}`, at: new Date(t0 + min * 60000).toISOString(), in: t0 + min * 60000, ...(opening ? { opening } : {}) })
+  fs.writeFileSync(file, JSON.stringify({ 'w1:p1': [note('yours', -90, true), note('bot1', -0.1, true), note('bot2', 5), note('yours2', 30, true), note('yours3', 31)], 'w1:p2': [note('other', 5, true)] }))
+  const tc = makeTermChat({ file })
+  const run = { pane: 'w1:p1', from: t0, to: t0 + 10 * 60000 }
+  tc.forget([run])
+  const ids = () => Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))).map(([k, l]) => [k, l.map((y) => y.id).join(' ')]))
+  ok(JSON.stringify(ids()) === JSON.stringify({ 'w1:p1': 'yours yours2 yours3', 'w1:p2': 'other' }), 'in herdr, what you said to an agent of yours in the same terminal, before and after, stays', ids())
+} catch (e) {
+  ok(false, `crashed: ${e.stack}`)
+  console.log(kit.log().slice(-3000))
+} finally {
+  await kit.stop()
+  await slack.stop()
+}
+process.exit(done().fail ? 1 : 0)

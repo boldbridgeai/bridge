@@ -505,7 +505,12 @@ away). Settings › Bots › Memory shows, edits and deletes every one; only kep
 to its agent, and only the bot's, that channel's and that person's. Someone who says "!forget me" has
 what it remembers about them deleted (from Recently Deleted too), their words in its record blanked (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
-they were in deleted; that they asked something, and when, stays in the record.
+they were in deleted, with every other copy of those conversations Bridge AI keeps (what went into the
+agent's terminal, what it was asked and said, its line among the closed agents); that they asked
+something, and when, and what the bot answered stay in the record. Deleting a deleted bot's activity
+history deletes the record and those copies for everyone. Either way the answering agent's own log of
+the conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) is that agent's and stays:
+Bridge AI says so and doesn't delete it.
 
 Each answering agent's whole conversation is kept beside its record (`trace/runs/`), and each change's
 diff (`trace/changes/`), readable by you only, gzipped once they're a month old, and deleted with

@@ -39,6 +39,7 @@ import * as failures from './failures.js'
 
 const FILE = dataFile('chief-helpers.json')
 const MAX_DEFAULT = 3
+const FORGOTTEN = '(forgotten)' // a brief someone's words were taken out of (scrub)
 const KEEP = 80 // helpers remembered, newest first; the ones still going are always kept
 // A helper missing from the fleet this long was closed; one idle this long since it started, having
 // done and said nothing, never got going (its CLI ended at once, say). A test makes both shorter.
@@ -106,7 +107,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     const going = data.helpers.filter((h) => h.state !== 'ended' || h.report === 'due' || h.report === 'pending')
     const rest = data.helpers.filter((h) => !going.includes(h)).slice(0, Math.max(0, KEEP - going.length))
     data.helpers = data.helpers.filter((h) => going.includes(h) || rest.includes(h))
-    try { writeFileAtomic(FILE, JSON.stringify(data, null, 2)) } catch { /* read-only disk */ }
+    try { writeFileAtomic(FILE, JSON.stringify(data, null, 2)); return true } catch { return false /* read-only disk */ }
   }
   const max = () => Math.max(1, Math.min(10, Math.round(Number(cfg.chief?.helpers?.max)) || MAX_DEFAULT))
   // Other task lists: name -> { tasks, dir, max(), heard(h) } (list() below). A helper's own list is
@@ -266,10 +267,12 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     delete h.blocked; delete h.missing
     if (how !== 'failed') {
       try { h.said = (await said({ ...h, ...(agent ? { paneId: agent.paneId, sessionId: agent.sessionId || h.sessionId } : {}) })) || null } catch { h.said = null }
+      if (h.brief === FORGOTTEN) h.said = null // (forgotten while it was read: scrub)
       h.files = h.own ? await made(h) : []
     }
+    // (Another list's, a bot's answer: that's in the bot's own record, and not in its list of tasks too.)
     const patch = how === 'finished'
-      ? { status: 'done', outcome: outcomeOf(h.said) || 'Finished, with nothing to read from it here', link: h.files?.length === 1 ? h.files[0] : h.files?.length ? `${rel(h.cwd)}/` : null }
+      ? { status: 'done', outcome: h.list ? null : outcomeOf(h.said) || 'Finished, with nothing to read from it here', link: h.files?.length === 1 ? h.files[0] : h.files?.length ? `${rel(h.cwd)}/` : null }
       : how === 'failed'
         ? { status: 'waiting', needs: `Its ${h.role} helper couldn't start: ${oneLine(error, 200)}` }
         : { status: 'waiting', needs: `Its ${h.role} helper was closed before it finished. Start it again, or drop it?` }
@@ -446,13 +449,19 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       changed()
       return { paneId: h.paneId || null }
     },
-    // Helpers whose briefs had someone's words in them, now forgotten (a bot's !forget me): their
-    // briefs and last words dropped from what's kept here.
+    // Another list's helpers whose briefs had someone's words in them, now forgotten (a bot's !forget
+    // me, its history deleted): their briefs and last words dropped from what's kept here, and what
+    // came of each from its task. What couldn't be written is given back ('helpers', 'tasks').
     scrub(ids) {
-      let n = 0
-      for (const h of data.helpers) if (ids.includes(h.id) && h.list) { h.brief = '(forgotten)'; h.said = null; n++ }
-      if (n) save()
-      return n
+      const left = new Set()
+      const theirs = data.helpers.filter((h) => ids.includes(h.id) && h.list)
+      for (const h of theirs) {
+        Object.assign(h, { brief: FORGOTTEN, said: null, error: null })
+        const it = tasksOf(h)?.list().items.find((x) => x.id === h.task)
+        if (it?.outcome || it?.needs) try { tasksOf(h).update(h.task, { outcome: null, needs: null }) } catch { left.add('tasks') }
+      }
+      if (theirs.length && !save()) left.add('helpers')
+      return [...left]
     },
     // Another list's helper that has said its last (a bot's session between turns), given its next
     // turn in its pane: watched again, for one more hearing. False when it can't be (it isn't one,

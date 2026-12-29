@@ -225,7 +225,7 @@ export function makeTrace(dir, base = () => ({})) {
     const p = inside(rel)
     if (!p) return false
     let gone = false
-    for (const f of [p, `${p}.gz`]) { try { fs.rmSync(f); gone = true } catch { /* not there */ } }
+    for (const f of [p, `${p}.gz`]) { try { fs.rmSync(f); gone = true } catch (e) { if (e.code !== 'ENOENT') throw e } }
     return gone
   }
   // Those a month old, gzipped (the file's name stays, with .gz after it).
