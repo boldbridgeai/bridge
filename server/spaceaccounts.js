@@ -58,6 +58,7 @@ function letGo(e) {
   seenAs.delete(e.key)
   doubts.delete(e.key)
   const key = goneKey(e.name)
+  if (e.key !== key) e.was = [...new Set([...(e.was || []), e.key.slice(paneKey('').length)])].slice(-20)
   kept = load().filter((x) => x === e || x.key !== key)
   kept = [...kept.filter((x) => x !== e), e] // newest last
   e.key = key
@@ -182,8 +183,8 @@ const sayWhy = (kind, { why, label, name, was }) => (why === 'twin'
 export const chosen = () => [...new Set(load().filter((e) => scopeOf(e.key) === paneKey('')).flatMap((e) => Object.keys(e.accounts).filter((k) => e.accounts[k])))]
 
 // Every space here with accounts of its own, one that's closed too: { id: null once it's closed, name,
-// accounts: { claude: { id, label } } }. (Insights keeps apart what's kept apart here: sides.js.)
-export const all = () => load().filter((e) => scopeOf(e.key) === paneKey('')).map((e) => ({ id: live().has(e.key) ? e.key.slice(paneKey('').length) : null, key: e.key, name: e.name, accounts: Object.fromEntries(Object.entries(e.accounts).filter(([, a]) => a?.id)) })).filter((e) => Object.keys(e.accounts).length)
+// ids: the numbers it has had, accounts: { claude: { id, label } } }. (Insights keeps apart what's kept apart here: sides.js.)
+export const all = () => load().filter((e) => scopeOf(e.key) === paneKey('')).map((e) => ({ id: live().has(e.key) ? e.key.slice(paneKey('').length) : null, key: e.key, name: e.name, ids: [...(e.was || []), e.key.slice(paneKey('').length)], accounts: Object.fromEntries(Object.entries(e.accounts).filter(([, a]) => a?.id)) })).filter((e) => Object.keys(e.accounts).length)
 
 // The account a new agent of this kind starts on in that space: its id, or null when the space has
 // none of its own. One it can't be started on is an error that says what to do, never another account.

@@ -15,13 +15,17 @@
 // (BRIDGE_TEST_CLOCK isn't used: it's about today.)
 import fs from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { startKit, checks, until, sleep, asPerson, TEST, IS_WIN } from '../lib/harness.mjs'
 import { reportModel, plainNote, talksIn, givenIn } from '../lib/reportmodel.mjs'
 import { slowText } from '../lib/slowtext.mjs'
 
 const { ok, skip, done } = checks('insights-guard')
 const DAY = 864e5
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
 const j = (...x) => x.join('') // (made-up keys, put together here so no scan of this file takes them for real ones)
@@ -345,6 +349,53 @@ await part('whose conversations', async () => {
 })
 
 // ---------- Meeting Insights off; tries; who may; the cap ----------
+// ---------- Whose a conversation is ----------
+await part('whose side', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insights-guard-')), at = new Date().toISOString()
+  const put = (f, x) => fs.writeFileSync(path.join(dir, f), JSON.stringify(x))
+  const here = (d) => { const x = path.join(fs.realpathSync(dir), d); fs.mkdirSync(x); return x }
+  const yard = here('yard'), garden = here('garden'), both = here('both'), nowhere = here('nowhere')
+  put('accounts.json', { accounts: [{ id: 'claude-work', kind: 'claude', label: 'Work', createdAt: at }, { id: 'codex-lab', kind: 'codex', label: 'Lab', createdAt: at }], active: { claude: 'claude-default' } })
+  // Office is kept on Work, for Claude Code only.
+  put('space-accounts.json', { spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: 'claude-work', label: 'Work' } }, at }] })
+  put('space-memory.json', { dirs: { [yard]: { spaces: [{ id: 'w1', label: 'Office' }] }, [garden]: { spaces: [{ id: 'w2', label: 'Garden' }] }, [both]: { spaces: [{ id: 'w1', label: 'Office' }, { id: 'w2', label: 'Garden' }] } }, panes: {} })
+  const W = 'claude-work', M = 'main', N = null, HOME = [['claude-default', 9]], WORK = [['claude-work', 9]], CODEX = [['codex-default', 9]]
+  const CASES = [
+    ['Codex, in Work\'s space, on the one login it has', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Office' }, W],
+    ['Codex, in a folder of Work\'s space', { kind: 'codex', accounts: CODEX, cwd: yard }, W],
+    ['Antigravity, in Work\'s space', { kind: 'antigravity', space: 'w1', spaceName: 'Office' }, W],
+    ['Antigravity, in a folder of it', { kind: 'antigravity', cwd: yard }, W],
+    ['Grok, in Work\'s space', { kind: 'grok', space: 'w1', spaceName: 'Office' }, W],
+    ['one of your own, in Work\'s space', { kind: 'custom-quay', space: 'w1', spaceName: 'Office' }, W],
+    ['Codex, in yours', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden' }, M],
+    ['Grok, in yours', { kind: 'grok', cwd: garden }, M],
+    ['Codex, in a folder open in both', { kind: 'codex', accounts: CODEX, cwd: both }, N],
+    ['Antigravity, in a folder open in both', { kind: 'antigravity', cwd: both }, N],
+    ['Antigravity, where nothing tells', { kind: 'antigravity', cwd: nowhere }, N],
+    ['Codex, in Work\'s space with its old name', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Dock' }, N],
+    ['Codex, in Work\'s space by another number', { kind: 'codex', accounts: CODEX, space: 'w7', spaceName: 'Office' }, W],
+    ['Claude Code on Work, in Work\'s space', { kind: 'claude', accounts: WORK, space: 'w1', spaceName: 'Office' }, W],
+    ['Claude Code on yours, in yours', { kind: 'claude', accounts: HOME, space: 'w2', spaceName: 'Garden' }, M],
+    ['Claude Code on yours, in Work\'s space', { kind: 'claude', accounts: HOME, space: 'w1', spaceName: 'Office' }, N],
+    ['Claude Code on yours, in a folder of it', { kind: 'claude', accounts: HOME, cwd: yard }, N],
+    ['Claude Code on Work, in your space', { kind: 'claude', accounts: WORK, space: 'w2', spaceName: 'Garden' }, N],
+    ['Claude Code on Work, in a folder open in both', { kind: 'claude', accounts: WORK, cwd: both }, W],
+    ['Claude Code on yours, in a folder open in both', { kind: 'claude', accounts: HOME, cwd: both }, M],
+    ['Claude Code on Work, where no space is known', { kind: 'claude', accounts: WORK, cwd: nowhere }, W],
+    ['Claude Code on both', { kind: 'claude', accounts: [...HOME, ...WORK], cwd: yard }, N],
+    ['on Work, and once on yours', { kind: 'claude', accounts: WORK, ever: ['claude-default'], cwd: yard }, N],
+  ]
+  const run = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const s = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'sides.js')).href)}); const at = s.sorter(); process.stdout.write(JSON.stringify(${JSON.stringify(CASES.map((x) => x[1]))}.map((x) => at(x)))); process.exit(0)`], { env: { ...process.env, HOME: dir, USERPROFILE: dir, BRIDGE_HOME: dir }, encoding: 'utf8' }).split('\n').at(-1))
+  const wrong = run().map((got, i) => [CASES[i][0], got, CASES[i][2]]).filter(([, got, want]) => got !== want)
+  ok(!wrong.length, `each conversation is on its space's side, or on the one its account says, or on neither (${CASES.length} kinds)`, wrong)
+  // Codex with an account of its own in Work's space: there it does tell.
+  put('space-accounts.json', { spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: 'claude-work', label: 'Work' }, codex: { id: 'codex-lab', label: 'Lab' } }, at }] })
+  CASES.splice(0, CASES.length, ['on Work\'s own', { kind: 'codex', accounts: [['codex-lab', 9]], space: 'w1', spaceName: 'Office' }, W], ['on the other one, in Work\'s space', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Office' }, N], ['on the other one, in yours', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden' }, M], ['on Work\'s own, in yours', { kind: 'codex', accounts: [['codex-lab', 9]], space: 'w2', spaceName: 'Garden' }, N])
+  const off = run().map((got, i) => [CASES[i][0], got, CASES[i][2]]).filter(([, got, want]) => got !== want)
+  ok(!off.length, 'with an account of Codex kept for that space too, its account has to agree', off)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 // ---------- Work and personal, whichever model writes it (their accounts: insights-sides) ----------
 await part('two sides, with a provider\'s key', async () => {
   const model = await reportModel({ write: plainly }), WORK = 'claude-aaaa0001'
@@ -356,6 +407,20 @@ await part('two sides, with a provider\'s key', async () => {
     }
     fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' } }))
     fs.writeFileSync(path.join(data, 'space-accounts.json'), JSON.stringify({ spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: WORK, label: 'Work' } }, at: new Date().toISOString() }] }))
+    // Codex, in a folder of Work's space, on the one login it has.
+    const yard = path.join(home, 'code', 'yard')
+    fs.mkdirSync(yard, { recursive: true })
+    fs.writeFileSync(path.join(data, 'space-memory.json'), JSON.stringify({ dirs: { [fs.realpathSync(yard)]: { spaces: [{ id: 'w1', label: 'Office' }] } }, panes: {} }))
+    for (let i = 0; i < 2; i++) {
+      const sid = `0c0c0c0c-0000-4000-a000-00000000000${i}`, from = Date.now() - (4 + i) * DAY - 3 * 36e5
+      let t = from
+      const line = (type, payload) => JSON.stringify({ timestamp: new Date(t += 40000).toISOString(), type, payload })
+      const says = (role, text) => line('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
+      const use = { input_tokens: 9000, cached_input_tokens: 0, output_tokens: 200, reasoning_output_tokens: 0, total_tokens: 9200 }
+      const lines = [line('session_meta', { id: sid, cwd: yard }), line('turn_context', { model: 'gpt-5.2-codex' }), ...[`Check the mast rigging ${i + 1}`, 'No, only the first mast', 'Good'].flatMap((x) => [says('user', x), says('assistant', 'Done with the mast.'), line('event_msg', { type: 'token_count', info: { last_token_usage: use, total_token_usage: use } })])]
+      const d = new Date(from).toISOString(), f = path.join(home, '.codex', 'sessions', d.slice(0, 4), d.slice(5, 7), d.slice(8, 10), `rollout-${d.slice(0, 19).replace(/:/g, '-')}-${sid}.jsonl`)
+      fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${lines.join('\n')}\n`)
+    }
   })
   try {
     await s.settled(3)
@@ -363,10 +428,11 @@ await part('two sides, with a provider\'s key', async () => {
     const wrote = async (q) => { const n = model.sent.length; await s.me(`/insights/story${q}`, { who: OPUS }); const r = await until(async () => { const x = await s.me(`/insights/story${q}`); return x.job ? null : x }, 60000, 150); return { r, said: words(), n: model.sent.length - n } }
     const work = await wrote(on)
     ok(!!work.r.report?.by && work.n > 0 && /crane/.test(work.said) && !/tulip|garden/.test(work.said), 'Work\'s report, by a provider\'s key: only Work\'s conversations are given to it', work.said.slice(0, 300))
-    ok(!(await s.story()).report?.by && !/crane|dock/.test(JSON.stringify(await s.story())), 'and nothing of it is on the other side', (await s.story()).report?.by)
+    ok(/mast rigging/.test(work.said), 'Codex\'s in a folder of Work\'s space among them, on the one login it has', work.said.slice(0, 300))
+    ok(!(await s.story()).report?.by && !/crane|dock|mast|yard/.test(JSON.stringify(await s.story())), 'and nothing of it is on the other side', (await s.story()).report?.by)
     const before = words().length
     const mine = await wrote('')
-    ok(!!mine.r.report?.by && /tulip/.test(mine.said.slice(before)) && !/crane|dock/.test(mine.said.slice(before)), 'nor in what the other\'s is made from', mine.said.slice(before, before + 300))
+    ok(!!mine.r.report?.by && /tulip/.test(mine.said.slice(before)) && !/crane|dock|mast|yard/.test(mine.said.slice(before)), 'nor in what the other\'s is made from', mine.said.slice(before, before + 300))
   } finally { await s.kit.stop?.(); await model.close() }
 })
 

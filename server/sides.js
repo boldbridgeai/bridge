@@ -7,10 +7,12 @@
 // everything else is one more (MAIN), as it always was: the accounts new agents start on. With no space on
 // an account of its own there's only that one, and nothing here shows.
 //
-// Whose a conversation is: the side of the account it ran on, when that's known; else its space's, else its
-// folder's. One that ran on two sides, at any time, or that nothing tells, is on neither (null): it's in no
-// report, and the page says how many there are. So is one of which only some of the time is known, where its
-// space or folder says another side than that.
+// Whose a conversation is: the side of the account it ran on and of its space (or, with no space known, its
+// folder), which have to agree. An agent with no account of its own in that space tells nothing by the one
+// it ran on (one login of Codex does for work and personal; Antigravity, Grok and one of your own have none
+// here): it's its space's side then. Any that ran on two sides, at any time, whose space and account say two
+// different ones, or that nothing tells, is on neither (null): it's in no report, and the page says how many
+// there are.
 import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
@@ -56,25 +58,42 @@ export function sorter(all = sides()) {
   const own = all.filter((x) => x.ids)
   const usually = usual(all)
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
-  const spaceOf = (id, name) => { for (const g of own) for (const s of g.spaces) if (id != null && s.id != null ? String(s.id) === String(id) && (!name || same(s.name, name)) : name && same(s.name, name)) return { g, s }; return null }
+  const spaces = own.flatMap((g) => g.spaces.map((s) => ({ side: g.id, s })))
+  // The side a space is on, and which agents have an account of their own in it: { side, has }. By its name
+  // (its number can change, and one that's closed has none). One with the number and another name was
+  // renamed, or is another space with a closed one's number: side null, as it can't be told.
+  const spaceOf = (id, name) => {
+    const hit = name ? spaces.find((x) => same(x.s.name, name)) : spaces.find((x) => id != null && x.s.ids.includes(String(id)))
+    if (hit) return { side: hit.side, has: (kind) => !!hit.s.accounts[kind] }
+    if (!name) return null
+    return { side: id != null && spaces.some((x) => x.s.ids.includes(String(id))) ? null : usually, has: () => false }
+  }
+  // (A folder that was open in several: theirs, when it's one side. has: all of those that are on a side.)
   const folders = new Map()
-  const byFolder = (dir) => {
-    if (!dir) return undefined
+  const folderOf = (dir) => {
+    if (!dir) return null
     if (!folders.has(dir)) {
-      const at = spaceMemory.lastOf(dir) || []
-      const to = new Set(at.map((w) => spaceOf(w.id, w.label)?.g.id || usually))
-      folders.set(dir, to.size === 1 ? [...to][0] : to.size ? null : undefined)
+      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(w.id, w.label) || { side: usually, has: () => false })
+      const on = new Set(at.map((x) => x.side))
+      const kept = at.filter((x) => x.side !== MAIN)
+      folders.set(dir, at.length ? { side: on.size === 1 ? at[0].side : null, has: (kind) => kept.length > 0 && kept.every((x) => x.has(kind)) } : null)
     }
     return folders.get(dir)
   }
+  const anyHas = (kind) => spaces.some((x) => !!x.s.accounts[kind])
   return (s) => {
-    const ran = (s.accounts || []).filter(([id, ms]) => real(id) && (ms > 0 || s.accounts.length === 1)).map(([id]) => id)
+    const accs = s.accounts || []
+    const ran = accs.filter(([id, ms]) => real(id) && (ms > 0 || accs.length === 1)).map(([id]) => id)
     const on = new Set([...ran, ...(s.ever || [])].map((id) => own.find((g) => g.ids.has(id))?.id || MAIN))
     if (on.size > 1) return null
-    const kept = s.space || s.spaceName ? spaceOf(s.space, s.spaceName)?.g.id || (s.spaceName ? usually : byFolder(s.cwd)) : byFolder(s.cwd)
-    if (!on.size) return kept ?? null
+    const kept = (s.space || s.spaceName ? spaceOf(s.space, s.spaceName) : null) || folderOf(s.cwd)
+    if (!on.size) return kept?.side ?? null
     const [one] = on
-    return (s.accounts || []).some(([id, ms]) => !real(id) && ms > 0) && kept !== undefined && kept !== one ? null : one
+    // (An account that's on no side tells whose it is only by what the sides have of that agent's.)
+    if (!kept) return one !== MAIN || usually === MAIN || anyHas(s.kind) ? one : null
+    if (kept.side === one) return one
+    if (one === MAIN && !kept.has(s.kind)) return kept.side
+    return kept.side === null && !accs.some(([id, ms]) => !real(id) && ms > 0) ? one : null
   }
 }
 // Made on that side's own account, and no other's, whatever limit it's at (accounts.js withAccounts).

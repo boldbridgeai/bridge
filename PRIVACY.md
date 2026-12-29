@@ -806,7 +806,9 @@ It stays on your own computers unless you press one of these:
     on your computer, a provider's by your key, and Claude Code with its tools off.
   - **Which account.** Where some of your spaces stay on an account of their own, their conversations are in a
     report of their own, made on that account and no other, also when it's at its limit. A conversation that ran
-    on two, or that nothing tells the account of, is in neither.
+    on two, whose space and account don't agree, or that nothing tells the account of, is in neither. One with
+    an agent that has no account of its own in its space (Codex with one login, Antigravity, Grok, one of
+    your own) is with that space's.
   - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
     agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
     Record doesn't delete those.
