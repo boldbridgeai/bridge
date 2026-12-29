@@ -150,7 +150,9 @@ await part('what else is listening', async () => {
   ok(l.look() === 'meeting', 'a meeting recording')
   meeting = { status: 'paused' }
   at += 2000
-  ok(l.look() === null && told.at(-1) === null, 'one paused isn\'t, nor a page gone without a word', told)
+  ok(l.look() === 'meeting', 'its recording paused (off the record): still a meeting', told)
+  meeting = null
+  ok(l.look() === null && told.at(-1) === null, 'one that\'s over isn\'t, nor a page gone without a word', told)
 })
 await part('sends held a moment', async () => {
   const told = []
@@ -201,7 +203,7 @@ await part('sends held a moment', async () => {
   ok(await p6 === 'unheard' && q.sends().length === 1 && q.sends()[0].missed && q.sends()[0].to === 'docs' && /^It wasn't sent: Tester hasn't heard what it was/.test(q.unheard()), 'with neither: not sent, and shown so', q.sends())
   ok(q.act(q.sends()[0].id, 'stop') && !q.sends().length, 'till it\'s closed')
   const p7 = q.hold({ to: 'docs', brief: 'z' })
-  q.act(q.sends()[0].id, 'said'); q.act(q.sends()[0].id, 'ask')
+  q.act(q.sends()[0].id, 'said'); q.act(q.sends()[0].id, 'ask'); q.act(q.sends()[0].id, 'said')
   ok(q.sends()[0].waits && await p7 === 'unheard', 'End while it was about to go: it waits, and doesn\'t go')
   q.shut('one')
   const p8 = q.hold({ to: 'docs', brief: 'z' })
@@ -423,6 +425,12 @@ try {
     const nN = chiefGot().length
     await person(`/talk/sends/${sN.id}`, { do: 'now' })
     ok(!!(await until(async () => (await queued(pay)).some((x) => x.startsWith('Run the tidy test')), 6000, 100)) && !!(await until(() => chiefGot().slice(nN).find((x) => /This has gone to payments now, so don't send it again \("Run the tidy test"\)/.test(x.text)), 15000, 200)), 'Send now, its command long gone: it goes, and the Chief of Staff is told', chiefGot().slice(nN).map((x) => x.text.slice(0, 160)))
+    // What it hands out next for the same words is held too: telling it that wasn't something new to do.
+    const cS = bridge('send', pay, 'Run the lint test')
+    const sS = await until(async () => (await sends())[0], 5000, 100)
+    ok(sS?.brief === 'Run the lint test' && !(await queued(pay)).some((x) => x.startsWith('Run the lint test')), 'told that, what it hands out next is held and said first, as the first was', sS)
+    if (sS) await person(`/talk/sends/${sS.id}`, { do: 'stop' })
+    await cS
     await person('/talk', { text: 'tell payments to run the billing test' }) // (said out loud again)
     await until(() => chiefGot().find((x) => x.text.startsWith('(Said out loud) tell payments to run the billing')), 15000, 200)
     // new and delegate too.

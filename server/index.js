@@ -436,7 +436,7 @@ const talkQuick = makeQuick()
 process.once('exit', () => talkQuick.stop())
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // What else listens now (listening.js): Talk doesn't, meanwhile.
-const listening = makeListening({ meeting: () => meetings.recordingNow().find((m) => m.status === 'recording'), changed: () => pushFleet() })
+const listening = makeListening({ meeting: () => meetings.recordingNow()[0], changed: () => pushFleet() })
 setInterval(() => listening.look(), 1000).unref?.()
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
@@ -770,7 +770,7 @@ app.use(async (req, res, next) => {
     how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
     if (how === 'again') return
     // (Its command gave up waiting, as an agent's can: told what became of it as a message.)
-    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${how === 'stopped' ? talk.stopped() : talk.unheard()}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread }).catch(() => {})
+    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${how === 'stopped' ? talk.stopped() : talk.unheard()}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread, same: true }).catch(() => {})
   } catch { return next() }
   if (how !== 'sent') return res.status(409).json({ error: how === 'stopped' ? talk.stopped() : talk.unheard(), code: how })
   next()
@@ -2901,6 +2901,7 @@ app.post('/api/talk/times', wrap((req) => {
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
   const page = String(req.query.page || '').slice(0, 40)
+  if (req.query.conv) talk.there(String(req.query.conv))
   if (req.query.open === '1') talk.open(page); else if (req.query.open === '0') talk.shut(page)
   const f = await fleetView()
   const turn = talk.turnOf(req.query.turn)
@@ -4077,12 +4078,14 @@ app.post('/api/chief/tasks', wrap(async (req) => {
 // thread: the thread's chief it's for (a helper's report goes to the one that handed it out), when
 // that one's still open; else Main. Whose line it is, is the request's (runtime/origin.js): yours from
 // the Tasks panel, a task's answer or an idea you send, else Bridge AI's.
-async function tellChief(text, { thread = null } = {}) {
+async function tellChief(text, { thread = null, same = false } = {}) {
   const f = await fleetView().catch(() => null)
   const mate = (thread && f?.agents.find((a) => a.chief && a.thread?.id === thread)) || mainChief(f)
   if (!mate) return { sent: false }
+  // (same: what became of a send. What it hands out after is still for the words said out loud before it.)
+  const aloud = same && origin.spokenTurn(mate.paneId, talkJs.TURN_MS) ? { spoken: true } : {}
   const held = () => {
-    const item = queue.add(mate.paneId, text)
+    const item = queue.add(mate.paneId, text, aloud)
     pushFleet()
     return { sent: true, queued: true, position: queue.placeOf(mate.paneId, item.id) }
   }
@@ -4093,10 +4096,10 @@ async function tellChief(text, { thread = null } = {}) {
       await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
       await promptSafe(rt, mate.paneId, told(mate, text), mate)
-      lineWent(mate.paneId, mate, origin.current(), { text })
+      lineWent(mate.paneId, mate, origin.current(), { text, ...aloud })
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
-      talkTold.set(mate.paneId, Date.now())
+      if (!same) talkTold.set(mate.paneId, Date.now())
       for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
       return { sent: true }
     })

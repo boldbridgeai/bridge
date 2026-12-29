@@ -42,6 +42,7 @@ const WAIT_MS = 4000
 export const TURN_MS = 15 * 60_000
 // Reports said aloud while a conversation is open, and this long after (the page asks every few
 // seconds while it's open).
+const THERE_MS = 15_000 // (its page asks how it's going every few seconds)
 const LIVE_MS = Number(process.env.BRIDGE_TALK_LIVE_MS) || 5 * 60_000
 // The snapshot's most, in characters: the most urgent first.
 export const CAP = 3000
@@ -211,7 +212,7 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   // Conversations open on a page (converse.js): what's to be sent is said there first. id -> when it was last heard of.
   const convs = new Map()
   const talking = () => { for (const [k, at] of convs) if (now() - at > LIVE_MS) convs.delete(k); return convs.size > 0 }
-  let newest = null // { id, n }
+  let newest = null // { id, n, at (its page last said it's still there) }
   let count = 0
   const pages = new Map() // page -> when its card was last heard to be open
   const isOpen = () => [...pages.values()].some((at) => now() - at < OPEN_MS) || talking()
@@ -255,18 +256,21 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
       if (!s) { const was = what === 'stop' && missed.delete(String(id)); if (was) changed(); return was || (what === 'stop' && ended.get(String(id)) === 'stopped') }
       if (what === 'stop') finish(s, 'stopped')
       else if (what === 'now') finish(s, 'sent')
-      else if (what === 'said') { if (s.unsaid) { s.unsaid = s.waits = false; s.until = now() + HOLD_MS; arm(s); changed() } } else if (what === 'ask') { if (!s.waits) ask(s) } else if (what === 'wait') { if (!s.waits) { if (now() - s.at > MAX_HOLD_MS) ask(s); else { s.until = Math.max(s.until, now() + WAIT_MS); arm(s); changed() } } } else return false
+      // (Once it waits for a press, only a press ends that: a "heard" that comes late, a connection having dropped, doesn't.)
+      else if (what === 'said') { if (s.unsaid && !s.waits) { s.unsaid = s.waits = false; s.until = now() + HOLD_MS; arm(s); changed() } } else if (what === 'ask') { if (!s.waits) ask(s) } else if (what === 'wait') { if (!s.waits) { if (now() - s.at > MAX_HOLD_MS) ask(s); else { s.until = Math.max(s.until, now() + WAIT_MS); arm(s); changed() } } } else return false
       return true
     },
     // One open on a device (or closed). first: it has just begun, and takes over from any other. Its place among them.
     conversation(id, on, first = false) {
       if (on) convs.set(id, now()); else convs.delete(id)
-      if (first) newest = { id, n: count = Math.max(count + 1, now()) }
+      if (first) newest = { id, n: count = Math.max(count + 1, now()), at: now() }
       if (!on && newest?.id === id) newest = null
       if (first || !on) changed()
       return newest?.id === id ? newest.n : 0
     },
-    talking: () => (newest && talking() && convs.has(newest.id) ? newest : null),
+    // The one open now, whose microphone may hear another device: not one whose page went without a word.
+    talking: () => (newest && talking() && convs.has(newest.id) && now() - newest.at < THERE_MS ? { id: newest.id, n: newest.n } : null),
+    there(id) { if (newest?.id === id) newest.at = now() },
     // What every window shows: [{ id, to, brief, left, unsaid, waits }] (left: ms till it goes, or, where it waits for
     // them, till it won't), and those that weren't sent, as nobody answered: [{ id, to, brief, missed }].
     sends: () => [...sends.values()].map((s) => ({ id: s.id, unsaid: s.unsaid, waits: s.waits, to: s.to, brief: s.brief, left: Math.max(0, s.until - now()), chief: s.chief })).concat([...missed.values()].filter((s) => now() - s.at < MISSED_MS).map((s) => ({ id: s.id, missed: true, to: s.to, brief: s.brief, chief: s.chief }))),

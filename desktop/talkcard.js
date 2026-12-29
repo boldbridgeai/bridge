@@ -7,11 +7,14 @@
 const W = 340
 const H = 60
 const LOAD_MS = 2500
+const DRAW_MS = 1500
 
-function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMac = process.platform === 'darwin', inFront, tellPage, log = () => {} }) {
+function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMac = process.platform === 'darwin', main, tellPage, log = () => {} }) {
   let card = null
-  let ready = null // a promise: whether its page drew
-  let now = null // what the page last said: { state, label, line, keep, sends }, or null with nothing to show
+  let ready = null // a promise: whether its page loaded
+  let drawn = null // and whether it has drawn: it says how tall it is as it does
+  let drew = () => {}
+  let now = null // what the page last said: { state, label, line, keep, sends, hidden }, or null with nothing to show
   let tall = H
 
   // At the top in the middle of the screen you're on, under the menu bar, where dictation's is: one of the two
@@ -36,6 +39,9 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     w.webContents.on('will-navigate', (e) => e.preventDefault())
     w.on('closed', () => { if (card === w) { card = null; ready = null } })
+    // (Its page crashed: an empty window says nothing.)
+    w.webContents.on('render-process-gone', () => { if (card !== w) return; drew(false); w.destroy(); card = null; ready = null; if (now) tellPage({ type: 'unseen' }) })
+    drawn = new Promise((resolve) => { const k = setTimeout(() => resolve(false), LOAD_MS + DRAW_MS); drew = (is) => { clearTimeout(k); resolve(is) } })
     ready = new Promise((resolve) => {
       const k = setTimeout(() => resolve(false), LOAD_MS)
       w.webContents.once('did-finish-load', () => { clearTimeout(k); resolve(true) })
@@ -47,29 +53,37 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
   const draw = () => { if (up()) Promise.resolve(card.webContents.executeJavaScript(`window.bridgeTalkNow = ${JSON.stringify(now)}; window.dispatchEvent(new Event('bridge-talk-now'))`)).catch(() => {}) }
   const hide = () => { if (up() && card.isVisible()) card.hide() }
 
-  // Whether what's going on can be seen: Bridge AI in front (its own card shows it), or this one up.
+  // The main window in front, whose page shows all this itself. Not one of the app's other windows (an agent's own,
+  // another computer's), which have no such card; nor that window minimised, hidden (⌘H), or covered or on another
+  // Space, as its page says (hidden).
+  const front = () => { const w = main(); return !!w && !w.isDestroyed() && w.isFocused() && w.isVisible() && !w.isMinimized() && !now?.hidden }
+
+  // Whether what's going on can be seen: in the main window, or this card up.
   async function look() {
-    if (!now) { hide(); return true }
-    if (inFront()) { hide(); return true }
-    const drew = await make()
-    if (!now) { hide(); return true }
-    if (!drew || !up()) { log('Talk: its card couldn\'t be shown over other apps, so it isn\'t listening there.'); if (up()) card.destroy(); return false }
+    if (!now || front()) { hide(); return true }
+    const no = () => { log('Talk: its card couldn\'t be shown over other apps, so it isn\'t listening there.'); if (up()) card.destroy(); return false }
+    const loaded = await make()
+    if (!now || front()) { hide(); return true }
+    if (!loaded || !up()) return no()
     draw()
-    if (inFront()) { hide(); return true }
     if (!card.isVisible()) { card.setBounds(place()); card.showInactive() }
-    return card.isVisible()
+    const there = await drawn
+    if (!now || front()) { hide(); return true }
+    return there && up() && card.isVisible() ? true : no()
   }
   const text = (v, n) => String(v ?? '').slice(0, n)
   return {
+    front,
     // From the main window's page: what to show (null: nothing any more). { seen }.
     async show(s) {
-      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
+      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
       return { seen: await look() }
     },
     // From the card's own page: End, Stop or Keep going pressed, or how tall it is.
     pressed(what) {
       if (['end', 'stop', 'stay'].includes(what?.do)) tellPage({ type: what.do, id: text(what.id, 40) || null })
       const h = Math.round(Number(what?.height))
+      if (h > 0) drew(true)
       if (h >= 40 && h <= 400 && h !== tall) { tall = h; if (up()) card.setBounds({ ...card.getBounds(), height: h }) }
     },
     // Another window has the focus, or none of ours: shown or hidden for it. The page hears when it can't be.

@@ -100,6 +100,8 @@ export function TalkKeys({ conf }) {
       if (s.open && s.sends.some((x) => !x.waits)) { e.preventDefault(); stopSends(); return }
       if (e.defaultPrevented) return
       if (s.speaking) { e.preventDefault(); stopVoice(); return }
+      // (Pressed in a box, a terminal or a window of its own, Esc is for that: a conversation goes on.)
+      if (s.conv && e.target?.closest?.('input, textarea, select, [contenteditable], .xterm, [role="dialog"]')) return
       if (s.open && micState().phase === 'idle') { e.preventDefault(); endTalk() }
     }
     const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
@@ -137,6 +139,7 @@ export function doingLine(d) {
 
 // A send held a moment: who to and a few words of it, the time left, Stop and Send now.
 export function Sends({ sends }) {
+  const { refused } = useTalk()
   return (
     <ul className="talk-sends" aria-label={t('Waiting to send')}>
       {sends.map((s) => (
@@ -145,6 +148,7 @@ export function Sends({ sends }) {
           <span className="talk-send-what">
             {s.waits || s.missed ? t('For {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}
             {s.waits && <span className="talk-send-why">{t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
+            {refused?.id === s.id && <span className="talk-send-why" role="alert">{refused.why}</span>}
             {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
           </span>
           <span className="talk-send-acts">
@@ -318,10 +322,10 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   const answerEl = useRef(null)
   const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
-  // (In the desktop app: the same, small, over other apps while its microphone is on. Not while a dictation or a
+  // (In the desktop app: the same, small, over other apps while its microphone is on, or lost. Not while a dictation or a
   // meeting has it.)
   const c = s.conv
-  const over = !phone && (c ? !c.paused && !c.lost : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
+  const over = !phone && (c ? !c.paused : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
   const overState = c ? stateOf(s) : 'listening'
   const overLabel = c ? labelOf(s) : t('Listening')
   const overLine = over ? (c ? convLine(s, c) : s.sends.some((x) => !x.waits) ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''

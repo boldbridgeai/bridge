@@ -82,7 +82,7 @@ export const talkTimes = () => times.slice()
 // leaving, lost }), ask(text, { before, onText, onGone }) (to the Chief of Staff: talk.js), chief() (its pane),
 // working() (it's on something you asked), sends() (held now), noTo(words) (what sounds like a no
 // stops them: 'only', 'more' (there's more to it) or null), waitSends(), stopVoice(), say(fields)
-// (the card's), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
+// (the card's), unsure() (what they said is lost: what's about to go waits for a press), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
 // asks() (it has just asked them something), end(why), quietMs, stillMs, mostMs }.
 export function converse(o) {
   const { voice } = o
@@ -306,23 +306,27 @@ export function converse(o) {
     if (!pcm) { finish(me, me.need); return }
     show()
   }
-  function dropTurn() {
+  // known: what it was is settled. Else it may have been a no, so what's about to go waits for a press.
+  function dropTurn(known = false) {
     const me = turn
     if (!me) return
     turn = null
+    if (!known) o.unsure()
     me.sound.end()
     me.look?.drop()
     hearing.over()
     level = 0
   }
   // It wasn't a turn: it goes on where it was.
-  function carryOn() { const e = talked.at(-1); if (e && voice.busy()) e.heard = null; dropTurn(); voice.go(); last = Date.now(); show() }
+  function carryOn() { const e = talked.at(-1); if (e && voice.busy()) e.heard = null; dropTurn(true); voice.go(); last = Date.now(); show() }
   // Whether it's its own voice, come back: the words it had just read, and none after it went quiet.
   const tail = (me) => !held && !!me.played && hearing.last() - me.silent <= TAIL
   const its = (me, words) => tail(me) && !saysStop(words) && sameWords(words, me.played)
   function finish(me, quiet) {
     const words = me.words
     if (!words) { carryOn(); return }
+    // A no comes before anything else that's made of what was said, whatever's going on: what was about to go doesn't.
+    const no = o.noTo(words)
     if (its(me, words)) {
       if (++leaks >= 2) half = 'heard'
       carryOn()
@@ -330,19 +334,20 @@ export function converse(o) {
     }
     // (Asked whether they're there: a yes is all that counts, and nothing else goes anywhere.)
     if (still) {
+      if (no) { dropTurn(true); voice.go(); show(); return }
       const yes = saysYes(words)
       if (yes) here()
-      if (saysEnd(words)) { dropTurn(); o.end('bye'); return }
+      if (saysEnd(words)) { dropTurn(true); o.end('bye'); return }
       if (!yes || saysReply(words) || saysNod(words)) { carryOn(); return }
     } else if (o.asks() && (saysReply(words) || saysYes(words))) here()
-    if (me.over) {
+    if (no) { /* (never a nod) */ } else if (me.over) {
       // (It had just asked something: "yes" is the answer, not a nod.)
       if (saysNod(words) && !/[?？]\s*$/.test(talked.at(-1)?.it || '')) { carryOn(); return }
     } else if ((reading || o.working()) && saysNod(words)) { carryOn(); return }
     usual = [...usual, hearing.loudness()].slice(-5)
     const at = performance.now() - quiet
     dropTurnKeep(me)
-    taken(words, me, { at, sure: quiet, text: me.ms })
+    taken(words, me, { at, sure: quiet, text: me.ms }, no)
   }
   // The turn over, with its quick answer still on its way.
   function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(); level = 0; last = Date.now() }
@@ -360,10 +365,9 @@ export function converse(o) {
     const was = talked.at(-1)
     return was && was.by !== 'chief' && (was === reading || voice.busy()) && (!was.sounded || voice.heard().split(' ').length < 3) ? was : null
   }
-  function taken(words, me, mark) {
-    // Anything like a no while something waits to go: it doesn't. "Stop" while it's speaking: it stops, and that's all.
+  function taken(words, me, mark, no) {
+    // "Stop" while it's speaking: it stops, and that's all.
     const cut = me.over && voice.busy()
-    const no = o.noTo(words)
     if (no === 'only' || (cut && saysStop(words))) {
       cutOff()
       me.look?.drop()
@@ -488,7 +492,8 @@ export function converse(o) {
     if (!paused && !still && !turn && !voice.busy() && !reading && !o.working() && now - last > (muted ? AWAY_MS : quietMs * 2) + leaveMs) { o.end('quiet'); return }
     // (In a pause, but not for ever: a television leaves few.)
     const long = Math.max(now - there - stillMs, now - began - mostMs)
-    if (!still && !muted && !paused && !held && long > (turn || voice.busy() ? 30_000 : 0)) {
+    // (Not with something about to go: a "no" then is for that. Nor with what they said still on its way there.)
+    if (!still && !muted && !paused && !held && !gone && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
       askStill()
     }
     // (Paused for something else, it waits for that to end.)
@@ -529,6 +534,7 @@ export function converse(o) {
       paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
     },
     paused: () => paused,
+    asking: () => !!still,
     stay() { here(); last = Date.now(); leaving = null; show() },
     // Talk pressed meanwhile: quiet, and it's yours until it's let go. A tap: it stops talking; or that was
     // all you had to say; or, with nothing going on, the end.
@@ -558,6 +564,7 @@ export function converse(o) {
       for (const ev of ['pointerdown', 'keydown']) document.removeEventListener(ev, here, true)
       const me = turn
       turn = null
+      if (me) o.unsure()
       me?.sound.end()
       me?.look?.drop()
       reading?.look?.drop()
