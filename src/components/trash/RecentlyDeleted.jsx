@@ -101,7 +101,7 @@ export default function RecentlyDeleted({ kinds = null }) {
                 {x.kind === 'meeting'
                   ? <span className="muted small rd-line"><span>{what(x)}</span><span id={`${rows}${x.id}`} aria-hidden="true">{SAVED()}</span></span>
                   : <span className="muted small">{what(x)}</span>}
-                {x.with?.map((w, i) => <span key={i} className="muted small">{t('With {title}, the combined meeting it was in', { title: w.title })}</span>)}
+                {x.with?.map((w, i) => <span key={i} className="muted small">{t('Also brings back {title}, the combined meeting it was part of', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
                 <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>

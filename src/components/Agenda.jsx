@@ -272,7 +272,7 @@ export function TodayButton({ open, onClick, recording = null, nowOnly = false }
           : next ? <span><b>{fmt(next.start)}</b> <span className="meet-title">{shortTitle(next.title)}</span> <small>{t('in {time}', { time: dur(new Date(next.start) - now) })}</small></span>
             : <span><b>{t('Today')}</b></span>}
       </button>
-      {moved && !open && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today is here now')}</button></span>}
+      {moved && !open && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today has moved here')}</button></span>}
     </span>
   )
 }

@@ -117,7 +117,7 @@ function Details({ m, c, s, act, busy, setAsked, agents, onNewAgent }) {
     agentsOf(m) && [t('Agents'), t('Good enough to run {list}', { list: agentsOf(m) }), 'agents'],
     m.rough && [t('Answers'), t("Rougher than the full model's: it's packed small to fit"), 'rough'],
     [t('Made by'), byline(m), 'by'],
-    [t('Licence'), m.license, 'licence'],
+    [t('License'), m.license, 'licence'],
     m.out && monthOf(m.out) && [t('Released'), monthOf(m.out), 'out'],
     m.untried && [t('Bridge AI'), m.found || m.custom ? t("Hasn't tried this one") : t("Hasn't tried this one. It's here because many people use it"), 'untried'],
     m.file && [t('File'), <span key="f" className="om-file">{m.file}</span>, 'file'],
