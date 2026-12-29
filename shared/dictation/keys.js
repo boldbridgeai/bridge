@@ -106,6 +106,13 @@ export function keyUse(accel, platform) {
   return main && !/^(Space|F\d+)$/.test(k.key) && (!k.shift || /^[ZTNSPVC]$/.test(k.key)) ? 'apps' : null
 }
 
+// The keys everybody copies, pastes, undoes, saves and closes with, in every app (⌘C on a Mac, Ctrl+C elsewhere):
+// never one of Bridge AI's, whoever picks it (Settings, server/index.js keysKept). One set before stays.
+export function isEditing(accel, platform) {
+  const k = parseKey(accel, platform)
+  return !!k && !k.lone && !k.alt && !k.shift && (platform === 'darwin' ? k.meta && !k.ctrl : k.ctrl && !k.meta) && 'CVXZASQW'.includes(k.key)
+}
+
 // For native/bridgekeys: macOS's virtual key code and Carbon's modifier bits.
 const MAC_CODE = {
   A: 0, S: 1, D: 2, F: 3, H: 4, G: 5, Z: 6, X: 7, C: 8, V: 9, B: 11, Q: 12, W: 13, E: 14, R: 15, Y: 16, T: 17, 1: 18, 2: 19, 3: 20, 4: 21, 6: 22, 5: 23, '=': 24, 9: 25, 7: 26, '-': 27, 8: 28, 0: 29, ']': 30, O: 31, U: 32, '[': 33, I: 34, P: 35, L: 37, J: 38, "'": 39, K: 40, ';': 41, '\\': 42, ',': 43, '/': 44, N: 45, M: 46, '.': 47, Space: 49, '`': 50,

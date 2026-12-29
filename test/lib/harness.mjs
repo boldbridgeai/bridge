@@ -279,6 +279,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // And with no offer to Make Home simpler on a Home from before 3.29 (home.js), which every kit
     // set up without setup's first question would be; a test of the offer gives this ''.
     BRIDGE_TEST_NO_SIMPLER: '1',
+    // Started where somebody sees what it prints, so with no app it shows its codes (server/terminalcode.js),
+    // in its log here, which you() reads them from. '' in a kit's env: started where nobody does.
+    BRIDGE_TEST_TERMINAL: '1',
     BRIDGE_SUMMARY_RETRY_MS: '4000', BRIDGE_MODEL_RETRY_MS: '200',
     // No test ever runs a real installer or downloads Node.js: a stand-in installer runs instead
     // (stand-ins/installer.cjs, its commands in bin/installs.log), and nodejs.org is nowhere unless
@@ -394,11 +397,18 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   }
   // you(path, body, method): as you, for what only you may do (keep a device, allow one, link one): the
   // app's own window (window: true, or the keys its env gives the server: appKeysFor), or, on a server
-  // with no app, its own signed-in page.
-  const you = (p, body, method) => {
+  // with no app, its own signed-in page, with the code its terminal shows where it asks for one.
+  const you = async (p, body, method) => {
     const f = more?.BRIDGE_TEST_WINDOW_FILE || base.BRIDGE_TEST_WINDOW_FILE
     const secret = f ? JSON.parse(fs.readFileSync(f, 'utf8')).window : null
-    return asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret })(p, body, method)
+    const as = (code) => asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret, code })
+    try { return await as()(p, body, method) } catch (e) {
+      if (e.code !== 'terminalCode') throw e
+      // (The one shown for this: a code still good is shown to whoever asks again.)
+      const what = /^Only you can (.*?)\. Type the code/.exec(e.message)?.[1] || ''
+      const code = await until(() => [...fs.readFileSync(path.join(dir, 'server.log'), 'utf8').matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2], 5000, 50)
+      return as((await as()('/terminal-code', { code, ask: e.j.ask })).pass)(p, body, method)
+    }
   }
   return { port, url, dir, home, data, bin, api, app, you, windowSecret: winKeys?.window || null, program, restart, crash, get pid() { return server?.pid || null }, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
 }
@@ -880,15 +890,16 @@ export const asWindow = (ctx, secret) => ctx.setExtraHTTPHeaders({ 'x-bridge-win
 // A person at the app's own window, as only they may keep, edit or drop memory (projmemory.js
 // personAt): the window's cookie and its MAC on the request, no key. kit: one started with window: true.
 // cookieOnly: the cookie alone, as any program that can read the key can make it (refused for those).
+// code: what a code from its terminal gave (POST /api/terminal-code), where there's no app.
 // testHeader: "test.<secret>" (asWindow's) instead of a MAC, for a server on a clock of its own
 // (testClock), whose minute a MAC's time wouldn't be in.
 // (path, body, method) -> the JSON back; a refusal throws with the server's words, status and code.
-export const asPerson = (kit, { cookieOnly = false, testHeader = false } = {}) => async (p, body, method) => {
+export const asPerson = (kit, { cookieOnly = false, testHeader = false, code = null } = {}) => async (p, body, method) => {
   const url = `${kit.url}/api${p}`
   const m = method || (body ? 'POST' : 'GET')
   const text = body ? JSON.stringify(body) : undefined
   const c = kit.cookie
-  const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
+  const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(code ? { 'x-bridge-code': code } : {}), ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
   const r = await rawFetch(url, { method: m, headers, body: text })
   const j = await r.json().catch(() => ({}))
   if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code, j })

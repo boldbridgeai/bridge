@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { UpdateApp, OpenSettings, useRecheck } from '../PermissionFix.jsx'
 import { askPermissions } from '../../permissions.js'
-import { keyLabel, keyFromEvent, keyUse } from '../../../shared/dictation/keys.js'
+import { keyLabel, keyFromEvent, keyUse, isEditing } from '../../../shared/dictation/keys.js'
 import { pause, keysPlatform } from '../../dictation/controller.js'
 import { t, tx } from '../../i18n/index.js'
 import '../../dictation/dictation.css'
@@ -26,23 +26,29 @@ const FN_DOES = { input: tx('changes the input source'), emoji: tx('shows emoji'
 
 export default function KeyPicker({ value, usual, status, clash = null, background, canOff = false, words, feature, appKeys, onChange, refresh, retry }) {
   const [picking, setPicking] = useState(false)
+  const [no, setNo] = useState(null) // the one just pressed, when it can't be picked
   const plat = keysPlatform()
   const app = window.bridgeApp
   const name = (k) => keyLabel(k, plat)
   const mode = status?.mode || null
   const heard = status?.active ? status.fallback || value : null
   const setUp = (now) => askPermissions(feature, { needs: ['microphone', 'input-monitoring'], ask: now ? 'input-monitoring' : null, then: retry })
+  useEffect(() => setNo(null), [value])
   // A new key: the next combination pressed (Esc keeps the one there is). None of Bridge AI's own keys
   // is heard meanwhile (desktop/main.js restKeys), so one that's another of them can be pressed and said.
   useEffect(() => {
     if (!picking) return
+    setNo(null)
     pause(true)
     app?.restKeys?.(true)
     const down = (e) => {
       e.preventDefault(); e.stopImmediatePropagation()
       if (e.key === 'Escape') { setPicking(false); return }
       const k = keyFromEvent(e, plat)
-      if (k) { setPicking(false); onChange({ key: k }) }
+      if (!k) return
+      setPicking(false)
+      if (isEditing(k, plat)) setNo(k)
+      else onChange({ key: k })
     }
     const stop = () => setPicking(false)
     window.addEventListener('keydown', down, true)
@@ -65,6 +71,7 @@ export default function KeyPicker({ value, usual, status, clash = null, backgrou
         {!picking && value !== usual && <button type="button" className="link-btn key-usual" onClick={() => onChange({ key: null })}>{t('Back to {key}', { key: name(usual) })}</button>}
         {!picking && canOff && value && <button type="button" className="link-btn key-off" onClick={() => onChange({ key: 'off' })}>{t('Turn off')}</button>}
       </div>
+      {no && warn(t('{key} can\'t be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.', { key: name(no) }))}
       {value && clash && warn(clash)}
       {status?.taken && value && warn(status.taken === 'macOS' ? t('{key} is one of macOS\'s own shortcuts. Pick another key, or turn that one off in System Settings › Keyboard › Keyboard Shortcuts.', { key: name(value) }) : t('{key} is taken by another app. Pick another key.', { key: name(value) }))}
       {use === 'system' && warn(plat === 'darwin' ? t('{key} is one of macOS\'s own shortcuts. Pick another key, or turn that one off in System Settings › Keyboard › Keyboard Shortcuts.', { key: name(value) }) : t('{key} is one of this system\'s own shortcuts. Pick another key.', { key: name(value) }))}

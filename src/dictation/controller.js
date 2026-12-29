@@ -829,8 +829,9 @@ async function offerAnyApp() {
 export async function answerOffer(yes) {
   const was = st.offer
   set({ offer: null })
+  const had = cfg
   cfg = { ...cfg, background: yes }
-  await api('/settings', { method: 'PATCH', body: { dictation: { background: yes } } }).then(settingsChanged, () => {})
+  try { await api('/settings', { method: 'PATCH', body: { dictation: { background: yes } } }); settingsChanged() } catch (e) { cfg = had; set({ note: e.message }); return }
   if (!yes || !was) return
   const s = await window.bridgeApp?.dictateConfigure?.(cfg).catch(() => null)
   if (s?.taken) set({ note: t('{key} is taken by another app. Pick another key in {place}.', { place: where('dictation'), key: keyLabel(s.key, keysPlatform()) }) })

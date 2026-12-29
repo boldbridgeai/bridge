@@ -87,6 +87,7 @@ try {
   await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
   await desk.you('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk')?.online && (await desk.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000)), 'Studio and Desk are linked, each reaching the other')
+  await studio.you(`/relay/devices/${(await studio.api('/relay')).devices.find((d) => d.name === 'Desk').id}/keep`, {})
   // (No service worker: in WebKit what a page asks for once one has it skips the test's routes.)
   const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker, window: studio.windowSecret })
   pages.push(s)
@@ -319,7 +320,7 @@ try {
     await sleep(500)
     await shot(x.p, `${tag}account-code-${mode}-${width}`)
     if (width < 700) {
-      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\d{4} \d{4})/g)].at(-1)[1])
+      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\w{4} \w{4})/g)].at(-1)[1])
       await line.getByRole('button', { name: 'Go on' }).click()
       ok(!!(await until(async () => !(await dock.api('/account')).signedIn, 10000)) && !(await line.count()), 'the code typed: deleted, by itself')
     }

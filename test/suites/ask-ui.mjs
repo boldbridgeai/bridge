@@ -82,7 +82,7 @@ const text = (p, sel = '.ask') => p.locator(sel).first().innerText().catch(() =>
 try {
   await kit.api('/setup', { name: 'Tester' })
   ok((await kit.api('/agents/catalog')).some((x) => x.kind === 'claude' && x.installed), 'the stand-in Claude Code is found')
-  await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
+  await kit.you('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
   const dir = path.join(kit.home, 'payments')
   fs.mkdirSync(dir, { recursive: true })
   const one = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'payments', newSpace: 'payments' })
@@ -347,7 +347,13 @@ try {
     ok(!!(await until(async () => (await kit.api('/config')).ask?.mail === true, 4000, 100)), 'Mail too: saved')
     ok(await p.evaluate(() => window.__configured) > 0, 'and the desktop app has its keys set again')
     // A key picked that's dictation's: refused, said why.
-    await p.locator('section[data-setting="ask-keys"] .st-row', { hasText: 'Hold to talk' }).locator('button', { hasText: 'Change' }).click()
+    const change = () => p.locator('section[data-setting="ask-keys"] .st-row', { hasText: 'Hold to talk' }).locator('button', { hasText: 'Change' }).click()
+    const saveKey = process.platform === 'darwin' ? 'Meta' : 'Control'
+    await change()
+    await p.keyboard.press(`${saveKey}+S`)
+    ok(!!(await until(async () => /S can't be picked: every app uses it for editing or closing/.test(await p.locator('section[data-setting="ask-keys"]').innerText()), 5000, 100)) && !(await kit.api('/settings')).user?.ask?.key, 'a key every app edits or closes with isn\'t taken, and it says why')
+    await shot(p, `${tag}ask-settings-editing-key`)
+    await change()
     await p.keyboard.press('Alt+Space')
     ok(!!(await until(async () => /is the dictation key/.test(await text(p, 'section[data-setting="ask-keys"]')), 3000, 100)) && !(await kit.api('/config')).ask?.key, 'a key picked that\'s dictation\'s: not taken, said why', await text(p, 'section[data-setting="ask-keys"]'))
     await kit.app('/ask', { text: 'Remind me to send the invoice tomorrow at 9' })

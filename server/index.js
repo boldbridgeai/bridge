@@ -57,7 +57,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
-import { parseKey, keyString, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
+import { parseKey, keyString, keyLabel, isEditing, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -579,8 +579,12 @@ const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.bo
 // phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on, an agent or Node.js
 // installed, an account signed in to, a model downloaded or removed) waits for someone at it
 // (remote.js widen: their own mouse or keyboard lately, since the agent last pressed anything).
-// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks.
-const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
+// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks,
+// when the relay proves it's that device (provenDevice): never by what a request says of itself (a device's
+// name, Tailscale's headers), which a program here can say too, so a phone over Tailscale waits as well. Nor one
+// that's New: any program here can pair one of its own, so until you keep it, it's no more than that program.
+const keptDevice = (req) => { const d = relay.deviceOf(provenDevice(req)); return d && !relay.unkept(d) ? d : null }
+const agentHold = (req) => { if (!keptDevice(req)) remote.widen() }
 // What's typed into an agent's terminal that does more than a message: answers what it waits on (a
 // permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
 // the terminal sends it). The same, with someone at this computer (the keys route, live typing, the
@@ -591,7 +595,7 @@ const CYCLE = '\x1b[Z'
 // agent whose box can't be read there's never a time Bridge AI is sure there's none.
 const drafting = (pane) => rt.name === 'herdr' ? null : drafts.drafting(pane)
 async function inputHold(req, pane, { keys = [], text = '' } = {}) {
-  if (!atThisComputer(req) || !remote.heldForAgent()) return
+  if (keptDevice(req) || !remote.heldForAgent()) return
   if (keys.includes('shift+tab') || String(text).includes(CYCLE)) return remote.widen()
   const a = await findAgent(pane).catch(() => null)
   if ((a?.asking?.status || a?.status) === 'blocked') remote.widen()
@@ -728,12 +732,13 @@ const CARRIES_ON = /^\s*(?:please,? )?(?:continue|go on|carry on|keep going)(?: 
 const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
 const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
 const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
+// (Not in the last look at the fleet, as just after Bridge AI starts or with no page open: looked up.)
+const agentAt = async (pane) => lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
 app.use('/api/agents/:pane', async (req, res, next) => {
   const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
   if (text == null) return next()
-  // (Not in the last look at the fleet, as just after Bridge AI starts: looked up.)
   const pane = req.params.pane
-  const a = lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
+  const a = await agentAt(pane)
   if (agentMemory.cameBack(pane, text) || takenUp(pane, text, a)) return origin.withOthers(next)
   return CARRIES_ON.test(text) && wasOthers(pane, a) ? origin.withOthers(next, 'mid') : next()
 })
@@ -2624,7 +2629,7 @@ async function typesIn(who, pane, steps, type, sent = steps) {
   if (!(origin.entered(steps) ? await chiefPane(pane) : agentMemory.isChief(pane))) return type(who)
   const lines = drafts.yourLines(pane, sent)
   agentMemory.wentIn(pane, who, ...lines)
-  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane) ? 'mid' : who)
+  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane, await agentAt(pane)) ? 'mid' : who)
 }
 // A line of yours about to go in where a program left words: the box is emptied first, so they don't go
 // with it. What showed there comes back, for the app to give back. One that can't be told to be empty
@@ -3207,6 +3212,28 @@ async function deviceYours(req, { look = false } = {}) {
   if (personOf(req, { look })) return true
   await windowkey.none()
   return pageHere(req)
+}
+// What cuts this computer off from your devices or your account: signed out of it, or signed in to another;
+// where it's kept changed; which relay this computer is reached by changed, or none; a device it keeps
+// removed, or unlinked. One of them opens the way to the next, so all go by this one rule: you, in the app's
+// window or on a phone it keeps (personOf). With no app here, its page's cookie is no proof, as a program
+// with the key makes itself one (/api/browser-link): once this computer is signed in or keeps a device, its
+// page gives the code from its terminal too (pageCode, which bridge-ai asks for as well). Before that there's
+// nothing to cut off, and nothing is asked.
+// app: whether it's yours with an app here (else anybody's, as the relay is while it keeps no device).
+// hold: false for what only stops something, which never waits while an agent has the screen.
+// always: yours whatever this computer keeps. phone: whether a phone may, to say so. because: why it's yours.
+const keepsAny = () => relay.status().devices.some((d) => !d.fresh)
+async function onlyYou(req, what, o) { await windowkey.none(); onlyYouNow(req, what, o) }
+function onlyYouNow(req, what, { app = true, always = false, phone = true, because = null, of = null, hold = true } = {}) {
+  if (personOf(req, { look: !hold })) return
+  const none = windowkey.noneNow() === true
+  if (!always && (none ? !keepsAny() && !account.status().signedIn : !app)) return
+  if (pageCode(req, what, of, { phone })) return
+  const here = relay.thisName()
+  throw Object.assign(new Error(`${because ? `${because}, so only` : 'Only'} you can ${what}: ${none
+    ? `on Bridge AI's own page on ${here}, with a code from its terminal${phone ? ', or on a phone it keeps' : ''}. Not from a program or an agent.${terminalCode.shows ? '' : ' Bridge AI there was started where nobody sees what it prints, so it has no code to show: stop it and start it in a terminal (bridge-ai start), and it does.'}`
+    : `in the Bridge AI app on ${here}${phone ? ', or on a phone it keeps' : ''}. Not from a browser tab, a program or an agent.`}`), { status: 403, code: 'person' })
 }
 const notYours = (what) => Object.assign(new Error(`${what} in the Bridge AI app on ${relay.thisName()}, or on a phone it already keeps. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' })
 const issues = issuesJs.make({
@@ -7113,16 +7140,13 @@ app.post('/api/machines/unlinked', wrap((req) => {
   if (!d || relay.cleanRelay(req.body?.relay) !== d.relay) throw Object.assign(new Error('Only that device says this'), { status: 403 })
   return machines.unlinked(d.relay)
 }))
-// Unlinked by you: one that's linked is yours to take off, as keeping it was (deviceYours). One still New,
+// Unlinked by you: one that's linked is yours to take off, as any device kept is (onlyYou). One still New,
 // or that never linked, is anybody's to turn away.
 app.delete('/api/machines/:id', wrap(async (req) => {
   notByMachine(req)
   const m = machines.list().find((x) => x.id === req.params.id)
   const d = m && relay.status().devices.find((x) => x.kind === 'computer' && x.relay === m.relay)
-  if (m && (d ? !d.fresh : m.state === 'linked') && !(await deviceYours(req))) {
-    const none = await windowkey.none()
-    throw Object.assign(new Error(`Only you can unlink ${m.name}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}, or on a phone it keeps. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`), { status: 403, code: 'person' })
-  }
+  if (m && (d ? !d.fresh : m.state === 'linked')) await onlyYou(req, `unlink ${m.name}`, { always: true, of: m })
   return machines.remove(req.params.id)
 }))
 // Allow (it's linked) or turn down a computer asking to link: here, or on a phone paired here.
@@ -7411,7 +7435,7 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // First off, a device let in, a lockout lifted): in the Bridge AI app's own window here (windowkey.js),
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
-const sayErr = (res, e) => res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
+const sayErr = (res, e) => res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) })
 // window: asked from this computer's own app window, where what was seen can be marked so (/seen).
 app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
@@ -7452,7 +7476,9 @@ app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); remoteWindow
 app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); if (req.body?.allowed !== false) remoteWindow(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
+// (Which Devices May Connect, both ways: yours, by the one rule for all that cuts a device off. With no app here
+// its page lets one back in with the code too, as nothing else there could.)
+app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); const d = relay.deviceOf(String(req.body?.id || '')); await onlyYou(req, `${req.body?.allowed !== false ? 'let' : 'stop'} ${d?.name || 'a device'} ${req.body?.allowed !== false ? 'connect' : 'connecting'}`, { always: true, phone: false, of: d, hold: req.body?.allowed !== false }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // Someone at this computer, in its own app window, and not an agent that has its screen with nobody
@@ -7479,7 +7505,10 @@ app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res
 // Your devices told (screentell.js). Stop, or Block This Device, from any of your devices: carried out
 // here (remote.js endFrom), as it only narrows who may connect; letting a device back in is above,
 // here only. From another computer, it says which of its devices it came from, for the record.
-app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
+// (Stop is anybody's. Block is yours, as unticking it is, or comes from a device kept here, which its own computer
+// asks for.)
+const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, 'stop a device connecting', { always: true, hold: false }) }
+app.post('/api/remote/sessions/:id/end', async (req, res) => { try { await mayBlock(req); res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
 // by that computer itself, linked with this one (screentell.js blockThere), never a page or device
@@ -7502,6 +7531,7 @@ app.post('/api/remote/live/end', async (req, res) => {
   try {
     const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
     if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    await mayBlock(req)
     res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })
@@ -8090,15 +8120,17 @@ app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => 
   return { ...out, queued: true }
 }))
 // Which relay this computer is reached by, once it keeps any device: another put in its place, or this
-// computer's key made new, cuts each of them off, so it's yours to do, as keeping one is (deviceYours).
-// So is one of them removed.
-async function relayYours(req, what) {
-  onComputer(req)
-  if (!relay.status().devices.some((d) => !d.fresh) || await deviceYours(req)) return
-  const none = await windowkey.none()
-  throw Object.assign(new Error(`${relay.thisName()} keeps devices that reach it by its relay, so only you can ${what}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`), { status: 403, code: 'person' })
+// computer's key made new, cuts each of them off, so it's yours to do (onlyYou). So is one of them removed:
+// here, or with no app here (phone), on a phone it keeps, which may be all there is to do it on.
+// (A first relay, with no device kept, takes the place of nothing.)
+async function relayYours(req, what, { phone = false, of = null } = {}) {
+  const may = phone && await windowkey.none()
+  if (!(may && signPhoneOf(req))) onComputer(req)
+  const app = keepsAny()
+  if (!app && !relay.status().configured) return
+  await onlyYou(req, what, { app, of, phone: may, because: app ? `${relay.thisName()} keeps devices that reach it by its relay` : null })
 }
-app.post('/api/relay/deploy', wrap(async (req) => { await relayYours(req, 'change it'); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
+app.post('/api/relay/deploy', wrap(async (req) => { await relayYours(req, `change which relay ${relay.thisName()} is reached by`); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
 app.post('/api/relay/update', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.update()) }))
 // review: the code for a computer set up for others to try (bridge-ai pair --review; relay.js).
 app.post('/api/relay/pair', wrap(async (req) => {
@@ -8112,7 +8144,7 @@ app.post('/api/relay/pair', wrap(async (req) => {
   return relayFor(req, await (req.body?.stop ? relay.stopPairing({ window, asked }) : relay.pair({ by: window ? 'window' : req.viaPage && await windowkey.none() ? 'page' : 'program', asked })))
 }))
 app.post('/api/relay/awake', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.setAwake(!!req.body?.on)) }))
-app.post('/api/relay/forget', wrap(async (req) => { await relayYours(req, 'stop using it'); return relayFor(req, await relay.forget()) }))
+app.post('/api/relay/forget', wrap(async (req) => { await relayYours(req, 'stop using the relay and forget every paired phone'); return relayFor(req, await relay.forget()) }))
 // A phone can also remove itself (when it forgets this computer); another computer, only itself
 // (never a page or device through it). (Removed by you here: a phone that came through another of
 // your computers isn't paired through it again until you pair it here yourself: relay.js handCode.)
@@ -8122,7 +8154,7 @@ app.delete('/api/relay/devices/:id', wrap(async (req) => {
   const self = req.headers['x-bridge-relay'] === req.params.id
   const d = relay.deviceOf(req.params.id)
   if (self) onlyItself(req)
-  else if (d && !d.fresh) await relayYours(req, `remove ${d.name}`)
+  else if (d && !d.fresh) await relayYours(req, `remove ${d.name}`, { phone: true, of: d })
   else if (!(d && signPhoneOf(req))) onComputer(req)
   return relayFor(req, relay.removeDevice(req.params.id, { refuse: !self }))
 }))
@@ -8133,6 +8165,10 @@ app.delete('/api/relay/devices/:id', wrap(async (req) => {
 app.post('/api/relay/devices/:id/keep', wrap(async (req) => {
   if (req.headers['x-bridge-relay'] === req.params.id || viaMachine(req)) throw Object.assign(new Error('Keep it in Bridge AI on this computer'), { status: 403 })
   if (!(await deviceYours(req))) throw keepFirst(req) ? Object.assign(new Error(`Keep this phone in Bridge AI on ${relay.thisName()} first (where it says it paired).`), { status: 403, code: 'keep' }) : notYours('Keep it')
+  // (With no app here, by its page: a phone kept is you for all that cuts this computer off, so one is
+  // kept by that same rule, or a program would keep one of its own first.)
+  const d = relay.deviceOf(req.params.id)
+  if (d?.fresh && d.kind !== 'computer' && windowkey.noneNow() === true) await onlyYou(req, `keep ${d.name}`, { of: d, phone: relay.status().devices.some((x) => x.kind !== 'computer' && !x.fresh) })
   return relayFor(req, await relay.keepDevice(req.params.id))
 }))
 // Messages a phone sent while this computer was offline, still on the phone (server/inbox.js).
@@ -8245,19 +8281,8 @@ const accountView = async (p) => {
 }
 const yours = (fn) => wrap((req) => { notByMachine(req); return accountView(fn(req)) })
 // Signed out here (or into another account in its place), this computer loses Bridge AI's relay, and with
-// it each device it keeps that comes by that: yours to do, in the app's window or on a phone it keeps.
-// What reaches further than this computer is too: the account deleted, another device taken off it.
-// Where there's no app, its own page may with the code from its terminal (pageCode); there, signing out
-// while it keeps no device is anybody's, as nothing is cut off by it.
-async function accountYours(req, what, { always = false } = {}) {
-  if (personOf(req)) return
-  const none = await windowkey.none()
-  if (none && !always && !relay.status().devices.some((d) => !d.fresh)) return
-  if (pageCode(req, what)) return
-  throw Object.assign(new Error(none
-    ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program or an agent.`
-    : `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone it keeps. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' })
-}
+// it each device it keeps that comes by that: yours to do (onlyYou). What reaches further than this
+// computer is too, always: the account deleted, another device taken off it.
 const SIGN_OUT = 'sign this computer out of your Bold Bridge account'
 app.get('/api/account', yours((req) => (req.query.fresh === '1' && account.available() ? account.refresh() : account.status())))
 app.post('/api/account/code', yours((req) => { accountOn(); return account.sendCode(req.body?.email) }))
@@ -8265,31 +8290,31 @@ app.post('/api/account/cancel', yours(() => account.cancelCode()))
 // Signed in by hand: from then on, linked computers may sign this one in again.
 app.post('/api/account/verify', yours(async (req) => {
   accountOn()
-  if (req.body?.replace) await accountYours(req, 'remove a device from your account to sign in here', { always: true })
-  else if (account.status().signedIn) await accountYours(req, 'sign this computer in to another account')
+  if (req.body?.replace) await onlyYou(req, 'remove a device from your account to sign in here', { always: true })
+  else if (account.status().signedIn) await onlyYou(req, 'sign this computer in to another account')
   account.follow()
   return account.verify({ email: req.body?.email, code: req.body?.code, replace: req.body?.replace })
 }))
 app.post('/api/account/request', yours((req) => { accountOn(); return account.request(req.body?.kind, req.body?.note) }))
 app.delete('/api/account/devices/:id', yours(async (req) => {
   accountOn()
-  if (account.status().device?.id === req.params.id) await accountYours(req, SIGN_OUT)
-  else await accountYours(req, 'remove a device from your account', { always: true })
+  if (account.status().device?.id === req.params.id) await onlyYou(req, SIGN_OUT)
+  else await onlyYou(req, 'remove a device from your account', { always: true })
   return account.removeDevice(req.params.id)
 }))
-app.post('/api/account/signout', yours(async (req) => { await accountYours(req, SIGN_OUT); return account.signOut() }))
-app.delete('/api/account', yours(async (req) => { accountOn(); await accountYours(req, 'delete your Bold Bridge account', { always: true }); return account.deleteAccount(req.body?.email) }))
+app.post('/api/account/signout', yours(async (req) => { await onlyYou(req, SIGN_OUT); return account.signOut() }))
+app.delete('/api/account', yours(async (req) => { accountOn(); await onlyYou(req, 'delete your Bold Bridge account', { always: true }); return account.deleteAccount(req.body?.email) }))
 // Signed in by another of your computers: kept, or signed out and not again that way.
 app.post('/api/account/followed', yours(async (req) => {
-  if (req.body?.keep !== true) await accountYours(req, SIGN_OUT)
+  if (req.body?.keep !== true) await onlyYou(req, SIGN_OUT)
   return account.followed(req.body?.keep === true)
 }))
 app.post('/api/account/follow', yours(() => account.follow()))
-// Your other computers (linked to this one), and whether each is signed in: to offer signing them
-// in too. One that's offline, or too old to say, is listed as such.
+// Your other computers (linked to this one, and kept), and whether each is signed in: to offer signing
+// them in too. One that's offline, or too old to say, is listed as such.
 async function othersOf(by = []) {
   const me = account.status().account
-  const linked = machines.list().filter((m) => m.state === 'linked')
+  const linked = machines.list().filter((m) => machines.isYours(m.id))
   return Promise.all(linked.map(async (m) => {
     const base = { id: m.id, name: m.name }
     if (!m.online) return { ...base, state: 'offline' }
@@ -8300,14 +8325,18 @@ async function othersOf(by = []) {
   }))
 }
 app.get('/api/account/others', wrap(async (req) => { notByMachine(req); return { others: account.status().signedIn ? await othersOf(onBehalf(req)) : [] } }))
-// Sign them in too: a grant from the account for each, handed over its link. Each says how it went.
+// Sign them in too: a grant from the account for each, handed over its link. Each says how it went. Yours
+// to do (onlyYou): a computer signed in to your account can take this one off it, or delete it, so a program
+// that linked one of its own would sign this computer out by way of it.
 app.post('/api/account/others', wrap(async (req) => {
   notByMachine(req)
   accountOn()
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : []
+  const all = machines.list().filter((x) => machines.isYours(x.id))
+  if (ids.length) await onlyYou(req, `sign ${all.filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ') || 'another computer'} in to your Bold Bridge account`, { always: true })
   const results = []
   for (const id of ids) {
-    const m = machines.list().find((x) => x.id === id && x.state === 'linked')
+    const m = all.find((x) => x.id === id)
     if (!m) { results.push({ id, ok: false, text: 'It isn\'t linked to this computer any more.' }); continue }
     try {
       const { grant } = await account.grant()
@@ -8810,11 +8839,43 @@ const shareKept = (req, next) => {
 const chiefKept = (req, next) => {
   if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !personHere(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
+// What decides when a microphone, the screen or a key outside Bridge AI's window is on: the keys, and the
+// switches that turn one of those on (or, with 'off', keep it on longer). Changed only by you, as what it hears
+// goes in as yours. Turned the other way by anyone. [group, field, which change is yours, what it is].
+// (Beside these: the call's window and Screen recording, and rules that record by themselves, screenKept; the
+// Computer Use and Tools keys and Computer Use here, macKept.)
+const LISTENS = [
+  ['talk', 'key', 'any', 'The Talk key is changed'], ['talk', 'background', 'any', 'Whether the Talk key works in other apps is changed'],
+  ['dictation', 'key', 'any', 'The dictation key is changed'], ['dictation', 'background', 'any', 'Whether the dictation key works in other apps is changed'],
+  ['ask', 'shortcut', 'any', 'Ask From Any App\'s key is changed'], ['ask', 'key', 'any', 'Ask From Any App\'s key to hold is changed'],
+  ['trials', 'ask-anywhere', 'on', 'Ask From Any App is turned on'], ['dictation', 'on', 'on', 'Dictation is turned on'], ['talk', 'follow', 'on', 'Listening for a follow-up is turned on'],
+  ['meetings', 'detect', 'on', 'Noticing calls is turned on'], ['meetings', 'callAudio', 'on', 'Recording the other side of calls is turned on'],
+  ['meetings', 'autoStop', 'off', 'Stopping when the call ends is turned off'], ['meetings', 'quietEnd', 'off', 'Stopping when nobody talks is turned off'],
+  ['remoteScreen', 'on', 'on', 'Remote Screen and Preview is turned on'],
+]
+const ON_WHEN_TRUE = ['ask-anywhere', 'remoteScreen'] // (the rest are on until turned off)
+const keysKept = (req, next) => {
+  const was = outOfBeta(settings.readUser())
+  for (const [k, f, way, what] of LISTENS) {
+    const [v, old] = [next?.[k]?.[f] ?? null, was?.[k]?.[f] ?? null]
+    if (v === old) continue
+    // (As it is read: on unless it says false, or for these two, only when it says true.)
+    const on = (x) => (ON_WHEN_TRUE.includes(f) || ON_WHEN_TRUE.includes(k) ? x === true : x !== false)
+    if (way !== 'any' && (on(v) === on(old) || on(v) !== (way === 'on'))) continue
+    // (While an agent has the screen the app's own window waits too, saying so.)
+    if (!personHere(req)) { if (signWindow(req)) agentHold(req); throw Object.assign(new Error(`${what} in Bridge AI's own window on this computer${k === 'remoteScreen' ? '' : ', or from your phone'}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' }) }
+    // Never a key everybody copies or closes with, which would stop working in every app, nor what can't be a
+    // key. (One set before stays.)
+    if (!['key', 'shortcut'].includes(f) || v === null || (k === 'talk' && v === 'off')) continue
+    if (isEditing(v, process.platform)) throw Object.assign(new Error(`${keyLabel(v, process.platform)} can't be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.`), { status: 400 })
+    if (!parseKey(v, process.platform)) throw Object.assign(new Error(`Bridge AI can't use ${String(v).slice(0, 40)} as a key. Pick a letter, a digit, Space or an F key, with ${IS_MAC ? '⌃, ⌥ or ⌘' : 'Ctrl, Alt or the Windows key'}.`), { status: 400 })
+  }
+}
 // Where your Bold Bridge account and Bridge AI's relay are: elsewhere, this computer is signed out and off
-// the relay, so once it's signed in that's changed as signing out is (accountYours), but never from a tab.
+// the relay, so that's changed as signing out is (onlyYou).
 const accountKept = (req, next) => {
   const at = (s) => JSON.stringify([s?.account ?? null, s?.relay?.hostedUrl ?? null])
-  if (at(next) !== at(settings.readUser()) && (account.status().signedIn || windowkey.noneNow() !== true) && !personHere(req)) throw Object.assign(new Error('Where your Bold Bridge account is kept is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab, so nothing was saved.'), { status: 403, code: 'person' })
+  if (at(next) !== at(settings.readUser())) onlyYouNow(req, 'change where your Bold Bridge account is kept')
 }
 // Bots turned back on, with any here to answer: each of them does again, so it's yours to do, as taking
 // off one bot's pause is (botsYours).
@@ -8852,7 +8913,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null], ['talk', 'key', null], ['talk', 'background', null], ['dictation', 'key', null]]
 // What the settings would become (next) past every one of those, by either way of changing them. One
 // that can't tell (settings it can't read) refuses too, and nothing is saved: never let through as if
 // it had nothing to say.
@@ -8868,6 +8929,7 @@ function settingsKept(req, next) {
     chiefKept(req, next)
     botsKept(req, next)
     accountKept(req, next)
+    keysKept(req, next)
     // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while an
     // agent has this screen: with someone at it. A switch turned on, or a key picked or changed: the
     // Tools key's is a key, not true.)
@@ -8880,7 +8942,7 @@ function settingsKept(req, next) {
 }
 // Many settings at once (a backup's): those that pass, one by one where they don't as a whole, and each
 // one left out, by its name in Settings, with why.
-const NAMED_SETTINGS = { 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
+const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'dictation.background': 'The dictation key in other apps', 'ask.shortcut': 'Ask From Any App\'s key', 'ask.key': 'Ask From Any App\'s key to hold', 'trials.ask-anywhere': 'Ask From Any App', 'dictation.on': 'Dictation', 'talk.follow': 'Listen for a follow-up', 'meetings.detect': 'Notice calls', 'meetings.callAudio': 'Record the other side of calls', 'meetings.autoStop': 'Stop by itself when the call ends', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
 function settingsThatMay(req, p) {
   const was = settings.readUser()
   const check = (x) => { settings.groupsOk(x); settingsKept(req, settings.merged(was, x)) }
@@ -8924,7 +8986,7 @@ app.patch('/api/settings', async (req, res) => {
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
-  } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 app.put('/api/settings/raw', async (req, res) => {
   try {
@@ -8932,7 +8994,7 @@ app.put('/api/settings/raw', async (req, res) => {
     settingsKept(req, settings.parseRaw(text))
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
-  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+  } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 // As Bridge AI starts: one saved before 3.22.0, moved once (the models it fell back on known by then).
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
@@ -9117,6 +9179,8 @@ app.post('/api/setup/use', wrap((req) => {
   }
   // (Bots turned on while an agent has this screen: with someone at it, as in the settings.)
   if (p.bots && p.bots.on !== false && mine.bots?.on === false) { agentHold(req); botsKept(req, p) }
+  // (Noticing calls again: yours, as in the settings.)
+  keysKept(req, { ...mine, ...p })
   const changed = []
   for (const [k, v] of Object.entries(p)) changed.push(...settings.setKey(k, v))
   return afterChange(changed)
@@ -10096,18 +10160,22 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // allowed), is yours too, never a program's here (botsSaid).
 // (With no app here, its own page may with the code it shows in its terminal, for this one thing:
 // terminalcode.js.)
-function pageCode(req, what, name = null) {
+// phone: a paired phone may too, so it's said.
+// A code is for what the terminal says it's for: what, and the one thing it's about (of: { id, name }), found here,
+// never an id or an address as a request spells it. So a program has only what there is to ask for, each with one
+// code, and yours is never beside another that says the same.
+function pageCode(req, what, of = null, { phone = true, say = what } = {}) {
   if (pageHere(req)) {
-    const action = `${req.method} ${req.path}\n${what}`
+    const action = `${what}\n${of?.id || ''}`
     if (terminalCode.granted(req.headers['x-bridge-code'], action)) return true
-    const ask = terminalCode.show(action, name ? `${what} (${name})` : what, relay.thisName())
-    if (ask?.busy) throw Object.assign(new Error(`Bridge AI on ${relay.thisName()} is showing as many codes as it does at once. Try again in a minute, or do it on a phone paired with it. If you didn't ask for them, a program there did.`), { status: 403, code: 'codeBusy' })
-    if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode', ask: ask.id, data: { ask: ask.id } })
+    const ask = terminalCode.show(action, say, relay.thisName())
+    if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}${phone ? ', or do it on a phone paired with it' : ''}.`), { status: 403, code: 'terminalCode', ask: ask.id, data: { ask: ask.id } })
   }
   return false
 }
 function botsPerson(req, what) {
-  if (personOf(req) || pageCode(req, what, botsStore.get(String(req.params.id || ''))?.name || conns.get(String(req.params.id || ''))?.name)) return
+  const of = botsStore.get(String(req.params.id || '')) || conns.get(String(req.params.id || '')) || null
+  if (personOf(req) || pageCode(req, what, of, { say: of?.name ? `${what} (${of.name})` : what })) return
   botsNo(req, what, windowkey.noneNow() === true
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`
     : null)

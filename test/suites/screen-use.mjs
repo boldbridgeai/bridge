@@ -54,7 +54,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
-import { linkKept, keepNew } from '../lib/linkclient.mjs'
+import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, nameText, openFence, unasked } from '../../shared/remote.js'
 
@@ -293,6 +293,8 @@ try {
   await laptop.api('/setup', { name: 'Tester' })
   await laptop.you('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
   await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
+  // One a program paired by itself, never kept.
+  const theirs = await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Theirs', about: { name: 'Theirs' } })
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S, 'Laptop is linked with Studio')
   const A = await launch('Launch')
@@ -704,6 +706,19 @@ try {
     const held = await until(() => sock.said.find((m) => m.type === 'held'), 5000, 100)
     sock.close()
     ok(/An agent is using Studio's screen/.test(held?.message || ''), 'and typed into its terminal (shift+tab): not sent, and the terminal says why', held)
+    // A program that says it's a device (a made-up one, or the phone's own number), or that it came
+    // through Tailscale: only the relay's proof says so, so it waits as any program here does.
+    const as = async (headers, [p, body, method = 'POST']) => { const r = await rawFetch(`${studio.url}/api${p}`, { method, headers: { authorization: `Bearer ${studio.key}`, 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }); return [p, r.status, (await r.json().catch(() => null))?.code] }
+    const waits = [[`/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] }], ['/needs-you/answer', { paneId: A.pane, choice: 1 }], ['/signins/w9:p9/code', { code: 'a-code' }], ['/llm?model=none-such', null, 'DELETE'], ['/settings', { trials: { 'meeting-board': true } }, 'PATCH'], ['/agents/launch', { kind: 'none-such', cwd: studio.home, access: 'full' }]]
+    const said = {}
+    for (const [who, h] of [['a made-up device', { 'x-bridge-relay': 'made-up' }], ['the phone', { 'x-bridge-relay': PHONE }], ['Tailscale', { 'tailscale-user-login': 'tester@example.com' }]]) { said[who] = []; for (const w of waits) said[who].push(await as(h, w)) }
+    ok(Object.values(said).flat().every(([, status, code]) => status === 403 && code === 'agentScreen'), 'nor for a program that says it\'s a device, yours or made up, or came through Tailscale: each waits for someone at Studio', said)
+    const own1 = await ph.request('POST', `/api/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] })
+    ok(own1.status === 200, 'control: the phone itself, through its relay, doesn\'t wait', own1)
+    const byNew = []
+    for (const [p, body, method = 'POST'] of waits) { const r = await theirs.request(method, `/api${p}`, body || undefined); byNew.push([p, r.status, r.json?.code]) }
+    ok(byNew.every(([, status, code]) => status === 403 && code === 'agentScreen'), 'one a program paired by itself, still New: waits, as that program does', byNew)
+    await studio.api(`/relay/devices/${theirs.deviceId}`, undefined, 'DELETE')
     const allowProg = await studio.api('/remote/notify', { on: false }).catch((e) => e)
     ok(allowProg.status === 403 && allowProg.j?.code === 'window', 'Screen Sharing Notifications turned off by a program here with Bridge AI\'s key: refused (the app\'s window only)', allowProg.j)
     const pw = await appCall('/remote/password', { password: PW }).catch((e) => e)
@@ -972,7 +987,7 @@ try {
     const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen while it may', screenNonce: pastAgain.nonce })
     ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'given from the phone')
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await appCall('/remote/devices', { id: PHONE, allowed: false })
     ok(!!(await ended(A.pane)), 'the phone unticked: what it gave ends')
     ok((await logOf())[0]?.end === 'device', 'said in Screen Activity', (await logOf())[0])
     const t = await T.call('screenshot')
@@ -1335,11 +1350,11 @@ try {
     ok(off?.badge === '@screen' && !/Remote Screen and Preview/.test(off.desc), 'Remote Screen and Preview off: from this computer\'s window the row is ready all the same', off)
     await box.fill('')
     await p.keyboard.press('Escape')
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     // An agent started while it was off: Start Again.
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const C = await launch('Older', { access: 'edits' })
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok((await agentOf(C.pane))?.screenTools !== true, 'an agent started while it was off has no screen tools')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), C.pane)
     const cbox = p.locator(`textarea[data-composer="${C.pane}"]`)

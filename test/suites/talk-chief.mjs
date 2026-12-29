@@ -421,15 +421,15 @@ try {
   await part('the Talk key\'s settings', async () => {
     const c = (await kit.api('/config')).talk
     ok(c.key === 'Control+Shift+Space' && c.background === IS_MAC && !c.clash && c.follow === true && c.reports === true, 'the Talk key ⌃⇧Space (from other apps on a Mac; elsewhere once turned on), follow-up listening and spoken reports on, to start with', c)
-    await kit.api('/settings', { dictation: { key: 'Control+Shift+Space' } }, 'PATCH')
+    await kit.you('/settings', { dictation: { key: 'Control+Shift+Space' } }, 'PATCH')
     const both = await kit.api('/config')
     ok(both.talk.clash === 'dictation' && both.dictation.clash === 'talk' && (await kit.api('/calls')).talk.key === null, 'your dictation key too: said for both, it does dictation, and the desktop app doesn\'t take it for Talk', { talk: both.talk, dictation: both.dictation.clash })
-    await kit.api('/settings', { dictation: { key: null }, talk: { key: 'Control+Alt+K' } }, 'PATCH')
+    await kit.you('/settings', { dictation: { key: null }, talk: { key: 'Control+Alt+K' } }, 'PATCH')
     const any = await kit.api('/calls')
     ok((await kit.api('/config')).talk.key === 'Control+Alt+K' && any.talk.key === 'Control+Alt+K' && (!IS_MAC || any.mac.pilotAvoid.includes('Control+Alt+K')), 'any key can be the Talk key, and Computer Use never moves to it', any.talk)
-    await kit.api('/settings', { talk: { key: 'Space' } }, 'PATCH')
-    ok((await kit.api('/config')).talk.key === 'Control+Shift+Space', 'one that can\'t be a key (Space alone): the usual one')
-    await kit.api('/settings', { dictation: { key: null }, talk: { key: null } }, 'PATCH')
+    const no = await kit.you('/settings', { talk: { key: 'Space' } }, 'PATCH').then(() => null, (e) => e)
+    ok(no?.status === 400 && /^Bridge AI can't use Space as a key\./.test(no.message) && (await kit.api('/config')).talk.key === 'Control+Alt+K', 'one that can\'t be a key (Space alone): not taken, and the one there is stays', no?.message)
+    await kit.you('/settings', { dictation: { key: null }, talk: { key: null } }, 'PATCH')
   })
 
   // ---------- In the browser ----------
@@ -585,7 +585,7 @@ try {
     const WHOLE = 'The payments agent is done. It ran the refund test. All twelve pass.'
     const all = await until(async () => { const x = await spoken(p); return x.join(' ').length >= WHOLE.length ? x : null }, 15000, 100)
     ok(all?.[0] === 'The payments agent is done.' && all.join(' ') === WHOLE && all.every((x) => /\.$/.test(x)), 'each sentence read once it\'s finished, never half of one, and the rest once it\'s done, for the ear', all || await spoken(p))
-    await kit.api('/settings', { talk: { follow: true } }, 'PATCH')
+    await kit.you('/settings', { talk: { follow: true } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   })
@@ -822,6 +822,11 @@ try {
     // Any key: recorded, kept, heard from other apps, and on the button.
     const change = sec.locator('.key-change')
     await change.click()
+    await press('Meta', 'KeyC')
+    const noC = sec.locator('.key-note', { hasText: '⌘C can\'t be picked: every app uses it for editing or closing' })
+    ok(!!(await noC.waitFor({ timeout: 5000 }).then(() => true, () => false)) && /⌃⇧Space/.test(await sec.locator('.dict-key').innerText()) && !!(await talkKeyIs('Control+Shift+Space')), '⌘C, which copies everywhere: not taken, saying why, and the key stays', await sec.innerText())
+    await shot(p, `${tag}talk-key-no`)
+    await change.click()
     ok(/Press the keys…/.test(await sec.locator('.dict-key').innerText()) && !!(await until(() => !d.now(), 3000, 20)), 'Change: Press the keys…, and none of Bridge AI\'s own keys is heard meanwhile')
     await press('Control', 'Alt', 'KeyK')
     ok(!!(await talkKeyIs('Control+Alt+K')) && !!(await until(async () => /⌃⌥K/.test(await sec.locator('.dict-key').innerText()) && /⌃⌥K/.test(await top.innerText()), 5000, 100)), 'any key pressed is the Talk key, in Settings and on the button', { sec: await sec.locator('.dict-key').innerText(), top: await top.innerText() })
@@ -850,7 +855,7 @@ try {
     await press('Alt', 'Space')
     ok(!!(await until(async () => /⌥Space is your dictation key too, so it does dictation\. Pick another Talk key\./.test(await sec.innerText()), 5000, 100)) && !!(await until(() => !d.now(), 3000, 20)) && !(await top.locator('kbd').count()), 'your dictation key: said, and not taken for Talk', await sec.innerText())
     await shot(p, `${tag}talk-key-clash`)
-    await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: true } }, 'PATCH')
     await settings('dictation')
     const dict = p.locator('.st-dictation')
     ok(!!(await until(async () => /⌥Space is your Talk key too, so Talk doesn't use it\. Pick another for one of them\./.test(await dict.innerText().catch(() => '')), 5000, 100)), 'and said beside the dictation key too', await dict.innerText().catch(() => ''))
@@ -861,7 +866,7 @@ try {
     await settings('spoken')
     await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     ok(JSON.stringify((await parts(sec)).filter((x) => !/key-usual|key-off/.test(x))) === JSON.stringify(inDict) && inDict.length >= 6, 'the same key picker in both', inDict)
-    for (const [keys, words2, name] of [[['Alt', 'Shift', 'Space'], /⌥⇧Space is your Computer Use Key too, so it does Computer Use/, 'Computer Use\'s'], [['Meta', 'KeyC'], /Most apps use ⌘C themselves/, 'one most apps use (⌘C)'], [['Alt', 'Meta', 'KeyA'], /⌥⌘A shows and hides Bridge AI, so Talk doesn't use it/, 'the one that shows and hides Bridge AI']]) {
+    for (const [keys, words2, name] of [[['Alt', 'Shift', 'Space'], /⌥⇧Space is your Computer Use Key too, so it does Computer Use/, 'Computer Use\'s'], [['Meta', 'KeyF'], /Most apps use ⌘F themselves/, 'one most apps use (⌘F)'], [['Alt', 'Meta', 'KeyA'], /⌥⌘A shows and hides Bridge AI, so Talk doesn't use it/, 'the one that shows and hides Bridge AI']]) {
       if (/Computer Use|shows and hides/.test(String(words2)) && !IS_MAC) continue
       await change.click()
       await press(...keys)
@@ -893,7 +898,7 @@ try {
     await sec.locator('.key-background input').click()
     ok(!!(await until(async () => (await kit.api('/config')).talk.background === false && !d.now(), 5000, 100)), 'not from other apps: only in Bridge AI\'s window')
     // In the window the one picked works, and the old one doesn't.
-    await kit.api('/settings', { talk: { key: 'Control+Alt+Shift+Space', background: null } }, 'PATCH')
+    await kit.you('/settings', { talk: { key: 'Control+Alt+Shift+Space', background: null } }, 'PATCH')
     await p.reload()
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await sleep(800)
@@ -903,7 +908,7 @@ try {
     await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
     ok(!!(await listens(p)), 'and that one talks, as before')
     await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control')
-    await kit.api('/settings', { talk: { key: null } }, 'PATCH')
+    await kit.you('/settings', { talk: { key: null } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     d.k.stop()
     await ctx.close()

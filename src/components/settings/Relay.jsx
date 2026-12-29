@@ -151,10 +151,13 @@ export default function Relay({ way, setWay, onOffer }) {
     return (
       <section className="st-sec" data-setting="relay">
         <h4>{t('From anywhere')}</h4>
-        <p className="muted small"><Icon name="check" size={12} /> {st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
+        <p className="muted small"><Icon name="check" size={12} /> {st.noApp
+          ? st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add phones, use Bridge AI on the computer.')
+          : st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
         <NetworkCerts c={st.certificates} />
-        {/* One that just paired there: kept or turned away here too, on a phone it keeps (AskBanner). */}
-        {st.mayKeep && <Phones list={(st.devices || []).filter((d) => d.kind !== 'computer' && d.fresh)} st={st} setSt={setSt} setErr={setErr} />}
+        {/* One that just paired there: kept or turned away here too, on a phone it keeps (AskBanner). With
+            no app on that computer, its other phones are removed here as well (server/index.js relayYours). */}
+        {st.mayKeep && <Phones list={(st.devices || []).filter((d) => d.kind !== 'computer' && (d.fresh || (st.noApp && d.id !== st.here)))} st={st} setSt={setSt} setErr={setErr} />}
         {err && <p className="st-note bad"><Icon name="alert" size={13} /> <Failure error={err} /></p>}
         {phoneComputers() && <Computers />}
       </section>
@@ -300,7 +303,7 @@ export default function Relay({ way, setWay, onOffer }) {
   )
 }
 
-// Phones paired here (or, on a phone, those not kept yet), each with Remove, and Keep where who's looking
+// Phones paired here (or, on a phone, those it may keep or remove), each with Remove, and Keep where who's looking
 // may keep one (st.mayKeep); elsewhere, where to do it.
 function Phones({ list, st, setSt, setErr }) {
   if (!list.length) return null
