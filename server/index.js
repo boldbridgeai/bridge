@@ -5981,7 +5981,7 @@ meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir)
   unread: () => { meetInsights.forget().catch((e) => console.log(`Insights kept what it read of a deleted meeting until its next look (${e.code || 'no code'}).`)) } })
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes.
-trash.recover().catch((e) => console.log(`Recently Deleted: ${e.message}`))
+trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {

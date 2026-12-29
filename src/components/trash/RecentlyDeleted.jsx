@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { usePoll, fmtRelative } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
@@ -25,13 +25,17 @@ export const MEETING_KINDS = ['meeting', 'video', 'picture', 'file']
 const ago = (iso) => (Date.now() - Date.parse(iso) < 60_000 ? t('just now') : fmtRelative(iso))
 const left = (iso) => { const n = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5)); return n <= 1 ? t('kept 1 more day') : t('kept {n} more days', { n }) }
 
+// Said before a meeting goes for good, as before it's deleted.
+const SAVED = () => t('Notes you saved to your notes folder stay.')
+
 // Delete Now, then Delete for Good in its place for a few seconds: the second press does it. Waiting,
 // pressing anywhere else, Esc or leaving it puts it back. A double click or a held key is one press.
 const SURE_MS = 5000
 const TWICE_MS = 500
-function DeleteNow({ name, disabled, onDelete }) {
+function DeleteNow({ name, disabled, about, onSure, onDelete }) {
   const [sure, setSure] = useState(0) // when it was first pressed
   const btn = useRef(null)
+  useEffect(() => { onSure(!!sure) }, [!!sure])
   useEffect(() => {
     if (!sure) return undefined
     const back = () => setSure(0)
@@ -48,7 +52,7 @@ function DeleteNow({ name, disabled, onDelete }) {
   }
   return (
     <button ref={btn} type="button" className={`ghost-btn rd-now${sure ? ' sure' : ''}`} disabled={disabled} onClick={click} onBlur={() => setSure(0)}
-      onKeyDown={(e) => { if (e.repeat) e.preventDefault() }} aria-label={sure ? t('Delete {title} for good', { title: name }) : t('Delete {title} now', { title: name })}>
+      onKeyDown={(e) => { if (e.repeat) e.preventDefault() }} aria-describedby={sure ? about : undefined} aria-label={sure ? t('Delete {title} for good', { title: name }) : t('Delete {title} now', { title: name })}>
       <span aria-hidden={!!sure}>{t('Delete Now')}</span><span aria-hidden={!sure}>{t('Delete for Good')}</span>
     </button>
   )
@@ -59,6 +63,8 @@ export default function RecentlyDeleted({ kinds = null }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const [all, setAll] = useState(false) // Delete All Now, asked
+  const [sure, setSure] = useState(null) // the one whose Delete Now was pressed once
+  const rows = useId()
   if (!data) return error ? <p className="error-text small" role="alert">{/^No /.test(error) || /404/.test(error) ? t('Update Bridge AI on that computer to keep what you delete there.') : error}</p> : <div className="skeleton-rows"><div /><div /></div>
   if (data.can === false) {
     return (
@@ -94,12 +100,14 @@ export default function RecentlyDeleted({ kinds = null }) {
               <span className="rd-icon"><Icon name={KINDS[x.kind]?.[0] || 'trash'} size={16} /></span>
               <span className="rd-what">
                 <b title={nameOf(x)}>{nameOf(x)}</b>
-                <span className="muted small">{what(x)}</span>
+                {x.kind === 'meeting'
+                  ? <span className="muted small rd-line"><span aria-hidden={sure === x.id}>{what(x)}</span><span id={`${rows}${x.id}`} aria-hidden={sure !== x.id}>{SAVED()}</span></span>
+                  : <span className="muted small">{what(x)}</span>}
                 {x.with?.map((w, i) => <span key={i} className="muted small">{t('With {title}, the combined meeting it was in', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
                 <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>
-                <DeleteNow name={nameOf(x)} disabled={!!busy} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
+                <DeleteNow name={nameOf(x)} disabled={!!busy} about={x.kind === 'meeting' ? `${rows}${x.id}` : undefined} onSure={(on) => setSure((id) => (on ? x.id : id === x.id ? null : id))} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
               </span>
             </li>
           ))}
@@ -108,7 +116,7 @@ export default function RecentlyDeleted({ kinds = null }) {
       {all && (
         <Dialog title={items.length === 1 ? t('Delete it for good?') : t('Delete all {n} for good?', { n: items.length })} onClose={() => setAll(false)}>
           <div className="mt-fix mt-confirm rd-ask">
-            <p>{t("They go from this computer now, and {size} comes free. This can't be undone.", { size: size(bytes) })}</p>
+            <p>{t("They go from this computer now, and {size} comes free. This can't be undone.", { size: size(bytes) })}{items.some((x) => x.kind === 'meeting') ? ` ${SAVED()}` : ''}</p>
             <div className="mt-dialog-acts">
               <button type="button" className="ghost-btn" onClick={() => setAll(false)} autoFocus>{t('Cancel')}</button>
               <button type="button" className="btn small danger" onClick={() => { setAll(false); run('all', async () => { await deleteKept({ ids: items.map((x) => x.id) }); say(t('Recently Deleted is empty.')) }) }}><Icon name="trash" size={12} /> {t('Delete All Now')}</button>

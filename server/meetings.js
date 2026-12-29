@@ -2775,7 +2775,7 @@ function gone(m, e = null) {
   if (m.partOf) each(() => recount(m.partOf, { stale: true, because: e?.id || null }))
   each(() => helpers.manyGone?.(m.id, e ? trash.folderOf(e) : null))
   helpers.unread?.()
-  goneNote(m.id, { at: e?.at || new Date().toISOString(), title: m.title })
+  goneNote(m.id, { at: e?.at || new Date().toISOString(), ...(e ? { title: m.title } : {}) })
   marked(m.id, async () => {
     await (writing.get(m.id) || Promise.resolve()).catch(() => {})
     if (m.saved.length) await markGone(m.saved, 'bridge_deleted')
@@ -2815,9 +2815,10 @@ trash.register('meeting', {
   purged: (all) => forGood(all.map((e) => e.data.id)),
   view: (e) => ({ startedAt: e.data.startedAt || null, seconds: e.data.seconds || 0, ...(e.data.parts ? { parts: e.data.parts.length } : {}) }),
 })
-// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait, and
-// what Insights read of it.
+// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait, what
+// Insights read of it, and its name (nameless).
 function forGood(all) {
+  nameless()
   helpers.unread?.()
   const waits = trash.waiting('meeting')
   const ids = all.filter((id) => !readMeta(id) && !waits.some((e) => e.data.id === id))
@@ -5315,6 +5316,20 @@ function goneNote(id, rec) {
   const cut = Date.now() - 400 * 864e5
   const kept = Object.entries(all).filter(([, x]) => Date.parse(x.at) > cut).sort(([, a], [, b]) => (a.at < b.at ? 1 : -1)).slice(0, 2000)
   try { fs.mkdirSync(DIR, { recursive: true }); writeFileAtomic(GONE, JSON.stringify(Object.fromEntries(kept))) } catch { /* Bridge AI Sync then doesn't mark it */ }
+}
+// By name only while it can come back (it's in Recently Deleted), or while the one it was merged into
+// is here or can. Once it's deleted for good that it went, and when, is all that stays.
+export function nameless() {
+  const all = goneList()
+  if (!Object.values(all).some((x) => x.title)) return
+  const waits = new Set(trash.waiting('meeting').map((e) => e.data.id))
+  let n = 0
+  for (const [id, x] of Object.entries(all)) {
+    if (!x.title || waits.has(id) || (x.into && (waits.has(x.into) || readMeta(x.into)))) continue
+    delete x.title
+    n++
+  }
+  if (n) writeFileAtomic(GONE, JSON.stringify(all))
 }
 // Put back from Recently Deleted: when, by id, part of its rev (revOf), so Bridge AI Sync writes its
 // notes again where it had marked them deleted.

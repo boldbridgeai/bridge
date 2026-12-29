@@ -180,7 +180,9 @@ What you delete from your meetings (a meeting, its video, a picture or a file in
 computer for 30 days, in Recently Deleted (at the end of Meetings, and in Settings › Account &
 Backup), so a mistake can be put back; then it goes from the disk by itself. Delete Now there,
 pressed again as Delete for Good, takes one off the disk at once, and Delete All Now everything
-there. Meanwhile it's in `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing:
+there. A meeting goes with what was taken out of it before and with any summary across meetings that
+names it; that one was deleted, and when, stays for Bridge AI Sync, without its name. Notes you saved
+to your notes folder stay there, marked deleted. Meanwhile it's in `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing:
 it isn't in lists, search,
 Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
 backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
