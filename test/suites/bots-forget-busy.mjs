@@ -119,6 +119,15 @@ try {
     const at = await t.none(['Quillfeather', 'Larkspur'])
     ok(DONE.test(said) && !at, 'and none of Dana\'s is left', { said, at })
   }
+  // A bot deleted with its history a moment after it's asked something.
+  {
+    const s = await t.slack.ask({ user: 'U0SAM', text: `${M2} What of Periwinkle? [work 2]` })
+    await until(() => t.events(F).some((e) => e.type === 'received' && e.ts === s.ts), 10000, 5)
+    const r = await t.app(`/bots/${F}?history=1`, undefined, 'DELETE').catch((e) => ({ error: e.message }))
+    await sleep(6000)
+    const at = await t.none(['Periwinkle'], 3000)
+    ok(r.ok && !r.historyLeft && !at && !(await t.inThread(s.ts, 'A2')).some((x) => /Periwinkle/.test(x.text)) && !(await t.api('/fleet')).agents.some((a) => /^Answer: Front Desk/.test(a.tab || '')), 'a bot deleted with its history just after it was asked: nothing of it starts, or is left', { r: { ok: r.ok, left: r.historyLeft, error: r.error }, at, thread: (await t.inThread(s.ts)).map((x) => x.text) })
+  }
   // Killed after the first of it is deleted, with answers of hers and Sam's still in their terminals.
   {
     await t.app('/bots/b1/settings', { answerers: ['agent:claude'], fallback: true })

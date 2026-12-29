@@ -185,7 +185,7 @@ try {
   await t.app('/bots/b1/settings', { paused: false })
   await t.connected()
   const said = await t.forgetMe()
-  ok(!(await t.none(['Quillfeather'])) && t.find('Cobblestone').some((x) => x.endsWith('termchat.json')), 'a run from when herdr ran agents: its own words go, and yours to an agent with that number since stay', { said, yours: t.find('Cobblestone'), left: t.find('Quillfeather') })
+  ok(!(await t.none(['Quillfeather'])) && t.find('Cobblestone').some((x) => x.endsWith('termchat.json')) && !/^Done/.test(said), 'a run from when herdr ran agents: its own words go, yours to an agent with that number since stay, and they\'re told a copy may be left, as its terminal can\'t be seen now', { said, yours: t.find('Cobblestone'), left: t.find('Quillfeather') })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(t?.kit.log().slice(-3000))
