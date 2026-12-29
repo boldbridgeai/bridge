@@ -66,8 +66,13 @@ await part('the menu', async () => {
   ok(pc[0] === 'Nothing needs you' && !pc.some((l) => /calendar|meeting|Join|Take notes/i.test(l)) && pc.includes('Hide from the system tray…'), 'Windows and Linux, with no calendar to read: nothing said of one, and it\'s the system tray', pc)
   ok(labels(mb.template({ ...base, calls: { ...base.calls, next: [], calendar: 'unread' } }, act, NOW))[0] === 'Nothing needs you', 'a calendar not read yet since Bridge AI started: nothing said of it (in a moment it is)')
 
-  // What needs you, as the window's title counts it.
+  // What was passed today: the last three, each that hasn't gone saying so.
   const day = 864e5
+  const went = (id, state, at) => ({ id, state, at, kind: 'file', name: `${id}.pdf`, fromYou: true, to: { name: 'My phone' } })
+  const passed = mb.passOf?.({ targets: [{ id: 'd1', name: 'My phone', kind: 'phone' }], items: [went('a', 'failed', NOW), went('b', 'waiting', NOW), went('c', 'delivered', NOW), went('d', 'delivered', NOW - 2 * day)] }, NOW)?.recent.map((i) => i.label)
+  ok(passed?.join('; ') === 'a.pdf  (to My phone)  · Not passed; b.pdf  (to My phone)  · Waiting; c.pdf  (to My phone)', "Passed Today: one that wasn't passed and one that waits say so, and nothing from another day", passed)
+
+  // What needs you, as the window's title counts it.
   const item = (n, o = {}) => ({ id: `p${n}@1`, paneId: `p${n}`, seq: 1, type: 'permission', text: `Run step ${n}?`, agent: { title: `Agent ${n}` }, machine: null, device: 'Studio', online: true, since: new Date().toISOString(), ...o })
   const data = {
     items: [

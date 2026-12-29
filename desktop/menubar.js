@@ -112,13 +112,16 @@ const askLine = (a) => {
 }
 
 // Pass to Your Devices, from /api/passit: where things can go (four at most) and the last three
-// passed. can: this computer's clipboard can be read (else each opens Pass It, with its box).
-function passOf(d) {
+// passed today, each saying when it hasn't gone (as the card has it: src/card/window.jsx passedOf). can:
+// this computer's clipboard can be read (else each opens Pass It, with its box).
+const NOT_GONE = { waiting: 'Waiting', sending: 'Sending', failed: 'Not passed', expired: 'Not passed' }
+function passOf(d, now = Date.now()) {
   if (!d || !Array.isArray(d.targets) || !d.targets.length) return null
-  const recent = (Array.isArray(d.items) ? d.items : []).slice(0, 3).map((i) => {
+  const today = (i) => i.at == null || new Date(i.at).toDateString() === new Date(now).toDateString()
+  const recent = (Array.isArray(d.items) ? d.items : []).filter(today).slice(0, 3).map((i) => {
     const what = i.kind === 'file' || i.kind === 'image' ? i.name : i.preview
     const where = i.fromYou ? `to ${i.to?.name}` : i.from?.name
-    return { id: i.id, label: `${clip(what || 'Something', 40)}  (${where || ''})` }
+    return { id: i.id, state: i.state || null, label: `${clip(what || 'Something', 40)}  (${where || ''})${NOT_GONE[i.state] ? `  · ${NOT_GONE[i.state]}` : ''}` }
   })
   return { can: !!d.clipboard?.read, targets: d.targets.slice(0, 4).map((t) => ({ id: t.id, name: String(t.name || 'Device'), kind: t.kind })), recent }
 }
@@ -682,4 +685,4 @@ function create(o = {}) {
   }
 }
 
-module.exports = { create, template, needsOf, meetingLine, jobLine, linuxTray, COUNTS, ICONS }
+module.exports = { create, template, needsOf, passOf, meetingLine, jobLine, linuxTray, COUNTS, ICONS }

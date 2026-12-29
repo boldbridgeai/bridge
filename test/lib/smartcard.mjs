@@ -117,7 +117,7 @@ export function pageWindow(ctx, ipc, log) {
       await this.page.goto(url)
     }
     show() { this.up = true; log.shows++; log.shownAt = performance.now() }
-    hide() { this.up = false; log.hides++ }
+    hide() { this.up = false; log.hides++; log.onHide?.() }
     setOpacity(v) { this.opacity = v; if (v === 1) log.clearAt = performance.now() }
     setBounds(b) { this.bounds = b }
     isFocused() { return this.up }
