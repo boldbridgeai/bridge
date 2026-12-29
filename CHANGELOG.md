@@ -23,7 +23,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
 - **Subagents at work** count as work before Bridge AI restarts itself.
 - **Changes and Files open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. Where there's no room for both, it takes the chat's place, with the way back. Preview has the chat's place.
-- **An app in Preview, an HTML file or a PDF** gets the keyboard when you click in it or Tab into it. One that takes it by itself no longer gets what you're typing in the chat or an address.
+- **An app in Preview, an HTML file or a PDF** gets the keyboard when you click in it or Tab into it. One that takes it by itself no longer gets what you're typing in the chat or an address. In Safari it can still cost a letter.
 - **A picture from Preview** goes in the message box of the agent it was taken for, also when you've gone to another meanwhile.
 - **Today opens from the top bar**, at your next meeting's time, or at Today when nothing's coming up. The strip of icons at the right is gone, and so is Settings › You › Layout: every computer is the same.
 - **An agent's branch and number of changed files** show again in the sidebar and in its header. They were missing since 3.8.2.
