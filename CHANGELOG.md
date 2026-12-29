@@ -37,6 +37,7 @@ Talk with your Chief of Staff out loud, run open models on your own computer, ge
 - **Your drafts are kept** in Studio, Files, whiteboards and New Agent when they can't be saved or sent.
 - **Open in your browser** shows a file from another of your computers, where it showed an error.
 - **Usage and Insights open at once**, and are brought up to date in the background.
+- **What your agents cost**: Usage has a cost for Opus 5.6, Sonnet 5.6 and the newest OpenAI models, where it said $0.00. A model whose price isn't known has a dash.
 - **What needs you** is one number everywhere, for all your computers.
 - **Behind a company's proxy**, Bridge AI and its agents use your network's own certificates.
 - **Share Links**: large uploads arrive whole, and one an app refuses no longer stops Bridge AI.
