@@ -185,6 +185,12 @@ for (const gap of [40, 150]) {
   // After a restart: still listed (queue.json), so it's never typed in unseen.
   const again = await import(`../../server/queue.js?restart=${pane}`)
   ok((again.all()[id] || []).some((x) => x.pick && x.text === '/model --reasoning=max'), 'after a restart it\'s still listed with the messages', again.all()[id])
+  // A message taken back, and put back (Undo): where it was in the line, once.
+  const second = queue.remove(id, list[1].id)
+  const one = (queue.all()[id] || []).length
+  queue.putBack(id, second)
+  queue.putBack(id, second)
+  ok(one === 1 && JSON.stringify((queue.all()[id] || []).map((x) => x.id)) === JSON.stringify(list.map((x) => x.id)) && queue.all()[id][1].text === list[1].text, 'a message taken back and put back is where it was, once', queue.all()[id])
   // Taken back: gone, and its chip says nothing was sent.
   queue.remove(id, list[0].id)
   await sleep(1800)

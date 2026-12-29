@@ -16,7 +16,7 @@ import { startKit, checks, until, sleep, browser, page, shot, spills, phoneFault
 const { ok, done } = checks('undo-rest')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
-const AGENT = { kind: 'made-up', label: 'Made Up', bin: '/usr/bin/true' }
+const AGENT = { name: 'Made Up', command: 'madeup --tui', firstMessage: 'last' }
 const kit = await startKit('undo-rest', {
   window: true,
   config: { name: 'Tester', home: { on: true }, trials: { 'slack-bot': true, 'home-widgets': true, routines: true, 'ask-anywhere': true } },
@@ -46,13 +46,13 @@ try {
     async prompt(name) { const x = await api('/prompts', { name, text: `Do ${name}` }); return { title: name, path: `/prompts/${x.id}`, live: () => { const l = JSON.parse(read('prompts.json') || '[]').find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('prompts.json') } },
     async routine(name) { const x = await api('/routines', { name, command: `Look at ${name}`, cwd: '~', schedule: 'weekdays at 8:00', auto: true }); const id = x.id || x.routine?.id; return { id, title: name, path: `/routines/${id}`, live: () => { const l = JSON.parse(read('routines.json') || '{}').routines?.find((y) => y.name === name); if (!l) return null; const { since, ...r } = l; return JSON.stringify(r) } } },
     async pack(name) { const x = (await api('/studio/packs', { name, colors: { accent: '#336699' } })).packs.find((y) => y.name === name); return { title: name, path: `/studio/packs/${x.id}`, live: () => { const l = JSON.parse(read('studio/packs.json') || '{}').packs?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('studio/packs.json') } },
-    async pointer(words) { const x = await api('/pointers', { words, to: 'https://example.com/deck' }); return { title: words, path: `/pointers/${x.id}`, live: () => { const l = JSON.parse(read('pointers.json') || '{}').items?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('pointers.json') } },
+    async pointer(words) { const x = await api('/pointers', { words, to: { kind: 'link', ref: 'https://example.com/deck' } }); return { title: words, path: `/pointers/${x.id}`, live: () => { const l = JSON.parse(read('pointers.json') || '{}').items?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('pointers.json') } },
     async reminder(text) { const at = new Date(Date.now() + 864e5).toISOString(); const r = await app('/ask', { text: `Remind me to ${text}`, at }); const x = (await pick('/reminders', 'reminders')).find((y) => y.text.toLowerCase().includes(text.toLowerCase())); if (!x) throw new Error(`no reminder: ${JSON.stringify(r)}`); return { title: x.text, path: `/reminders/${x.id}`, live: () => { const l = JSON.parse(read('reminders.json') || '[]').find((y) => y.id === x.id); return l ? JSON.stringify(l) : null } } },
     async dictation(text) {
-      await api('/config', { dictation: { keepAudio: true } }).catch(() => {})
+      await api('/settings', { dictation: { keepAudio: true } }, 'PATCH')
       const x = await api('/dictations', { text, ms: 900, how: 'copied' })
-      fs.mkdirSync(path.join(D, 'dictations', 'audio'), { recursive: true })
-      await fetch(`${kit.url}/api/dictations/${x.id}/audio`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: WAV })
+      const kept = await fetch(`${kit.url}/api/dictations/${x.id}/audio`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: WAV }).then((r) => r.json())
+      if (!kept.kept) throw new Error(`its recording wasn't kept: ${JSON.stringify(kept)}`)
       const wav = path.join(D, 'dictations', 'audio', `${x.id}.wav`)
       const months = () => (fs.existsSync(path.join(D, 'dictations')) ? fs.readdirSync(path.join(D, 'dictations')) : []).filter((f) => /jsonl$/.test(f)).map((f) => read(`dictations/${f}`)).join('')
       return { id: x.id, wav, title: text, path: `/dictations/${x.id}`, live: () => (months().includes(text) ? `${text}|${fs.existsSync(wav)}` : fs.existsSync(wav) ? 'only its recording' : null) }
@@ -180,7 +180,7 @@ try {
     fs.mkdirSync(path.join(kit.home, 'shop'), { recursive: true })
     const p = (await app('/memory/projects/at', { paths: [path.join(kit.home, 'shop')] })).project
       || (await app('/projects', { path: path.join(kit.home, 'shop') }).then(() => app('/memory/projects/at', { paths: [path.join(kit.home, 'shop')] }))).project
-    const n = (await app(`/memory/notes/p.${p.id}`, { type: 'decision', title: 'Ship on Fridays', body: 'We ship on Fridays.' }))
+    const n = (await app(`/memory/projects/${p.id}/notes`, { type: 'decision', title: 'Ship on Fridays', body: 'We ship on Fridays.' }))
     const id = n.note?.id || n.id
     await del(`/memory/notes/p.${p.id}/${id}`)
     const it = (await bin()).find((x) => x.kind === 'note')
@@ -217,10 +217,14 @@ try {
     const list = await syms().catch(() => null)
     if (list?.length) await once('a stock', syms, () => del(`/market/watchlist/${list[0]}`))
     const own = async () => (await app('/agents/own')).agents.map((x) => x.kind)
-    await app('/agents/own', AGENT).catch(() => {})
+    for (const name of ['Made Up', 'Second One']) await app('/agents/own', { ...AGENT, name })
     const kinds = await own()
     if (kinds.length) await once('one of your own agents', own, () => del(`/agents/own/${kinds[0]}`))
     else ok(false, 'one of your own agents: made')
+    // (Today, or it's no plan any more.)
+    const today = new Date(), day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    fs.writeFileSync(path.join(D, 'cache', 'todos.json'), JSON.stringify({ plan: { day, which: 'today', at: new Date().toISOString(), items: [], left: 0, open: 0, meetings: 0 } }))
+    await once('the day\'s plan', async () => JSON.parse(read('cache/todos.json')).plan || null, () => del('/todos/plan'))
     const closed = [{ id: 'aaaaaaaaaa', kind: 'claude', sessionId: 's-1', cwd: kit.home, label: 'Closed one', closedAt: new Date().toISOString() }, { id: 'bbbbbbbbbb', kind: 'claude', sessionId: 's-2', cwd: kit.home, label: 'Closed two', closedAt: new Date().toISOString() }]
     fs.writeFileSync(path.join(D, 'archive.json'), JSON.stringify(closed))
     await once('a closed agent off the list', async () => [JSON.parse(read('archive.json')).map((x) => x.id), JSON.parse(read('archive-removed.json') || '[]')], () => del('/archive/aaaaaaaaaa'))
@@ -230,6 +234,7 @@ try {
   const KEY = process.platform === 'darwin' ? 'Meta' : 'Control'
   const note = (p) => p.locator('.undo-note')
   const saidNote = async (p, re, ms = 6000) => !!(await until(async () => re.test(await note(p).innerText().catch(() => '')), ms, 60))
+  const noteIn = (p) => until(async () => (await note(p).evaluate((x) => Number(getComputedStyle(x).opacity)).catch(() => 0)) === 1, 3000, 40) // (it fades in)
   const go = (p, id) => p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })), id)
   const settingsAt = async (p) => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'deleted' } }))); await p.locator('.rd').waitFor({ timeout: 10000 }) }
 
@@ -246,7 +251,7 @@ try {
     await card.locator('.menu-anchor > button').click()
     await p.locator('.menu button, .ctx-menu button, [role="menuitem"]', { hasText: 'Delete' }).last().click()
     ok(await saidNote(p, /Deleted Roadmap 2\./) && /Undo/.test(await note(p).innerText()) && await until(async () => !(await card.count()), 5000, 50) && !asked, 'a whiteboard: deleted without a question, and the note has Undo', [asked, await note(p).innerText().catch(() => null)])
-    await shot(p, `${tag}undo-rest-board`)
+    await noteIn(p); await shot(p, `${tag}undo-rest-board`)
     await note(p).locator('button').click()
     ok(await saidNote(p, /Roadmap 2 is back\./) && await until(() => card.count(), 5000, 50), 'Undo: it is back among your whiteboards')
     // An idea and a routine, in Today.
@@ -256,7 +261,7 @@ try {
     await idea.waitFor({ timeout: 10000 })
     await idea.hover(); await idea.locator('button[aria-label="Delete"]').click()
     ok(await saidNote(p, /Deleted One of idea\./) && await until(async () => !(await idea.count()), 5000, 50), 'an idea: deleted, with the note')
-    await rout.hover(); await rout.locator('button.danger').click()
+    await p.locator('button[aria-label="Edit routines"]').click(); await rout.locator('button.danger').click()
     ok(await saidNote(p, /Deleted One of routine\./) && await until(async () => !(await rout.count()), 5000, 50) && !asked, 'a routine: too, and neither asks first', asked)
     await p.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {})
     await p.keyboard.press(`${KEY}+z`)

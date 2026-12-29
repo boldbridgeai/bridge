@@ -117,7 +117,7 @@ try {
 
   // ---------- Delete, and Undo ----------
   const del = await kit.api(`/dictations/${b2.id}`, null, 'DELETE')
-  ok(del.deleted?.id === b2.id && !(await list()).items.some((x) => x.id === b2.id) && !fileText().includes('Lunch at noon'), 'deleted: gone from the list and from the disk', fileText())
+  ok(del.deleted?.id === b2.id && !(await list()).items.some((x) => x.id === b2.id) && !fileText().includes('Lunch at noon'), 'deleted: gone from the list and from its month\'s file', fileText())
   await kit.api('/dictations', { restore: del.deleted })
   l = await list()
   const back = l.items.find((x) => x.id === b2.id)
@@ -486,7 +486,7 @@ try {
     ok(!!(await until(() => p.evaluate(() => window.__repaste.at(-1)?.bundle === 'com.tinyspeck.slackmacgap' && window.__repaste.at(-1)?.text === 'Check the invoices light'), 3000, 100)), 'Paste again: into Slack, where it was said (the desktop app)', await p.evaluate(() => window.__repaste))
     // Delete, and Undo.
     await sl.locator('button', { hasText: 'Delete' }).click()
-    ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 0 && /Deleted/.test(await p.locator('.undo-note').innerText().catch(() => '')), 4000, 100)) && !fileText().includes('Check the invoices light'), 'Delete: gone (from the disk too), with Undo')
+    ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 0 && /Deleted/.test(await p.locator('.undo-note').innerText().catch(() => '')), 4000, 100)) && !fileText().includes('Check the invoices light'), 'Delete: gone (from its month\'s file too), with Undo')
     await shots(p, 'dictations-view-deleted')
     await p.locator('.undo-note button', { hasText: 'Undo' }).click()
     ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 1, 5000, 100)), 'Undo: back')

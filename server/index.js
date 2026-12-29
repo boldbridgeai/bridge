@@ -3139,8 +3139,9 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const was = queue.remove(pane, req.params.id)
   screenUse.forget(req.params.id)
   pushFleet()
-  // (One that asked to use this screen isn't put back: it's asked for as it's sent.)
-  if ('asks' in was.it) return { ok: true }
+  // (One that asked to use this screen isn't put back: it's asked for as it's sent. Nor a model change:
+  // its menu says it wasn't sent, and is where to pick it again.)
+  if ('asks' in was.it || was.it.pick) return { ok: true }
   return undoable({ ok: true }, async () => {
     if (!(await fleetView())?.agents.some((a) => a.paneId === pane)) throw new Error('That agent is closed.')
     queue.putBack(pane, was)

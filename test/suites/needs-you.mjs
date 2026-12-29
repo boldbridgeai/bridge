@@ -172,6 +172,9 @@ try {
   const fin = await itemFor(a, one.paneId, (i) => i.type === 'review')
   ok(fin?.type === 'review' && fin.agent.project === 'shop' && !(await a.api('/needs-you')).items.some((i) => i.paneId === one.paneId && i.type === 'permission'), 'then it works, finishes, and is there as finished work to review', fin)
   if (fin) {
+    const once = await a.api('/needs-you/clear', { id: fin.id })
+    await a.api('/undo', { key: once.undo })
+    ok(!!(await until(async () => (await a.api('/needs-you')).items.some((i) => i.id === fin.id), 6000, 200)), 'Clear, and Undo: it is on the list again')
     await a.api('/needs-you/clear', { id: fin.id })
     await new Promise((r) => setTimeout(r, 1500))
     ok(!(await a.api('/needs-you')).items.some((i) => i.id === fin.id), 'Clear takes it off the list, and it stays off')
