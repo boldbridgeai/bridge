@@ -23,8 +23,9 @@
 //   ready()    whether the server at URL_BASE is the one the app started (servergate.js)
 //   data()     what the card shows first, as the app has it now (menubar.js snapshot)
 //   fail()     it couldn't come: the menu instead
-//   hidden()   whether to stay out of pictures of the screen (while you share it: floatshare.js)
-// Returns { warm, toggle, close, aside, isOpen, listen, loaded, size, drawn, tidy, stop, window }.
+//   hidden()   whether to ask to be left out of pictures of the screen (floatshare.js)
+//   shared()   whether the screen is being shared now (floatshare.js)
+// Returns { warm, toggle, close, aside, sharing, isOpen, listen, loaded, size, drawn, tidy, stop, window }.
 const { zoomOf } = require('./floatfit.js')
 
 // Room round the card in its window, for its shadow, as src/card/window.css has it: the card itself
@@ -80,7 +81,7 @@ function create(o = {}) {
     w.setAlwaysOnTop(true, 'pop-up-menu')
     w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    w.webContents.on('will-navigate', (e) => e.preventDefault())
+    for (const to of ['will-navigate', 'will-redirect']) w.webContents.on(to, (e) => e.preventDefault())
     w.webContents.on('render-process-gone', () => gone(w))
     w.on('closed', () => { if (win === w) { win = null; up = false; shown = false } })
     // A click anywhere else closes it. One on the icon does through its click (toggle), which comes
@@ -101,7 +102,19 @@ function create(o = {}) {
     if (win !== w) return
     const was = opening
     letGo()
+    madeAt = now() // (not made again by itself for a while: tidy)
     if (was) o.fail?.()
+  }
+  // Asked to be left out of pictures of the screen, as it opens and whenever that changes. macOS 15 and
+  // later may show it in a shared screen all the same (floatshare.js), so it also closes as you start to
+  // share; opened again by you while you share, it can be seen.
+  const leaveOut = () => { try { win.setContentProtection(!!o.hidden?.()) } catch { /* not here */ } }
+  let wasShared = false
+  function sharing() {
+    if (alive()) leaveOut()
+    const is = !!o.shared?.()
+    if (is && !wasShared && (shown || opening)) close()
+    wasShared = is
   }
   let icon = null // the icon's bounds, as last opened from
   const overIcon = () => { try { const p = screen.getCursorScreenPoint(); return !!icon && p.x >= icon.x && p.x < icon.x + icon.width && p.y >= icon.y && p.y < icon.y + icon.height } catch { return false } }
@@ -117,7 +130,7 @@ function create(o = {}) {
     const spot = at && at.width > 0 ? at : (() => { const p = screen.getCursorScreenPoint(); return { x: p.x, y: p.y, width: 1, height: 1 } })()
     icon = spot
     n++
-    try { win.setContentProtection(!!o.hidden?.()) } catch { /* not here */ }
+    leaveOut()
     const area = screen.getDisplayNearestPoint({ x: Math.round(spot.x + spot.width / 2), y: Math.round(spot.y + spot.height / 2) }).workArea
     clearTimeout(opening?.timer)
     const mine = { n, at: spot, area, timer: setTimeout(() => { if (opening === mine) { letGo(); o.fail?.() } }, LOAD_MS) }
@@ -180,7 +193,7 @@ function create(o = {}) {
     if (w && !w.isDestroyed()) { try { w.destroy() } catch { /* gone */ } }
   }
   return {
-    warm, toggle, close, loaded, size, drawn,
+    warm, toggle, close, sharing, loaded, size, drawn,
     // What its page says (preload.js card), from its own window only, and only as the app's own page
     // (from: main.js fromApp). What it asks for is a name, looked up and checked by act (menubar.js do).
     listen(ipc, { from, act }) {

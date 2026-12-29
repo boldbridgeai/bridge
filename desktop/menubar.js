@@ -466,12 +466,16 @@ function create(o = {}) {
     event: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); count('calendar'); show(event('bridge-open-event', { date: ymd(m ? new Date(m.start) : new Date()), id: m?.id || null })) },
     calendar: () => act.calendar(),
     needs: (a) => act.needs(agentAt(a)),
-    // One at work: its chat, here or on the computer it's on.
+    // An answer given in the card that wasn't taken, once the card has closed: said, and a click opens Needs
+    // You at it (window.jsx).
+    lost: (a) => { const x = agentAt(a); if (x) o.notify?.(x.name ? `${x.name}: your answer wasn't taken` : "Your answer wasn't taken", clip(String(a.why || 'Open it to answer.'), 200), () => act.needs(x)) },
+    // One at work: its chat, here or on the computer it's on. view: its terminal, to read all it asks.
     agent: (a) => {
       const x = agentAt(a)
       if (!x) return
       count('openApp')
-      show(event('bridge-open-agent', x.machine ? { paneId: `remote:${x.machine}:${x.paneId}`, view: 'chat', remote: { title: x.name, device: x.device, kind: x.kind } } : { paneId: x.paneId, view: 'chat' }))
+      const view = a?.view === 'terminal' ? 'terminal' : 'chat'
+      show(event('bridge-open-agent', x.machine ? { paneId: `remote:${x.machine}:${x.paneId}`, view, remote: { title: x.name, device: x.device, kind: x.kind } } : { paneId: x.paneId, view }))
     },
     agents: () => { count('openApp'); show(event('bridge-open-agent', { paneId: 'view:map' })) },
     tools: () => act.tools(),
@@ -490,7 +494,7 @@ function create(o = {}) {
     hide: () => act.hide(),
     quit: () => act.quit(),
   }
-  const STAYS = new Set(['focus', 'dismiss']) // and a recording's Pause, Resume and Keep recording
+  const STAYS = new Set(['focus', 'dismiss', 'lost']) // and a recording's Pause, Resume and Keep recording
   // Screenshot: what's in the way said back to the card ({ why, fix, allow }), else the card gone and
   // the picture taken. Asked only as it's pressed.
   async function shoot(allow) {

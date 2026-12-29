@@ -2266,7 +2266,7 @@ const floatShare = watchSharing({
   // (Asked each time it starts, so it's run only once the app's copy is as built: checkRoot.)
   bin: () => (!rootOk ? null : process.env.BRIDGE_CALLWATCH || (fs.existsSync(screenTool('callwatch')) ? screenTool('callwatch') : null)),
   mac: IS_MAC,
-  onChange: () => { if (float && !float.isDestroyed()) float.setContentProtection(floatShare.hidden()); floatLook?.() },
+  onChange: () => { if (float && !float.isDestroyed()) float.setContentProtection(floatShare.hidden()); card?.sharing(); floatLook?.() },
 })
 function floatAt(w, h) {
   try {
@@ -2363,8 +2363,8 @@ function startMenuBar() {
     // (Ready for a click all day, which costs its page's memory: not where there's 8 GB in all.)
     keep: os.totalmem() >= 12 * 2 ** 30,
     ready: () => gate.proven, data: () => menuBar.snapshot(), fail: () => menuBar.fail(),
-    // (Left out of a screen you're sharing, as the floating card is.)
-    hidden: () => floatShare.hidden(),
+    // (Asked to be left out of pictures of the screen, and closed as you start to share it.)
+    hidden: () => floatShare.hidden(), shared: () => floatShare.sharing(),
   })
   card.listen(ipc, { from: fromApp, act: (what, arg) => menuBar.do(what, arg) })
   menuBar = menuBarDesk.create({
@@ -2389,8 +2389,16 @@ function startMenuBar() {
     look: () => floatLook?.(),
     quit: () => quitAs('you'),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
-    notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
+    notify: (title, body, open) => notifyMenu(title, body, open),
   })
+}
+// Something the menu bar says once its menu or card has closed; a click does what it's about (open).
+const menuLive = new Set() // (kept so macOS doesn't drop the click handler)
+function notifyMenu(title, body, open = null) {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 300), silent: true })
+  if (open) { menuLive.add(n); n.on('click', () => { menuLive.delete(n); open() }); n.on('close', () => menuLive.delete(n)) }
+  n.show()
 }
 // Settings › You › Menu Bar (System Tray on Windows and Linux): whether it can show on this computer
 // (Linux: where the desktop has a tray), and when it's turned on or off there, looked at now rather

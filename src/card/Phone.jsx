@@ -21,14 +21,15 @@ import { t } from '../i18n/index.js'
 const event = (name, detail = {}) => window.dispatchEvent(new CustomEvent(name, { detail }))
 
 export default function Phone({ m, elapsed, onClose, quota = null, primary = 'claude', onNeeds, onAgents }) {
-  const [calls, askCalls] = useLive('/calls', 4000)
+  const [calls, askCalls, lostCalls] = useLive('/calls', 4000)
   const [map] = useLive('/agent-map', 4000)
   const [jobs] = useLive('/tools/jobs', 4000)
   const conf = usePoll('/config', 10 * 60 * 1000).data
   const ny = useNeedsYou({ fleet: null, open: true })
   const [note, setNote] = useState(null)
   const say = (n) => setNote(n && { ...n, close: () => setNote(null) })
-  const ans = useAnswers({ refresh: ny.refresh, onNote: say })
+  // (One that wasn't taken, said once the card has closed.)
+  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why) => window.alert(`${it.agent?.title || t('Agent')}: ${why}`) })
   const focus = useFocus()
   const none = !!map && !(map.devices || []).some((d) => d.agents?.length)
   const [kinds] = useLive('/agent-kinds', 10_000, none)
@@ -51,6 +52,8 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
     if (meeting) { try { const d = await api('/calendar'); ev = [...(d?.today || []), ...(d?.tomorrow || [])].find((e) => e.id === meeting.id) || meeting } catch { ev = meeting } }
     try { const id = await m.start(ev ? { title: ev.title, event: ev } : {}); if (id) event('bridge-open-meeting', { id }) } catch (e) { window.alert(t("Couldn't start taking notes: {why}", { why: e.message })) }
   }
+  // An agent, here or on the computer it's on, at its Chat or its Terminal.
+  const open = (a, view) => event('bridge-open-agent', a.machine ? { paneId: `remote:${a.machine}:${a.paneId}`, view, remote: { title: a.name || a.agent?.title, device: a.device, kind: a.kind || a.agent?.kind } } : { paneId: a.paneId, view })
   const act = {
     openMeeting: go((r) => event('bridge-open-meeting', { id: r.id })),
     meeting: op,
@@ -58,7 +61,9 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
     takeNotes: go(notes),
     calendar: go((x) => event('bridge-open-event', { date: dayOf(x ? x.start : Date.now()), id: x?.id || null })),
     need: go((it) => (it ? event('bridge-needs-you', { paneId: it.paneId, machine: it.machine || null }) : onNeeds())),
-    agent: go((a) => event('bridge-open-agent', a.machine ? { paneId: `remote:${a.machine}:${a.paneId}`, view: 'chat', remote: { title: a.name, device: a.device, kind: a.kind } } : { paneId: a.paneId, view: 'chat' })),
+    read: go((it) => open(it, it.agent?.cloud ? 'chat' : 'terminal')),
+    check: () => ny.refresh(),
+    agent: go((a) => open(a, 'chat')),
     agents: go(() => onAgents()), tools: go(() => event('bridge-open-agent', { paneId: 'view:tools' })),
     usage: go(() => event('bridge-open-card', { id: 'gauge' })), setup: go(() => event('bridge-new-agent')),
     ask: go((text) => event('bridge-ask-chief', { text })),
@@ -67,7 +72,7 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
     focus: (on) => fails(focus.set(on, 'phone')),
     answer: ans.answer, reply: ans.reply, again: ans.again,
   }
-  const d = cardOf({ phone: true, calls, needs: ny.data, map, jobs, usage, kinds, rec, focus: focus.on, gone: ans.gone, now })
+  const d = cardOf({ phone: true, calls, needs: ny.data, map, jobs, usage, kinds, rec, focus: focus.on, gone: ans.gone, lost: ny.failed, heard: ny.at, lostCalls, now })
   d.needs.items = ans.dress(d.needs.items)
   const scan = own?.tools.find((x) => x.id === 'scan')
   const record = go(() => notes(null))

@@ -11,6 +11,7 @@ import { needsOf, isQuiet, ASKS } from '../../shared/focus.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { agentName } from '../../shared/agentname.js'
 
+export const LOST = 3 // looks that fail one after another before what's shown is called old
 export const CLOSE = 10 // a plan's limit is said from here down (percent left), as its own red begins
 const MIN = 60_000
 
@@ -27,8 +28,10 @@ export const nowOf = (i) => `${uidOf(i)}|${i.seq ?? i.since ?? ''}`
 //   off    its computer is offline                    open   only where it asks (with `no`, turned down here)
 //   again  it couldn't be reopened: Try Again         pick   its answers, under all of what it's about
 //   reply  in words
-const NO = /^(?:no|deny|cancel|reject|don['’]t)\b/i
-export const isNo = (o) => NO.test(String(o?.title || ''))
+// cut: what it's about doesn't all show here, so it's read in the agent's own view.
+// (A plain No, which lets nothing happen: the computer says which it is; one from before that, by its word.)
+const NO = /^(?:no|deny|cancel|reject|decline)$/i
+export const isNo = (o) => o?.no === true || (o?.no === undefined && NO.test(String(o?.title || '').trim()))
 export function howTo(it) {
   if (it.online === false) return { how: 'off' }
   if (it.reopen) return { how: 'again' }
@@ -39,7 +42,7 @@ export function howTo(it) {
     if (it.whole) return { how: 'pick', all: it.whole }
     return { how: 'open', no: it.answers.find(isNo) || null, cut: true }
   }
-  return it.type === 'failed' || (it.type === 'question' && !it.qid) ? { how: 'reply' } : { how: 'open' }
+  return it.type === 'failed' || (it.type === 'question' && !it.qid) ? { how: 'reply' } : { how: 'open', cut: it.type === 'permission' }
 }
 
 // At work on one computer: working, or its turn over while its subagents still work.
@@ -71,8 +74,10 @@ const limitOf = (usage, time) => (usage?.tight && usage.tight.pct < CLOSE ? { na
 const askOf = (needs) => { const kind = ASKS.find((k) => needs?.[k]?.length); return kind ? { kind, it: needs[kind][0] } : null }
 const NO_JOBS = []
 // gone: what was just answered here, off the card at once (nowOf). rec: this page's own recording (a
-// phone's), before the computer's. phone: a call's question is over the phone's page already (CallPrompt).
-export function cardOf({ calls = null, needs = null, map = null, jobs = null, usage = null, kinds = null, rec = null, focus = null, gone = null, phone = false, now = Date.now(), time = (x) => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }) {
+// phone's), before the computer's. lost: how many looks at what needs you have failed since the last that
+// came. Not known is never "nothing": check says it's being asked, couldn't be, or is from a while ago (heard).
+// lostCalls: the same of the recording, whose time isn't known then. phone: a call's question is over the phone's page already (CallPrompt).
+export function cardOf({ calls = null, needs = null, map = null, jobs = null, usage = null, kinds = null, rec = null, focus = null, gone = null, phone = false, lost = 0, heard = 0, lostCalls = 0, now = Date.now(), time = (x) => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }) {
   const quietly = focus ?? calls?.focus === true
   const c = needs ? needsOf(needs, now) : { items: [], total: 0 }
   const items = c.items.filter((i) => !gone?.has(nowOf(i)))
@@ -86,10 +91,13 @@ export function cardOf({ calls = null, needs = null, map = null, jobs = null, us
   const review = quietly ? 0 : (needs?.items || []).filter((i) => i?.type === 'review' && i.online !== false && !isQuiet(i, now) && !gone?.has(nowOf(i))).length
   // The first day: nothing to start here yet, no calendar, and nothing else to say. One thing to do.
   const none = !!map && !(map.devices || []).some((d) => d.agents?.length)
-  const first = none && Array.isArray(kinds) && kinds.length === 0 && !items.length && !others && !r && !p && !meeting && !running.length
+  const first = !!needs && none && Array.isArray(kinds) && kinds.length === 0 && !items.length && !others && !r && !p && !meeting && !running.length
   return {
     needs: { items: items.map((i) => ({ ...i, uid: uidOf(i), device: i.machine ? i.device : null })), more: others, ask: items.length ? null : askOf(needs), total: items.length + others, review },
-    recording: r, call: r ? null : p, meeting, working,
+    check: needs ? (lost >= LOST ? 'old' : null) : lost ? 'failed' : 'first', heard: heard || now,
+    // Your other computers that can't be heard: what waits on them isn't known either.
+    away: (needs?.devices || []).filter((d) => d?.id && d.online === false && !d.notLetIn).map((d) => String(d.name || '')).filter(Boolean),
+    recording: r, recOld: !rec && lostCalls >= LOST, call: r ? null : p, meeting, working,
     // (null: it can't say how far it's got.)
     jobs: running.map((j) => ({ id: j.id, name: j.files?.length ? `${j.name} · ${j.files.length > 1 ? j.files.length : j.files[0]}` : j.name, fraction: j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null })),
     limit: limitOf(usage, time), focus: quietly, first,

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon, { Gi, StatusDot } from '../components/Icon.jsx'
 import { AgentIcon } from '../components/settings/ProviderIcon.jsx'
 import { t, locale } from '../i18n/index.js'
 import { needWords } from '../needs.js'
 import { howTo, isNo, near } from './cardof.js'
+import { useFade, useStill, Whole } from '../components/AllOf.jsx'
 import '../components/settings/providers.css'
 import './card.css'
 
@@ -19,11 +20,14 @@ import './card.css'
 //
 // What needs you opens one at a time. Nothing in the card has the focus as it opens, so Enter does
 // nothing until you've moved to something; and an answer's buttons take a click only once they've
-// been where they are for a moment (SETTLE), so the second click of a double click, or one meant for
-// what was there before, answers nothing. A Yes also waits until all of what it's about has been on show
+// been where they are for a moment (AllOf.jsx useStill), so the second click of a double click, or one
+// meant for what was there before, answers nothing. While the pointer is in the card, nothing new comes in
+// over the open question either (useHeld). A Yes also waits until all of what it's about has been on show
 // (Whole): a command of a few lines is, a longer one once you've scrolled to its end, and one that can't
 // be shown whole here is read where the agent is (cardof.js howTo). No is there from the start.
-const SETTLE = 450
+//
+// What it couldn't find out is said, never shown as nothing: what needs you not known yet, or not to be
+// had (Unsure).
 const ROWS = 3 // what needs you: up to this many, else one fewer and the rest counted (at work: four, or two under those)
 
 const clock = (s) => { const n = Math.max(0, Math.floor(s)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), ss = String(n % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
@@ -44,49 +48,22 @@ function whenOf(m, now) {
   return min <= 60 ? t('In {n} min, at {time}', { n: min, time: timeOf(start) }) : t('Next, at {time}', { time: timeOf(start) })
 }
 
-// What scrolls (what's going on, a long command) fades where there's more, above or below, so a line
-// cut there reads as more to come. Returns its ref and which edges have more.
-function useFade(dep) {
-  const ref = useRef(null)
-  const [edge, setEdge] = useState('')
-  const look = () => {
-    const el = ref.current
-    if (!el) return
-    const up = el.scrollTop > 2, down = el.scrollHeight - el.clientHeight - el.scrollTop > 2
-    setEdge(`${up ? ' up' : ''}${down ? ' down' : ''}`)
-  }
-  useLayoutEffect(look)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const o = new ResizeObserver(look)
-    o.observe(el)
-    return () => o.disconnect()
-  }, [dep])
-  return { ref, edge, onScroll: look }
-}
-
-function useSettled(key) {
-  const [ok, setOk] = useState(false)
-  useEffect(() => { setOk(false); const id = setTimeout(() => setOk(true), SETTLE); return () => clearTimeout(id) }, [key])
-  return ok
-}
-
 // ---------- the meeting recording, and a call that started ----------
-function Recording({ r, act }) {
+function Recording({ r, act, old = false }) {
   const paused = r.status === 'paused'
+  const still = paused || old // (old: nothing has been heard of it for a while, so its time isn't known)
   // Its time, moving while the card is open: from when it was last said.
   const [, tick] = useState(0)
   const at = useRef({ s: null, when: 0 })
-  if (at.current.s !== r.seconds) at.current = { s: r.seconds, when: Date.now() }
-  useEffect(() => { if (paused) return undefined; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id) }, [paused])
-  const time = clock(r.seconds + (paused ? 0 : (Date.now() - at.current.when) / 1000))
+  if (at.current.s !== r.seconds || at.current.still !== still) at.current = { s: r.seconds, when: Date.now(), still }
+  useEffect(() => { if (still) return undefined; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id) }, [still])
+  const time = clock(r.seconds + (still ? 0 : (Date.now() - at.current.when) / 1000))
   const over = r.callEnded ? (r.endWhy === 'over' ? t("Its time is up, and it's gone quiet") : r.endWhy === 'quiet' ? t('Nobody has said anything for a while') : t('The call ended')) : null
   return (
     <section className={`gc-live ${over ? 'over' : ''}`} aria-label={paused ? t('Paused') : t('Recording')}>
       <span className={`gc-rec ${paused ? 'paused' : ''}`} aria-hidden="true" />
       <button type="button" className="gc-two" onClick={() => act.openMeeting(r)} title={t('Open the meeting')}>
-        <b>{r.title || t('Meeting')}</b><span className="num">{over ? `${over} · ${time}` : paused ? t('Paused at {time}', { time }) : t('Recording, {time}', { time })}</span>
+        <b>{r.title || t('Meeting')}</b><span className="num">{over ? `${over} · ${time}` : paused ? t('Paused at {time}', { time }) : old ? t('Recording, was at {time}', { time }) : t('Recording, {time}', { time })}</span>
       </button>
       {over && <button type="button" className="btn small" onClick={() => act.meeting('keep', r)}>{t('Keep Recording')}</button>}
       {!over && <button type="button" className="gc-round" onClick={() => act.meeting(paused ? 'resume' : 'pause', r)} aria-label={paused ? t('Resume') : t('Pause')} title={paused ? t('Resume') : t('Pause')}><Icon name={paused ? 'play' : 'pause'} size={14} /></button>}
@@ -114,27 +91,13 @@ function Call({ c, act }) {
 // ---------- what needs you ----------
 const NeedDot = ({ it }) => <span className="gc-dot">{it.type === 'failed' ? <Icon name="alert" size={14} /> : <StatusDot status="blocked" size={8} />}</span>
 const wordsOf = (it) => it.text || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you'))
-// All of what a Yes is for. onSeen: its end has been on show.
-function Whole({ text, onSeen }) {
-  const { ref, edge, onScroll } = useFade(text)
-  const more = edge.includes('down')
-  const seen = useRef(false)
-  useEffect(() => { if (ref.current && !seen.current && ref.current.scrollHeight - ref.current.clientHeight - ref.current.scrollTop <= 2) { seen.current = true; onSeen() } })
-  return (
-    <div className="gc-whole">
-      <div className="gc-about"><code ref={ref} className={`gc-fade${edge}`} onScroll={onScroll} tabIndex={edge ? 0 : -1} role="region" aria-label={t('What it would do')}>{text}</code></div>
-      {more && !seen.current && <span className="gc-hint"><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>}
-    </div>
-  )
-}
 function NeedOpen({ it, act }) {
   const key = `${it.uid}|${it.whole || ''}`
-  const ready = useSettled(key)
+  const { ref, hold } = useStill(key)
   const [text, setText] = useState('')
   const [seen, setSeen] = useState(null) // what has been on show to its end
   const h = howTo(it)
   const read = !h.all || seen === key
-  const hold = (fn) => (e) => { if (ready && !(e.detail > 1)) fn() }
   // (Its words are all in what's shown whole: said once.)
   const twice = h.all && !it.about
   if (it.sending) return (
@@ -148,18 +111,18 @@ function NeedOpen({ it, act }) {
         {it.device && <span className="gc-on">{it.online === false ? t('{name} (offline)', { name: it.device }) : it.device}</span>}
         {h.how !== 'off' && <button type="button" className="gc-round quiet" onClick={() => act.need(it)} aria-label={t('Open {name}', { name: it.agent.title })} title={t('Open')}><Icon name="open" size={13} /></button>}
       </div>
-      {!twice && <p className="gc-ask">{wordsOf(it)}</p>}
+      {!twice && <p className={`gc-ask${h.how === 'pick' ? ' all' : ''}`}>{wordsOf(it)}</p>}
       {h.all ? <Whole key={key} text={h.all} onSeen={() => setSeen(key)} /> : it.about && <div className="gc-about"><code className="cut">{it.about}</code></div>}
       {h.how === 'off' && <p className="gc-hint">{t('It can be answered once {name} is back.', { name: it.device })}</p>}
       {h.how === 'pick' && (
-        <div className="gc-acts">
+        <div className="gc-acts" ref={ref}>
           {it.answers.map((o, i) => <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={!read && !isNo(o)} onClick={hold(() => act.answer(it, o))}>{o.title}</button>)}
         </div>
       )}
       {(h.how === 'open' || h.how === 'again') && (
-        <div className="gc-acts">
+        <div className="gc-acts" ref={ref}>
           {h.how === 'again' ? <button type="button" className="btn small primary" onClick={hold(() => act.again(it))}>{t('Try Again')}</button>
-            : <button type="button" className="btn small primary" onClick={() => act.need(it)}>{it.type === 'signin' ? t('Sign In…') : h.cut ? t('Open to Read It All') : t('Open to Answer')}</button>}
+            : <button type="button" className="btn small primary" onClick={() => (h.cut ? act.read(it) : act.need(it))}>{it.type === 'signin' ? t('Sign In…') : h.cut ? t('Open to Read It All') : t('Open to Answer')}</button>}
           {h.no && <button type="button" className="btn small" onClick={hold(() => act.answer(it, h.no))}>{h.no.title}</button>}
         </div>
       )}
@@ -340,23 +303,62 @@ const FirstDay = ({ act }) => (
   </section>
 )
 
+// What needs you isn't known: being asked for the first time, not to be had, or what's over it is from a
+// while ago. (Never "Nothing needs you" for any of them.)
+const Unsure = ({ d, act }) => (d.check === 'first' ? <p className="gc-calm asking" role="status">{t('Checking what needs you…')}</p> : (
+  <p className="gc-calm unsure" role="alert"><Icon name="alert" size={14} /><span className="gc-calm-of">{d.check === 'old' ? t("Couldn't check again. This is from {time}.", { time: timeOf(d.heard) }) : t("Couldn't check what needs you")}</span><button type="button" className="btn small" onClick={() => act.check()}>{t('Try Again')}</button></p>
+))
+
+// While the pointer is in the card and a question is open, what's over its buttons stays as it was: a
+// recording or a call that starts, or a new question, comes in once the pointer has left (it's on the
+// icon at once). What was there may go, and says what's new of it. For a moment after anything is pressed
+// here, all of it shows, so you see what you did.
+const PRESSED = 2500
+function useHeld(d, box) {
+  const kept = useRef(d)
+  const at = useRef({ in: false, free: 0 })
+  const [, again] = useState(0)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return undefined
+    const over = (e) => { if (e.pointerType !== 'touch') at.current.in = true }
+    const out = () => { if (at.current.in) { at.current.in = false; again((n) => n + 1) } }
+    const press = () => { at.current.free = Date.now() + PRESSED }
+    el.addEventListener('pointermove', over)
+    el.addEventListener('pointerleave', out)
+    el.addEventListener('click', press, true)
+    return () => { el.removeEventListener('pointermove', over); el.removeEventListener('pointerleave', out); el.removeEventListener('click', press, true) }
+  }, [box])
+  const was = kept.current
+  if (at.current.in && Date.now() > at.current.free && was.needs.items.length) {
+    const items = was.needs.items.flatMap((i) => { const now = d.needs.items.find((x) => x.uid === i.uid); return now ? [now] : i.sending ? [] : [i] })
+    d = { ...d, recording: was.recording && d.recording ? { ...d.recording, callEnded: was.recording.callEnded, endWhy: was.recording.endWhy } : null, call: was.call ? d.call : null, needs: { ...was.needs, items } }
+  }
+  kept.current = d
+  return d
+}
+
 // Said to a screen reader as the card opens: what it has, in a line.
-const sayOf = (d) => ['Bridge AI', d.recording ? (d.recording.status === 'paused' ? t('Paused') : t('Recording')) : null, d.call ? t('A call started') : null, d.needs.total ? needWords(d.needs.total) : t('Nothing needs you'), d.working.length + d.jobs.length ? t('{n} working', { n: d.working.length + d.jobs.length }) : null].filter(Boolean).join(', ')
+const sayOf = (d) => ['Bridge AI', d.recording ? (d.recording.status === 'paused' ? t('Paused') : t('Recording')) : null, d.call ? t('A call started') : null, d.needs.total ? needWords(d.needs.total) : d.check === 'first' ? t('Checking what needs you…') : d.check ? t("Couldn't check what needs you") : t('Nothing needs you'), d.working.length + d.jobs.length ? t('{n} working', { n: d.working.length + d.jobs.length }) : null].filter(Boolean).join(', ')
 
 // d: cardof.js's, with quick: [{ id, icon, color, label, run or menu }] and menu: the ⋯ menu's items.
 // act: what each part does. note: { text, act: { label, run } }, something said over the box (what went
 // wrong, or what to allow). boxRef: the card itself, which takes the focus as it opens.
-export default function CardView({ d, act, phone = false, now = Date.now(), note = null, boxRef = null }) {
+export default function CardView({ d: latest, act, phone = false, now = Date.now(), note = null, boxRef = null }) {
+  const own = useRef(null)
+  const box = boxRef || own
+  const d = useHeld(latest, box)
   const busy = d.working.length + d.jobs.length
   const quiet = !d.needs.total && !d.recording && !d.call && !d.first
   const fade = useFade('')
   return (
-    <div ref={boxRef} className={`gcard ${phone ? 'phone' : ''}`} role="dialog" aria-label={sayOf(d)} tabIndex={-1}>
+    <div ref={box} className={`gcard ${phone ? 'phone' : ''}`} role="dialog" aria-label={sayOf(d)} tabIndex={-1}>
       <div ref={fade.ref} className={`gc-body gc-fade${fade.edge}`} onScroll={fade.onScroll}>
-        {d.recording && <Recording key={d.recording.id} r={d.recording} act={act} />}
+        {d.recording && <Recording key={d.recording.id} r={d.recording} act={act} old={d.recOld} />}
         {d.call && <Call c={d.call} act={act} />}
         {d.needs.total > 0 && <Needs needs={d.needs} act={act} />}
-        {quiet && <p className="gc-calm"><Icon name="check" size={14} />{t('Nothing needs you')}<Review n={d.needs.review} act={act} /></p>}
+        {d.check ? (d.check !== 'first' || quiet) && <Unsure d={d} act={act} />
+          : quiet && <p className="gc-calm"><Icon name="check" size={14} /><span className="gc-calm-of">{t('Nothing needs you')}{d.away.length > 0 && <small>{d.away.length === 1 ? t('{name} is offline', { name: d.away[0] }) : t('{n} computers are offline', { n: d.away.length })}</small>}</span><Review n={d.needs.review} act={act} /></p>}
         {d.first && <FirstDay act={act} />}
         {d.meeting && !d.call && <Meeting m={d.meeting} act={act} now={now} recording={!!d.recording} />}
         {d.calendarOut && <button type="button" className="gc-sec gc-out" onClick={() => act.calendar(null)}><Icon name="alert" size={14} /><span>{t("Couldn't read your calendar")}</span><Icon name="chevron" size={12} /></button>}

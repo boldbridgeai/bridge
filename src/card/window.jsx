@@ -38,9 +38,12 @@ function move(e, box) {
   all[to].focus()
 }
 
+// Which agent, as the desktop app is told it (menubar.js agentAt).
+const whose = (it) => ({ paneId: it.paneId, machine: it.machine || null, name: it.agent?.title || '', device: it.device || '', kind: it.agent?.kind || null })
+
 function Live({ open }) {
   const s = open.data || {}
-  const [calls, askCalls] = useLive('/calls', 2000)
+  const [calls, askCalls, lostCalls] = useLive('/calls', 2000)
   const [map] = useLive('/agent-map', 4000)
   const [jobs] = useLive('/tools/jobs', 3000)
   const [quota] = useLive('/quota', 60_000)
@@ -48,7 +51,8 @@ function Live({ open }) {
   const ny = useNeedsYou({ fleet: null, open: true })
   const [note, setNote] = useState(null) // { text, act }
   const say = useCallback((n) => setNote(n && { ...n, close: () => setNote(null) }), [])
-  const ans = useAnswers({ refresh: ny.refresh, onNote: say })
+  // (One that wasn't taken, said by the app once the card has closed.)
+  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why) => bridge()?.do('lost', { ...whose(it), why }) })
   const [focus, setFocus] = useState(null) // as just switched here, until /api/calls says so too
   const [no, setNo] = useState(null) // a call said Not This One to, by when it started
   const at = map || s.map
@@ -75,6 +79,9 @@ function Live({ open }) {
       takeNotes: (m) => go('takeNotes', { id: m.id }),
       calendar: (m) => go(m ? 'event' : 'calendar', m ? { id: m.id } : null),
       need: (it) => go('needs', it ? { paneId: it.paneId, machine: it.machine || null } : null),
+      // All of what it asks to do, in its own terminal (a cloud agent's: its own page here).
+      read: (it) => go('agent', { ...whose(it), view: it.agent?.cloud ? 'chat' : 'terminal' }),
+      check: () => ny.refresh(),
       agent: (a) => go('agent', { paneId: a.paneId, machine: a.machine, name: a.name, device: a.device, kind: a.kind }),
       agents: () => go('agents'), tools: () => go('tools'), usage: () => go('usage'), talk: () => go('talk'), showApp: () => go('showApp'), setup: () => go('newAgent'),
       ask: (text) => go('ask', { text }),
@@ -83,7 +90,7 @@ function Live({ open }) {
     }
   })()
 
-  const d = cardOf({ calls: c && (no && c.prompt?.at === no ? { ...c, prompt: null } : c), needs: ny.data || s.needs, map: at, jobs: jobs || s.jobs, usage, kinds: kinds || s.kinds, focus, gone: ans.gone, now })
+  const d = cardOf({ calls: c && (no && c.prompt?.at === no ? { ...c, prompt: null } : c), needs: ny.data || s.needs, map: at, jobs: jobs || s.jobs, usage, kinds: kinds || s.kinds, focus, gone: ans.gone, lost: ny.failed, heard: ny.at || open.at, lostCalls, now })
   d.needs.items = ans.dress(d.needs.items)
 
   // Screenshot: what's in the way is said here, as it's pressed, never before.
@@ -148,10 +155,10 @@ function Live({ open }) {
 }
 
 export default function CardWindow() {
-  const [open, setOpen] = useState(() => (bridge() ? null : { n: 1, data: null, room: 0 }))
+  const [open, setOpen] = useState(() => (bridge() ? null : { n: 1, at: Date.now(), data: null, room: 0 }))
   useEffect(() => bridge()?.on((m) => {
     // Drawn before this returns (its window is hidden, where a frame may be long in coming).
-    if ('open' in m) flushSync(() => setOpen(m.open ? { n: m.open, data: m.data || null, room: m.room || 0 } : null))
+    if ('open' in m) flushSync(() => setOpen(m.open ? { n: m.open, at: Date.now(), data: m.data || null, room: m.room || 0 } : null))
     // Shown: once it's painted, the window lets it be seen.
     if (m.shown) requestAnimationFrame(() => requestAnimationFrame(() => bridge()?.drawn(m.shown)))
   }), [])

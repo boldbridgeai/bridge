@@ -7,7 +7,8 @@
 // the first day, a plan about to run out; and where its window goes on each screen.
 // Then its page (?card=1) as the desktop app has it: nothing drawn or asked while it's closed; drawn at
 // once from what the app has; each state of it, nothing wider than it; Enter as it opens does nothing,
-// nor a double click; the arrows, Home, End and Esc; a long command read to its end before Yes; what an
+// nor a double click, nor a click as something moves its buttons; what it couldn't find out said as that,
+// never as nothing; the arrows, Home, End and Esc; a long command read to its end before Yes; what an
 // answer sends and what's said when it isn't taken; what each part asks the app for, by name; a call,
 // Not This One; Screenshot's words when it can't; Pass It's devices; the first day.
 // Its window (desktop/card.js, menubar.js), with a page of this browser's standing in for Electron's:
@@ -22,7 +23,8 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { checks, startKit, electronBin, browser, page, until, sleep, shot, spills, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
 import { STATES, NEEDS, WORK, ON, NEXT, LONG, mapOf, needsOf, answersFor, asDesktop, pageWindow } from '../lib/smartcard.mjs'
-import { cardOf, howTo, meetingOf } from '../../src/card/cardof.js'
+import { cardOf, howTo, isNo, meetingOf } from '../../src/card/cardof.js'
+import { asItem } from '../../shared/focus.js'
 
 const { ok, skip, done } = checks('smart-card')
 const require = createRequire(import.meta.url)
@@ -47,6 +49,20 @@ await part('the rules', async () => {
   const lines = Array.from({ length: 30 }, (_, i) => `step-${i + 1} && \\`)
   ok(question(claude(['git push'])).whole?.startsWith('git push') && lines.every((l) => question(claude(lines)).whole?.includes(l)), 'the computer gives all of a command it shows whole, thirty lines too')
   ok(question(claude(['git push', '… +12 lines'])).whole === null && question(claude(['git push']).split('\r\n').slice(3).join('\r\n')).whole === null, 'and says none when the agent cut it short, or its top is off the screen')
+
+  // What wouldn't show as it is: as its code, and no Yes under it. A plan's Yes says what it does.
+  const odd = question(claude(['echo ok \u202e# only a check', 'npm\u200brun\u3164all']))
+  ok(odd.whole === null && odd.simple.map((o) => o.title).join() === 'No' && /⟨U\+202E⟩/.test(odd.text) && question(claude(['echo "⚠️ done 👩‍💻 日本語"'])).whole?.includes('👩‍💻'), 'a character that turns text around or shows as nothing is shown as its code, with no Yes for it here; emoji and other languages are as ever', odd)
+  const plan = question([rule, ' Ready to code?', '', ' Rewrite the importer', '', ' Would you like to proceed?', ' ❯ 1. Yes, and auto-accept edits', '   2. Yes, and manually approve edits', '   3. No, keep planning', ''].join('\r\n'))
+  ok(plan.simple.map((o) => o.title).join('|') === 'Yes, and auto-accept edits|No', "a plan's Yes says it accepts the edits too", plan.simple)
+  ok([['No', true], ['Deny', true], ['No sandbox', false], ["Don't ask again", false], ['Yes', false]].every(([title, is]) => isNo({ title }) === is) && how('cut', { answers: [{ n: '1', title: 'No sandbox' }] }).no === null, 'only a plain No is a No')
+  // What another computer sends, held to its shape.
+  const bent = [{ ...NEEDS.push, whole: { a: 1 }, about: ['x'], agent: { title: { b: 2 } }, answers: [{ n: '1', title: { c: 3 } }, null] }, null, 'x', { id: 'q' }, { ...NEEDS.push, id: 'z@1', agent: null, whole: 'rm \u202e x' }].map(asItem)
+  ok(bent[0].whole === null && bent[0].about === null && bent[0].agent.title === null && bent[0].answers === null && !bent[1] && !bent[2] && !bent[3] && bent[4].whole === null && bent[4].agent.title === null, "an item that isn't in shape is made to be, or left out", bent)
+  // Not known is never nothing.
+  const lookAt = (o) => cardOf({ ...STATES.quiet, jobs: null, ...o })
+  ok(lookAt({}).check === null && lookAt({ needs: null }).check === 'first' && lookAt({ needs: null, lost: 1 }).check === 'failed' && lookAt({ lost: 2 }).check === null && lookAt({ lost: 3 }).check === 'old' && !cardOf({ ...STATES.first, needs: null }).first, "what needs you not known yet, not to be had, or from a while ago is said as that")
+  ok(lookAt({ needs: { ...needsOf(), devices: [{ id: null, online: true }, { id: 'm2', name: 'Travel laptop', online: false }] } }).away.join() === 'Travel laptop', "and so is another computer that can't be heard")
 
   const of = (s, o) => cardOf({ ...STATES[s], jobs: STATES[s].jobs, time: (x) => x, ...o })
   const busy = of('busy')
@@ -148,7 +164,7 @@ await part('nothing by accident', async () => {
   await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
   ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: a click that's meant does`)
   const [, url, body] = posts(c.asked)[0]
-  ok(url === '/api/needs-you/answer' && body.paneId === 'p1' && body.seq === 4 && body.qid === 'q1' && body.n === '1', `${which}: over the inbox's own way: the agent, the question it was and the answer`, { url, body })
+  ok(url === '/api/needs-you/answer' && body.paneId === 'p1' && body.seq === 4 && body.qid === 'q1' && body.n === '1' && body.shown === 'git push origin release-notes', `${which}: over the inbox's own way: the agent, the question it was, all of what was on show, and the answer`, { url, body })
   await until(async () => !(await c.p.locator('.gcard', { hasText: 'Release notes' }).count()), 3000, 50)
   ok((await c.p.locator('.gc-needs h3').innerText()).replace(/\s+/g, ' ') === 'Needs You 2', `${which}: it's off the card at once, though the list still has it`)
   ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')), `${which}: and the focus is the card's again, not on the next question`)
@@ -179,7 +195,7 @@ await part('a long command', async () => {
   for (let i = 0; i < 3; i++) await c.p.keyboard.press('ArrowDown') // (its heading, the agent, the command)
   ok(await c.p.evaluate(() => document.activeElement.tagName) === 'CODE', `${which}: the arrows go into it`)
   await until(async () => { await c.p.keyboard.press('ArrowDown'); return !(await yes.isDisabled()) }, 15000, 30)
-  ok(!(await yes.isDisabled()) && !(await c.p.getByText('Scroll to the end to answer Yes').count()), `${which}: read to its end, Yes can be pressed`)
+  ok(!(await yes.isDisabled()) && !(await c.p.getByText('Scroll to the end to answer Yes').isVisible()), `${which}: read to its end, Yes can be pressed`)
   await yes.click()
   ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and is taken`)
   await c.ctx.close()
@@ -190,8 +206,109 @@ await part('a long command', async () => {
   await settled(x.p)
   ok(!(await x.p.locator('.gc-need.open .btn', { hasText: /^Yes$/ }).count()) && await x.p.locator('.gc-need.open .btn', { hasText: 'No' }).count() === 1, `${which}: one that can't be shown whole has no Yes here`)
   await x.p.locator('.gc-need.open .btn', { hasText: 'Open to Read It All' }).click()
-  ok(JSON.stringify(await x.did()) === JSON.stringify([['needs', { paneId: 'p5', machine: null }]]), `${which}: it opens in Bridge AI at that question`, await x.did())
+  const [to, whom] = (await x.did())[0] || []
+  ok(to === 'agent' && whom.paneId === 'p5' && whom.view === 'terminal', `${which}: it opens the agent's own terminal, where all of it can be read`, await x.did())
   await x.ctx.close()
+  // On a phone on its side what scrolls is a line or two high: the command has to have been on show.
+  const side = await cardPage('needs', { closed: true })
+  await side.p.evaluate((m) => window.__card(m), { open: 1, data: dataOf(STATES.needs), room: 250 })
+  await side.p.locator('.gcard').waitFor({ timeout: 5000 })
+  await settled(side.p)
+  const its = () => side.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).isDisabled()
+  const hid = await side.p.evaluate(() => { const c = document.querySelector('.gc-about').getBoundingClientRect(), b = document.querySelector('.gc-body').getBoundingClientRect(); return c.bottom > b.bottom })
+  const first = await its()
+  await side.p.evaluate(() => { const e = document.querySelector('.gc-body'); e.scrollTop = 60 })
+  await side.p.waitForTimeout(300)
+  await side.p.evaluate(() => { const e = document.querySelector('.gc-body'); e.scrollTop = e.scrollHeight })
+  ok(hid && first && !!(await until(async () => !(await its()), 3000, 50)), `${which}: in a card too low for it, Yes waits until the command has been on show, not only its own box`, { hid, first })
+  await side.ctx.close()
+})
+
+await part('when something moves', async () => {
+  const c = await cardPage('needs')
+  await settled(c.p)
+  const yes = () => c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).boundingBox()
+  const at = await yes()
+  await c.p.mouse.move(at.x + 5, at.y + 5)
+  const rec = { ...STATES.needs, calls: STATES.recording.calls }
+  c.state(rec)
+  await c.p.waitForTimeout(2600)
+  const kept = await yes()
+  ok(Math.abs(kept.y - at.y) < 1 && !(await c.p.locator('.gc-live').count()), `${which}: a recording that starts while the pointer is in the card moves nothing under it`, { at, kept })
+  // The pointer away, it comes in and the buttons move down; a click where Yes is now, at once, is nobody's.
+  const early = await c.p.evaluate(async () => {
+    const card = document.querySelector('.gcard')
+    card.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+    await new Promise((go) => { const t = setInterval(() => { if (document.querySelector('.gc-live')) { clearInterval(t); go() } }, 5) })
+    const b = [...document.querySelectorAll('.gc-need.open .btn')].find((x) => /Yes/.test(x.innerText)), r = b.getBoundingClientRect()
+    b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    return { y: r.top }
+  })
+  await c.p.waitForTimeout(100)
+  ok(early.y > at.y + 20 && !posts(c.asked).length, `${which}: once it has moved the buttons, a click at once answers nothing`, { early, at, posts: posts(c.asked) })
+  await settled(c.p)
+  await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and one a moment later is taken`)
+  await c.ctx.close()
+})
+
+const words = (c) => c.p.locator('.gcard').innerText()
+await part("what it couldn't find out", async () => {
+  // Nothing known, and it can't be had.
+  const c = await cardPage('quiet', { closed: true })
+  c.state({ ...STATES.quiet, down: ['/needs-you'] })
+  await c.p.evaluate((m) => window.__card(m), { open: 1, data: { ...dataOf(STATES.quiet), needs: null }, room: 720 })
+  await c.p.getByText("Couldn't check what needs you").waitFor({ timeout: 5000 })
+  const said = await words(c), label = await c.p.locator('.gcard').getAttribute('aria-label')
+  ok(!/Nothing needs you/.test(said) && /Couldn't check what needs you/.test(label), `${which}: what needs you couldn't be looked at: said, never "Nothing needs you", to a screen reader too`, { said, label })
+  await shot(c.p, `${which}-smart-card-unsure`)
+  c.state('needs')
+  await c.p.getByRole('button', { name: 'Try Again' }).click()
+  ok(!!(await until(async () => /Release notes/.test(await words(c)), 2500, 50)), `${which}: Try Again looks again`)
+  await c.ctx.close()
+})
+
+await part('Bridge AI gone while the card is open', async () => {
+  // Said, and the recording's time doesn't go on by itself.
+  const r = await cardPage('recording')
+  await settled(r.p)
+  r.state({ ...STATES.recording, down: true })
+  await r.p.getByText("Couldn't check again").waitFor({ timeout: 20000 })
+  const t0 = await r.p.locator('.gc-live .num').innerText()
+  await r.p.waitForTimeout(2300)
+  ok(/was at 12:3/.test(t0) && t0 === await r.p.locator('.gc-live .num').innerText() && !/Nothing needs you/.test(await words(r)), `${which}: Bridge AI gone while it's open: what's shown is from a while ago, and the time has stopped`, [t0, await words(r)])
+  await shot(r.p, `${which}-smart-card-not-answering`)
+  await r.ctx.close()
+})
+
+await part('a pause', async () => {
+  // Paused, then on again: the pause isn't counted.
+  const z = await cardPage('recording')
+  const paused = { ...STATES.recording, calls: { ...STATES.recording.calls, recording: { ...STATES.recording.calls.recording, status: 'paused' } } }
+  z.state(paused)
+  await z.p.getByText('Paused at 12:34').waitFor({ timeout: 5000 })
+  await z.p.waitForTimeout(3000)
+  z.state('recording')
+  await z.p.locator('.gc-live .num', { hasText: 'Recording' }).waitFor({ timeout: 5000 })
+  ok(/12:3[45]/.test(await z.p.locator('.gc-live .num').innerText()), `${which}: a pause isn't counted in the time`, await z.p.locator('.gc-live .num').innerText())
+  await z.ctx.close()
+})
+
+await part('an answer refused after the card closed', async () => {
+  // Told to the app, and there the next time.
+  const l = await cardPage('needs')
+  l.state({ ...STATES.needs, wait: 1200, answer: { ok: false, why: 'changed' } })
+  await settled(l.p)
+  await l.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  await l.p.evaluate(() => window.__card({ open: 0 }))
+  const lost = await until(async () => (await l.did()).find((x) => x[0] === 'lost'), 5000, 50)
+  ok(lost?.[1].paneId === 'p1' && /isn't asking that any more/.test(lost[1].why), `${which}: an answer refused after the card closed is told to the app, with why`, lost)
+  // (It asks something else by now.)
+  l.state({ ...STATES.needs, needs: { ...STATES.needs.needs, items: STATES.needs.needs.items.map((i) => (i.paneId === 'p1' ? { ...i, qid: 'q1b', whole: 'git push --tags', about: 'git push --tags' } : i)) } })
+  await l.open(2)
+  await l.p.locator('.gc-need.open', { hasText: 'git push --tags' }).waitFor({ timeout: 5000 })
+  ok(/isn't asking that any more/.test(await l.p.locator('.gc-need.open').innerText()), `${which}: and said with that agent when the card opens again, whatever it asks by then`)
+  await l.ctx.close()
 })
 
 await part('from the keys', async () => {
@@ -286,21 +403,21 @@ await part('the window behind it', async () => {
   const log = { made: 0, shows: 0, hides: 0, fails: 0 }
   const ipc = { said: {}, handles: {}, on(k, f) { this.said[k] = f }, handle(k, f) { this.handles[k] = f } }
   const at = { x: 700, y: 0, width: 32, height: 24 }
-  let later = 0, server = true, hidden = false, shotNo = null, keep = false
-  const did = [], told = []
+  let later = 0, server = true, hidden = false, shared = false, shotNo = null, keep = false
+  const did = [], told = [], notes = []
   class Tray extends EventEmitter { constructor(i) { super(); Tray.one = this; this.image = i; this.popped = []; this.set = 0 } setImage(i) { this.image = i } setTitle(t) { this.title = t } setToolTip(t) { this.tip = t } setIgnoreDoubleClickEvents() {} getBounds() { return at } setContextMenu() { this.set++ } popUpContextMenu(m) { this.popped.push(m) } destroy() {} }
   const img = (f) => ({ f: path.basename(f), setTemplateImage() {} })
   let bar = null
   const card = cards.create({
     BrowserWindow: pageWindow(ctx, ipc, log), platform: 'darwin', preload: 'preload.js', URL_BASE: kit.url,
     screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }), getCursorScreenPoint: () => ({ x: 5, y: 500 }) },
-    ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, now: () => Date.now() + later, get keep() { return keep },
+    ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, shared: () => shared, now: () => Date.now() + later, get keep() { return keep },
   })
   bar = bars.create({
     Tray, Menu: { buildFromTemplate: (items) => Object.assign(new EventEmitter(), { items }) }, nativeImage: { createFromPath: img, createEmpty: () => img('none') }, platform: 'darwin', card,
     api: async (u, o) => { if (o?.method) { did.push([u, o.body]); return {} } return { '/needs-you': S.needs, '/agent-map': S.map, '/passit': S.passit }[u] ?? {} },
     tellMain: async (js, show) => { told.push([js, show]); return true }, focus: () => import('../../shared/focus.js'), showApp: () => did.push(['showApp']), quit: () => did.push(['quit']), openLink: (u) => did.push(['link', u]), talk: () => did.push(['talk']),
-    ask: async () => ({ response: 1 }), shot: { check: async () => shotNo, take: () => did.push(['shot', log.win.up]), allow: () => did.push(['allow']) },
+    notify: (...a) => notes.push(a), ask: async () => ({ response: 1 }), shot: { check: async () => shotNo, take: () => did.push(['shot', log.win.up]), allow: () => did.push(['allow']) },
   })
   card.listen(ipc, { from: () => true, act: bar.do })
   bar.calls({ ...S.calls, next: [ON, NEXT] })
@@ -314,6 +431,9 @@ await part('the window behind it', async () => {
   const isUp = () => (log.win?.up && log.win.opacity === 1 && card.isOpen() ? { shown: log.shownAt - pressed, clear: log.clearAt - pressed } : null)
   press()
   const cold = await until(isUp, 10000, 5)
+  let stopped = 0
+  for (const to of ['will-navigate', 'will-redirect']) log.win.emit(to, { preventDefault: () => { stopped++ } })
+  ok(stopped === 2, 'its window goes to no other page, not by a redirect either', stopped)
   ok(!!cold && log.fails === 0 && log.win.opts.show === false && log.win.opts.frame === false && log.win.opts.type === 'panel' && log.win.opts.webPreferences.sandbox === true, 'a click with nothing made ready opens it all the same: a panel with no frame', { cold, fails: log.fails })
   const B = log.win.bounds
   ok(B.x === 700 + 16 - 192 && B.y === 25 && B.width === 384 && B.height > 300 && B.height <= 875 + 28, 'under the icon, its size the card\'s', B)
@@ -350,6 +470,13 @@ await part('the window behind it', async () => {
   await from('agent', { paneId: 'w2', machine: 'm1', name: 'Docs site' })
   ok(did.some((x) => x[0] === 'link' && x[1] === ON.join) && told.some(([js, show]) => show && /bridge-ask-chief/.test(js) && /What is left\?/.test(js)) && told.some(([js]) => /remote:m1:w2/.test(js)), "what it does know is done: Join by the calendar's own link, a question to the Chief of Staff, an agent on another computer", { did, told })
 
+  await from('agent', { paneId: 'p5', name: 'Customer records clean-up', view: 'terminal' })
+  ok(told.some(([js]) => /"paneId":"p5","view":"terminal"/.test(js)), "all of a long command: the agent's own terminal", told.at(-1))
+  await from('lost', { paneId: 'p1', machine: null, name: 'Release notes', why: "It isn't asking that any more." })
+  const note = notes.at(-1)
+  note?.[2]?.()
+  ok(/Release notes/.test(note?.[0]) && /isn't asking that/.test(note[1]) && /bridge-needs-you/.test(told.at(-1)[0]) && /"p1"/.test(told.at(-1)[0]), "an answer that wasn't taken once the card had closed: a notification, which opens Needs You at it", note)
+
   // Screenshot: the card gone first; what's in the way said back, and nothing taken.
   press(); await until(isUp, 4000, 5)
   await from('shot')
@@ -360,8 +487,15 @@ await part('the window behind it', async () => {
   log.win.emit('blur')
   hidden = true
   press(); await until(isUp, 4000, 5)
-  ok(log.hidden === true, 'while you share your screen it stays out of the picture, as the floating card does')
+  ok(log.hidden === true, 'where the card is to be left out of pictures of the screen, that is asked as it opens')
+  hidden = false; card.sharing()
+  const asked2 = log.hidden
+  hidden = true; shared = true; card.sharing()
+  ok(asked2 === false && log.hidden === true && !card.isOpen(), "asked again whenever that changes, and it closes as you start to share: macOS 15 and later may show it all the same")
+  press(); const byYou = await until(isUp, 4000, 5); card.sharing()
+  ok(!!byYou && card.isOpen(), 'opened by you while you share, it stays')
   log.win.emit('blur')
+  shared = false; card.sharing()
 
   // The menu, as ever, on a right click; and when the card can't come.
   tray.emit('right-click')
@@ -405,12 +539,14 @@ await part('the window behind it', async () => {
   later = 0
 
   // The glyph's dot while something's at work, and the time while a meeting records.
-  const plain = tray.image.f
-  bar.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'working', seq: 1 }] }); const work = tray.image.f
+  // (Its icon was taken away and put back above: the one there now.)
+  const icon = Tray.one
+  const plain = icon.image.f
+  bar.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'working', seq: 1 }] }); const work = icon.image.f
   bar.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'idle', seq: 2 }] })
-  ok(plain === 'menubarTemplate.png' && work === 'menubarWorkTemplate.png' && tray.image.f === plain, 'its glyph has a dot while an agent works, and none once it stops', { plain, work })
+  ok(plain === 'menubarTemplate.png' && work === 'menubarWorkTemplate.png' && icon.image.f === plain, 'its glyph has a dot while an agent works, and none once it stops', { plain, work })
   bar.calls({ ...S.calls, recording: STATES.recording.calls.recording })
-  ok(tray.title === '● 12:34', 'and the time beside it while a meeting records', tray.title)
+  ok(icon.title === '● 12:34', 'and the time beside it while a meeting records', icon.title)
   bar.stop(); card.stop()
   await ctx.close()
 })

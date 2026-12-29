@@ -863,13 +863,14 @@ function App() {
   }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
   // An agent wherever it runs (the needs-you inbox, Home, the agent map): here, on the device this
   // window shows; or in a tab here for one elsewhere (the device this page comes from too, while it
-  // shows another), so what you're doing here stays. chat: at its Chat, where a question's card is.
+  // shows another), so what you're doing here stays. chat: at its Chat, where a question's card is; read: at its Terminal,
+  // where all of what it asks can be read.
   const shownHere = (machine) => (machine || null) === (machineId || null)
-  const openOn = (machine, paneId, { device, title, kind, chat = false } = {}) => {
-    if (shownHere(machine)) { if (chat) showChat(paneId); openAgent(paneId) }
+  const openOn = (machine, paneId, { device, title, kind, chat = false, read = false } = {}) => {
+    if (shownHere(machine)) { if (read) showView(paneId, 'terminal'); else if (chat) showChat(paneId); openAgent(paneId) }
     else openRemote({ id: machine || null, name: device }, { paneId, title, kind })
   }
-  const openItem = (it) => { setInbox(null); openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true }) }
+  const openItem = (it, how) => { setInbox(null); openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true, read: how === 'read' && !it.agent?.cloud }) }
   // The map opens full size on a computer (Esc, or its own button, puts the rest back).
   const openMap = () => { openAgent('view:map'); if (wide) set({ max: W.split && W.group === 'side' ? 'side' : 'main' }) }
   const openMapRef = useRef(null)
@@ -924,6 +925,8 @@ function App() {
       // one about a video it made: its Files, at the video.
       if (e.detail.view === 'files') return openFilesRef.current?.(id, e.detail.path || undefined)
       if (e.detail.view === 'chat') showChat(id)
+      // (All of a long command, from the one card: where it can be read.)
+      if (e.detail.view === 'terminal') showView(id, 'terminal')
       // The chief of staff's board (the sidebar's Tasks by its row).
       if (e.detail.view === 'tasks') showView(id, 'tasks')
       openAgentRef.current?.(id, { replace: e.detail.replace || null })
@@ -1486,7 +1489,7 @@ function App() {
       {canShare && !cloudOnly && <Quiet name="Shared from another app"><SharedFromApps /></Quiet>}
       {!cloudOnly && <Quiet name="Crash notice"><CrashNotice /></Quiet>}
       {!cloudOnly && conf?.setupDone && !onboarding && <Quiet name="Stats notice"><StatsNotice /></Quiet>}
-      {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
+      {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} failed={ny.failed} heard={ny.at} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
       {/* Setup ends on Home (Today, with what to do next), whatever you came for; on New only when you
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
       {onboarding && <Onboarding onDone={(pane, { agent = false, to = null } = {}) => { setOnboarding(false); confPoll.refresh(); if (to) to(); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
@@ -1591,7 +1594,7 @@ function App() {
   const homeProps = {
     phone: !wide, calendar: !!conf?.calendar, fleet,
     onView: (id) => openAgent(id), onMeetingsTab: meetingsTab, onLaunched: fromHome, onMoreAgent: (init) => setNewAgent(init),
-    onOpen: (it) => openOn(it.machine, it.paneId, { device: it.device, title: it.agent?.title, kind: it.agent?.kind, chat: true }),
+    onOpen: openItem,
     // A meeting, a whiteboard or a Chief of Staff that isn't running, on another computer: that
     // computer's own page, at it, saying this window switched (with Back to this one, which opens
     // what you had here).
@@ -1870,7 +1873,7 @@ function App() {
               <div className={`m-today-body tab-${todayTab}`}><TodayBody onOpenAgent={openAgent} tab={todayTab} setTab={setTodayTab} stackClass="m-stack" /></div>
             </div>
           )}
-          {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
+          {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} failed={ny.failed} heard={ny.at} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
           {/* A file in Studio has its own way back, to Studio. */}
           {shownTab === 'studio' && StudioHome && <div className="m-view m-place">{viewFor(tabIn.studio || 'view:studio')}</div>}
           {shownTab === 'tools' && <div className="m-view m-place">{viewFor('view:tools')}</div>}

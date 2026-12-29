@@ -10,6 +10,10 @@ runs. iOS stops the app within seconds of being left, so the card stayed as it w
 for hours, whatever happened since. A Mac paired with the iPhone shows its Live Activities in the menu
 bar, so the same old news sat beside Bridge AI's own icon.
 
+One thing went with it. In the moments after the app was left, while it could still run, the card lit up
+the phone when an agent came to need you. The iPhone app says nothing then now; the Home Screen app's
+notifications do, and so will the app's own (below).
+
 What Apple gives, and doesn't:
 
 - An app can't keep its Live Activity off the Mac. A person can turn them off in System Settings ›
