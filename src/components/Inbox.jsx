@@ -1,7 +1,7 @@
 import Icon from './Icon.jsx'
 import { Card, Updated } from './Trackers.jsx'
 import { fmtRelative } from '../api.js'
-import { useMail, threads, Reasons, MailSetup } from './MailView.jsx'
+import { useMail, threads, Reasons, MailSetup } from './mail/parts.jsx'
 import { openToday } from './today.js'
 import { t } from '../i18n/index.js'
 
