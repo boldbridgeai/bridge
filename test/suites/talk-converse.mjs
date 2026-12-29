@@ -545,23 +545,25 @@ try {
     const q = await T.sound(false, at - 400, 2000)
     ok(!!q && !!(await T.is('listening', 2000)), 'Talk tapped while it speaks: quiet, and listening', await T.state())
     // Something about to go: it waits till it's quiet and listening, then three seconds.
-    const c1 = chiefGot().length
-    await T.say('tell the payments agent to add a note'); await until(() => chiefGot().length > c1, 8000, 50)
-    await until(() => T.voice.asked.includes('Noted.'), 9000, 50); await T.hush()
     const saidIt = () => T.voice.asked.filter((x) => /^Sending to payments/.test(x)).length
     const heardAfter = async (x, ms) => !!(await T.sound(true, x, ms))
     for (const [say, brief] of [['no, cancel that', 'Run it again'], [null, 'Run the export']]) {
+      // (With an answer on its way, to be read after it.)
+      const c1 = chiefGot().length
+      await T.say('tell the payments agent to add a note'); await until(() => chiefGot().length > c1, 8000, 50)
       const k = saidIt()
       let done = null
       const sent = bridge('send', pay, brief).then(async (r) => { done = await T.now(); return r })
       ok(!!(await until(() => saidIt() > k, 8000, 25)), `a send${say ? '' : ', after one that was stopped'}: said first`, T.voice.asked.slice(-3))
-      const quiet = await T.hush(await T.sound(true, await T.now() - 300, 8000))
-      ok(done == null && !!(await until(async () => /Say "stop" to cancel it/.test(await T.line()), 3000, 50)), 'a send: it doesn\'t go while that\'s being said, and then it listens for "stop"', [await T.line(), done])
+      const on = await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())) && T.now(), 8000, 20)
+      const quiet = await until(async () => !/^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())) && T.now(), 9000, 20)
+      await sleep(600)
+      ok(on && done == null && !(await T.out()).some((e) => e.on && e.at > quiet) && !!(await until(async () => /Say "stop" to cancel it/.test(await T.line()), 3000, 50)), 'it doesn\'t go while that\'s being said; then it listens for "stop", the answer after it waiting', [await T.line(), done])
       const w = say ? await T.say(say) : null
       const r = await sent
       if (say) ok(/wasn't sent/.test(r.out) && !!(await until(() => T.voice.asked.includes('Stopped.'), 4000, 50)) && await heardAfter(w.to, 4000), '"no, cancel that" then: not sent, and it says so', [r.out.slice(0, 90), T.voice.asked.slice(-2)])
       else ok(/Queued|Sent/.test(r.out) && done - quiet > 2800 && done - quiet < 6500, `nothing said: it goes ${Math.round(done - quiet)} ms after it was quiet`, r.out.slice(0, 90))
-      await T.hush()
+      await until(() => T.voice.asked.includes('Noted.'), 9000, 50); await T.hush()
     }
     await T.close()
   })

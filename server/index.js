@@ -4410,7 +4410,7 @@ app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), as
   try {
     const heard = await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })
     if (res.destroyed && req.headers['x-bridge-dictation'] === '1' && heard?.text?.trim()) await dictations.add({ text: heard.text, how: null, place: 'field', ms: Math.round((Math.max(0, req.body.length - 44) / 2 / 16000) * 1000) }).then(toMemory).catch(() => {})
-    res.json(heard); if (!req.headers['x-bridge-talk']) counts.add('voice.transcribed') // (a conversation asks at each pause)
+    res.json(heard); counts.add('voice.transcribed')
   } catch (e) {
     // Counted by its cause (failures.js), but not one waiting on something to set up first: a model
     // to download, whisper, ffmpeg.

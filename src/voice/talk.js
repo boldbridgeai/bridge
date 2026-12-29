@@ -523,6 +523,7 @@ function listenForStop(wait) {
 const waited = new Map() // a send's id -> when it was last asked to wait
 const saying = new Set() // those being said, or about to be
 const heardOut = new Set() // those heard to their end, not told to the computer yet
+let resting = false // the voice waits for what's about to go
 const wentKnown = new Set()
 const mine = new Set() // those stopped, or sent, here
 let went = null // the last gone from the card, but not from here: { id, to, at }
@@ -539,6 +540,8 @@ function announce(s) {
       announced.add(s.id)
       heardOut.add(s.id)
       if (conv && !conv.half()) saidNow() // (it hears you while it goes on speaking)
+      // (Where it can't: what's left to read waits, so that a "stop" now is heard.)
+      else if (conv) { resting = true; voice.hold(); setTimeout(saidNow, 400) }
     },
   })
   if (ok) saying.add(s.id)
@@ -581,6 +584,7 @@ function stopSaid(r, list) {
 function sendsNow(list) {
   const left = st.sends.find((s) => !list.some((x) => x.id === s.id) && !mine.has(s.id))
   if (left) went = { id: left.id, to: left.to, at: Date.now() }
+  if (resting && !list.some((x) => announced.has(x.id))) { resting = false; if (!conv?.talking()) voice.go() }
   const m = micState()
   const yours = conv?.talking() || (m.target?.kind === 'talk' && m.phase !== 'idle' && (!m.target.auto || spoke))
   if (yours) waitFor(list)

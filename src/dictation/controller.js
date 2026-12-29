@@ -686,18 +686,7 @@ async function transcribe(id, via = null) {
   }
 }
 
-// A piece of what someone's saying as text, for Talk's conversation (voice/converse.js), which cuts it out
-// itself: put right as a dictation is, with nothing shown or kept here. { text, raw, blob }; what goes wrong is
-// thrown, setup: what speech to text needs first (set up in the usual panel: needSetup).
-export async function wordsOf(samples, signal) {
-  const blob = wav(samples)
-  const res = await fetch(apiUrl('/transcribe'), { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'x-bridge-talk': '1' }, body: blob, signal })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status, fallback: t('Transcription failed') })), { setup: res.status === 409 && /^needs-/.test(data.code || '') ? data.error || true : null })
-  const w = await words()
-  return { text: clean(data.text, { cleanup: cfg.cleanup !== false, atFiles: cfg.atFiles !== false, sentence: true, names: w?.names, heard: w?.heard }) || '', raw: data.text || '', blob }
-}
-// ...kept in Dictations as anything said to the Chief of Staff is, by its time.
+// What was said in Talk's conversation (voice/converse.js), kept in Dictations as anything said to the Chief of Staff is, by its time.
 export const keepSaid = (at, id, { text, raw, blob }) => keep(at, { kind: 'talk', id }, true, { text, raw, ms: Math.round(((blob.size - 44) / 2 / RATE) * 1000) }, blob)
 export async function needSetup(ask = null) {
   const v = await api('/voice').catch(() => ({}))
