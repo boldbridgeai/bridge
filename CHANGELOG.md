@@ -67,7 +67,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
 - **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
 - **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
-- **Talk pauses** while you dictate or a meeting is recorded, and says so. What it reads aloud isn't taken for your words.
+- **Talk pauses** while you dictate, a meeting is recorded or another app is on a call, and says so. On a call, Talk Anyway goes on, and what it's about to send then waits for Send now. What it reads aloud isn't taken for your words.
 - **Talk's small card over other apps** shows that it's listening, with End.
 - **On a phone**, Talk is at the top of every tab and opens a screen of its own. It asks one thing at a time. Pulled down, it goes on in a small bar.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
