@@ -269,7 +269,7 @@ export function remove(id, vid) {
     const n = vs.findIndex((x) => x.id === v.id)
     const f = path.basename(file(id, vid))
     const e = trash.put('video', { title: meetingOf(id)?.title || '', data: { meeting: id, of: meetingOf(id)?.title || '', video: vs[n], n, file: fs.existsSync(path.join(dirOf(id), f)) ? f : null } })
-    gone(e)
+    trash.orNot(e, gone)
     return { ok: true, kept: e.id }
   })
 }

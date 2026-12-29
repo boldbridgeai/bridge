@@ -286,6 +286,56 @@ try {
     await app(`/meetings/${A}`, null, 'DELETE'); await app('/trash/delete', { all: true })
   })
 
+  // ---------- Only part of it can be done ----------
+  if (!IS_WIN) await part('Only part of deleting it can be done', async () => {
+    // What was moved, and then the meeting itself can't be written: it wasn't deleted, now or at the next start.
+    const id = await withThings('Kick-off', 'Where we start.')
+    const dir = dirOf(id), was = filesIn(dir), m0 = metaOf(id)
+    const said = []
+    fs.chmodSync(dir, 0o500)
+    for (const what of ['links/l1', 'captures/c1']) said.push(await err(() => app(`/meetings/${id}/${what}`, null, 'DELETE')))
+    fs.chmodSync(dir, 0o700)
+    const locked = path.join(kit.dir, 'locked')
+    fs.mkdirSync(locked); fs.renameSync(path.join(dir, 'videos.json'), path.join(locked, 'videos.json')); fs.symlinkSync(path.join(locked, 'videos.json'), path.join(dir, 'videos.json'))
+    fs.chmodSync(locked, 0o500)
+    said.push(await err(() => app(`/meetings/${id}/videos/1`, null, 'DELETE')))
+    fs.chmodSync(locked, 0o700)
+    fs.rmSync(path.join(dir, 'videos.json')); fs.renameSync(path.join(locked, 'videos.json'), path.join(dir, 'videos.json'))
+    ok(said.length === 3 && said.every((e) => /^It couldn't be deleted: /.test(e?.text)), 'a file, a picture and a video that couldn\'t be deleted all the way: each says so', said)
+    ok(same(filesIn(dir), was) && !entries().length, 'and each is where it was, not in Recently Deleted', [differ(filesIn(dir), was), entries()])
+    await kit.crash(() => {})
+    ok(metaOf(id).links?.length === 1 && metaOf(id).captures?.length === 1 && m0.links.length === 1 && fs.existsSync(path.join(dir, 'video-1.webm')) && !entries().length, 'nor does the next start delete them after all', metaOf(id))
+    await app(`/meetings/${id}`, null, 'DELETE'); await app('/trash/delete', { all: true })
+  })
+  if (!IS_WIN) await part('Restored, and its folder in Recently Deleted can\'t go yet', async () => {
+    // (A file in it open elsewhere, say.)
+    const id = await withThings('Retro', 'What went well.')
+    let k = (await app(`/meetings/${id}/captures/c1`, null, 'DELETE')).kept
+    fs.chmodSync(TRASH, 0o500)
+    const r = await app('/trash/restore', { ids: [k] })
+    ok(r.done?.length === 1 && !r.failed.length && metaOf(id).captures.length === 1 && !(await bin()).length, 'restored, with its folder there that can\'t go yet: it says it\'s back, and it isn\'t listed', r)
+    fs.chmodSync(TRASH, 0o700)
+    k = (await app(`/meetings/${id}/captures/c1`, null, 'DELETE')).kept
+    await kit.crash(() => {})
+    ok(!metaOf(id).captures.length && (await bin()).map((x) => x.id).join() === k && await until(() => entries().join() === k, 5000, 50), 'and the next start doesn\'t restore it again over what you did since: it clears it', [metaOf(id).captures, entries()])
+    await app(`/meetings/${id}`, null, 'DELETE'); await app('/trash/delete', { all: true })
+  })
+  if (!IS_WIN) await part('Restored at the second try, with its id taken', async () => {
+    const A = await meeting('Offsite', 'Two days.')
+    const copy = path.join(kit.dir, 'offsite')
+    fs.cpSync(dirOf(A), copy, { recursive: true })
+    const k = (await app(`/meetings/${A}`, null, 'DELETE')).kept
+    await settled(k)
+    fs.cpSync(copy, dirOf(A), { recursive: true })
+    fs.chmodSync(MEET, 0o500)
+    const no = await app('/trash/restore', { ids: [k] })
+    fs.chmodSync(MEET, 0o700)
+    const yes = await app('/trash/restore', { ids: [k] })
+    const at = yes.done?.[0]?.meeting
+    ok(/still in Recently Deleted/.test(no.failed?.[0]?.error) && at && at !== A && metaOf(at).id === at && metaOf(at).title === 'Offsite (restored)' && metaOf(A).title === 'Offsite', 'restored at the second try beside one that has its id: once, under one name of its own', [no, yes, at && metaOf(at).title])
+    await app('/meetings/bulk', { ids: [A, at], action: 'delete' }); await app('/trash/delete', { all: true })
+  })
+
   // ---------- Stopped in the middle ----------
   await part('Stopped in the middle', async () => {
     const [A, B, C] = [await meeting('Sprint two', 'Second.'), await meeting('Sprint one', 'First.'), await meeting('Demo', 'Third.')]
