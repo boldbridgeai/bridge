@@ -3,7 +3,14 @@
 // /System/Volumes/Data). The disk is asked: each folder on the way up is the same one, or isn't.
 // A path that isn't there is asked of the nearest folder above it that is.
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
+import { DATA } from './paths.js'
+
+// What Bridge AI keeps out of, whoever asks: its own folder, which holds the keys your devices' links are
+// made with, your keys' folders, and what you deleted (trash.js).
+export const KEPT_OUT = [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))]
+export const DELETED = path.join(DATA, 'meetings', '.trash')
 
 const idOf = async (p) => { const s = await fsp.stat(p, { bigint: true }).catch(() => null); return s?.ino ? `${s.dev}:${s.ino}` : null }
 async function realOf(p) {

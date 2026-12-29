@@ -30,7 +30,7 @@ import * as sights from './sights.js'
 import * as doctext from './doctext.js'
 import { DECK_RULES, slidesIn, withoutPictures } from './studio.js'
 import { unpicturedValue, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
-import { canOpen } from './files.js'
+import { canOpen, refuseKept } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
 import * as modelList from './modellist.js'
@@ -3410,7 +3410,16 @@ trash.register('file', {
   view: (e) => ({ of: e.data.of, meeting: e.data.meeting }),
 })
 // One of Mail's attachments (~/Library/Mail), which a phone may link too.
-export const mailFile = (p) => { const f = path.resolve(expand(String(p || ''))); return f.startsWith(path.join(os.homedir(), 'Library', 'Mail') + path.sep) && fs.existsSync(f) }
+export const mailFile = (p) => { const f = path.resolve(expand(String(p || ''))); return f.startsWith(path.join(os.homedir(), 'Library', 'Mail') + path.sep) && f.includes(`${path.sep}Attachments${path.sep}`) && fs.existsSync(f) }
+// A linked file, where it really is now, to read, open or send: never one Bridge AI keeps out of
+// (files.js refuseKept), whoever linked it and whatever its path leads to since, but for a copy kept with
+// a meeting (its files folder: keepFile).
+const KEPT_COPY = /^[^./\\][^/\\]*[/\\](?:.+[/\\])?files[/\\][^/\\]+$/
+export async function linkedFile(l) {
+  const [real, home] = await Promise.all([l.path, DIR].map((p) => fs.promises.realpath(p)))
+  if (!KEPT_COPY.test(path.relative(home, real))) await refuseKept(real)
+  return real
+}
 export function linkOf(id, lid) {
   const l = (meta(id).links || []).find((x) => x.id === String(lid))
   if (!l) throw new Error('No such file or link')
@@ -3418,12 +3427,13 @@ export function linkOf(id, lid) {
 }
 // Opens a file (or shows it in Finder), a link, or an email in Mail, on this computer. A file of a
 // kind that could run something (a .command, .terminal or app) is shown in Finder instead.
-export function openLink(id, lid, { reveal = false } = {}) {
+export async function openLink(id, lid, { reveal = false } = {}) {
   const l = linkOf(id, lid)
   if (l.kind === 'file' && !canOpen(l.path)) reveal = true
   const target = l.kind === 'file' ? l.path : l.kind === 'url' ? l.url : l.mail.mid ? `message://${encodeURIComponent(`<${l.mail.mid.replace(/^<|>$/g, '')}>`)}` : null
   if (!target) throw new Error('Mail didn\'t say how to find this email')
   if (l.kind === 'file' && !fs.existsSync(target)) throw new Error('The file isn\'t where it was')
+  if (l.kind === 'file') await linkedFile(l)
   const [bin, args] = IS_MAC ? ['open', reveal && l.kind === 'file' ? ['-R', target] : [target]] : IS_WIN ? ['explorer.exe', [reveal && l.kind === 'file' ? `/select,${target}` : target]] : ['xdg-open', [reveal && l.kind === 'file' ? path.dirname(target) : target]]
   if (process.env.BRIDGE_FIX_DRYRUN) return { ok: true, dry: [bin, ...args] } // tests: nothing opens
   return new Promise((resolve) => { execFile(bin, args, { timeout: 10000 }, () => resolve({ ok: true })) })
@@ -3511,7 +3521,7 @@ function readTerms(id) {
     termsLater.delete(id)
     try {
       const files = (meta(id).links || []).filter((l) => l.kind === 'file' && doctext.readable(l.path)).slice(0, 6)
-      const text = (await Promise.all(files.map((l) => doctext.textOf(l.path, 40_000).catch(() => '')))).join('\n')
+      const text = (await Promise.all(files.map((l) => linkedFile(l).then((f) => doctext.textOf(f, 40_000)).catch(() => '')))).join('\n')
       patchMeta(id, { fileTerms: namesIn(text, 30).join(', ').slice(0, 240) || null })
     } catch { /* gone */ }
   }, 300))
@@ -3539,7 +3549,7 @@ async function extras(id, m, room, { shown = new Set() } = {}) {
       try { const e = await helpers.mailMessage(l.mail.id); parts.push(`### Email: ${e.subject || l.name}${e.from ? `, from ${e.from}` : ''}\n${String(e.latest || '').slice(0, each)}${(e.attachments?.length ? e.attachments : l.mail.files || []).length ? `\n(Attached: ${(e.attachments?.length ? e.attachments : l.mail.files).join(', ')})` : ''}`) } catch (e) { parts.push(`- Email "${l.name}" couldn't be read (${e.message})`) }
       continue
     }
-    try { parts.push(`### ${l.name}${src}\n${await doctext.textOf(l.path, each)}`) } catch (e) { parts.push(`- ${l.name}${src}: couldn't be read (${e.code === 'ENOENT' ? 'it isn\'t where it was' : e.message})`) }
+    try { parts.push(`### ${l.name}${src}\n${await doctext.textOf(await linkedFile(l), each)}`) } catch (e) { parts.push(`- ${l.name}${src}: couldn't be read (${e.code === 'ENOENT' ? 'it isn\'t where it was' : e.message})`) }
   }
   if (parts.length) out.push(`Files, links and emails that go with this meeting:\n${parts.join('\n\n')}`)
   const text = out.join('\n\n')
