@@ -985,7 +985,7 @@ try {
     const one = (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) })
     const A = await open({ name: 'the computer, in a conversation' })
     const B = await open({ name: 'the phone, one question', phone: true, also: one })
-    const aloud = (T) => T.voice.asked || []
+    const aloud = (T) => T.voice.asked || [] // (the voice asked for: its few short words too, made ready as Talk opens)
     const mics = (T) => T.p.evaluate(() => window.__talk.micsOn())
     const listens = () => until(() => B.p.locator('.talk-card[data-mic="listening"]').count(), 8000, 20)
     const held = async () => ((await kit.api('/fleet')).talkSends || [])[0]
@@ -1011,7 +1011,7 @@ try {
       const sent = bridge('send', pay, `Run the refund test, ${how}`).then((x) => { r = x })
       await until(() => r, 15000, 50)
       ok(chiefGot().length === c0 + 1, 'what\'s said in the room goes to the Chief of Staff once', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
-      ok(aloud(B).slice(b0).includes('Noted.') && aloud(B).slice(b0).some((x) => /^Sending to payments/.test(x)) && aloud(A).length === a0, 'the phone reads its answer, and the send; the computer reads neither', [aloud(B).slice(b0), aloud(A).slice(a0)])
+      ok(aloud(B).slice(b0).includes('Noted.') && aloud(B).slice(b0).some((x) => /^Sending to payments/.test(x)) && !aloud(A).slice(a0).some((x) => /^(Noted|Sending)/.test(x)), 'the phone reads its answer, and the send; the computer reads neither', [aloud(B).slice(b0), aloud(A).slice(a0)])
       ok(/^Queued|^Sent/.test(r?.out || ''), 'heard there, it goes', [r, await held()])
       await stop(); await sent
     }
