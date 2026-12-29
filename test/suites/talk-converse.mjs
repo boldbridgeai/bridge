@@ -569,13 +569,14 @@ try {
     await M.tap()
     const box = () => M.p.locator('.talk-card').boundingBox()
     const free = () => M.p.locator('.pane-head button', { hasText: 'Start recording' }).evaluate((e) => { const q = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)) })
-    const was = await box()
+    const was = await until(box, 4000, 50)
     await M.p.mouse.move(was.x + was.width / 2, was.y + 28); await M.p.mouse.down(); await M.p.mouse.move(700, 420, { steps: 6 }); await M.p.mouse.up()
     const now = await box()
     ok(now.x < was.x - 200 && now.y > was.y + 200 && await free(), 'the card moved by its top: Start recording can be clicked', { was, now })
     await M.p.keyboard.press('Escape'); await until(() => M.p.locator('.talk-card').count().then((n) => !n), 4000, 50)
     await M.tap()
-    ok(Math.abs((await box()).x - now.x) < 2, 'opened again: where it was put')
+    const again = await until(box, 4000, 50)
+    ok(again && Math.abs(again.x - now.x) < 2, 'opened again: where it was put', [again, now, await M.state(), await M.line()])
     await M.close()
   })
 
@@ -1043,6 +1044,19 @@ try {
     await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2500)
     ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended', 'said then, it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
     await A.close(); await B.close()
+  })
+  // Tapped on a phone before it has the settings: the computer opens no conversation for it, and nothing keeps listening.
+  await part('refused a conversation', async () => {
+    const T = await open({ name: 'refused a conversation', phone: true, also: (ctx) => ctx.route(/\/api\/talk\/(quick|turn)\//, (r) => r.fulfill({ status: 403, json: { error: 'Conversations are on your computer.', code: 'one' } })) })
+    await T.talk.waitFor(); await sleep(300); await T.talk.click()
+    const card = () => T.p.locator('.talk-card, .pt').first().innerText({ timeout: 500 }).catch(() => '')
+    ok(!!(await until(async () => /say one thing, and tap it again/.test(await card()), 6000, 50)) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'the microphone goes off, and it says how to ask', [await card(), await T.p.evaluate(() => window.__talk.micsOn())])
+    const c0 = chiefGot().length
+    await T.talk.click()
+    await until(() => T.p.locator('.talk-card[data-mic="listening"]').count(), 6000, 50)
+    const x = await T.say('tell the payments agent to add a note'); await sleep(Math.max(0, x.to - await T.now()) + 300); await T.talk.click()
+    ok(!!(await until(() => chiefGot()[c0], 9000, 50)), 'tapped again: one question, which goes', chiefGot().slice(c0).map((y) => y.text.slice(0, 60)))
+    await T.close()
   })
   // Taken over by another device: the first is quiet from then on, and never opens its microphone again.
   await part('two devices, one of them quiet', async () => {

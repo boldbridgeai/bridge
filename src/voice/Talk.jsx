@@ -67,7 +67,7 @@ export function TalkBar() {
   return (
     <div className="ask-bar talk-bar" role="group" aria-label={t('Talk')}>
       <TalkButton className="ask-btn" />
-      <span className="ask-line">{key ? t('Tap Talk, or {key} anywhere, and just talk. It answers out loud. Hold it to ask one thing.', { key }) : t('Tap Talk and just talk. It answers out loud. Hold it to ask one thing.')}</span>
+      <span className="ask-line">{conf?.talk?.follow === false ? t('Tap Talk, say what you need, and tap it again. It answers out loud.') : key ? t('Tap Talk, or {key} anywhere, and just talk. It answers out loud. Hold it to ask one thing.', { key }) : t('Tap Talk and just talk. It answers out loud. Hold it to ask one thing.')}</span>
     </div>
   )
 }
@@ -370,7 +370,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
           : s.queued ? t('It\'s finishing something first; yours is next.')
             : s.speaking ? (s.report ? t('Reading an update aloud…') : t('Reading the answer aloud…'))
               : s.phase === 'answering' ? (s.ended ? t('Still working on it. The microphone is off, and the answer is read out when it comes.') : doingLine(s.doing) || t('The Chief of Staff is working on it…'))
-                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
+                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : keys?.follow === false ? t('Tap Talk to ask one more thing.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
                   : t('Tap Talk and just talk, or hold it to ask one thing.')
   const you = listening || writing ? mic.live || '' : s.heard
   const busy = !waits && (s.phase === 'asking' || (s.phase === 'answering' && !s.speaking))

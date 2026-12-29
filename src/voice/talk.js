@@ -62,8 +62,8 @@ export const talkState = () => st
 
 // Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, clash, background,
 // follow, reports }.
-// (Till the computer has said, a page through the relay, a phone's, asks one thing at a time: server/index.js mayConverse.)
-let cfg = { follow: typeof window === 'undefined' || window.parent === window, reports: true }
+// (Till the computer has said, a page anywhere but at it, a phone's, asks one thing at a time: server/index.js mayConverse.)
+let cfg = { follow: typeof window === 'undefined' || onThisComputer(), reports: true }
 export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
 // The main Chief of Staff, as the fleet says (App.jsx), until the computer says which it talked to.
 export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
@@ -320,6 +320,13 @@ export const foldTalk = (on) => set({ small: !!on })
 // It ended by itself, or by what was said: with nothing going on, the card says why and goes; with an answer
 // still to come, it stays for it, the microphone off.
 function ended(why) {
+  // (The computer opens none for this device, whatever this page took it for: one question at a time, then.)
+  if (why === 'one') {
+    cfg = { ...cfg, follow: false }
+    endTalk()
+    set({ open: true, phase: 'error', error: t('Conversations are on your computer. Here, tap Talk, say one thing, and tap it again.') })
+    return
+  }
   if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(why); return }
   conv?.stop()
   conv = null
@@ -344,6 +351,8 @@ function ended(why) {
 }
 export const muteTalk = (on) => conv?.mute(on)
 // Keep going; or, paused for a call, Talk Anyway: it listens and speaks as ever, whatever that app has a microphone for.
+// (From then on, what the microphone hears of the others on the call counts as yours, as anybody's near it does, and
+// they may hear the answers. A send that comes of it is still said first, and waits to be heard, and stopped.)
 export function stayTalking() {
   if (conv?.paused() !== 'call') { conv?.stay(); return }
   callOk = st.call
