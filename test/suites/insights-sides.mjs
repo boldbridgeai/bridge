@@ -288,10 +288,11 @@ await part('who writes it', async () => {
     await w.ctx.close()
 
     // What only shows in time: a week's tries used up, and more than there was room for. (In the answer.)
-    const late = await open(kit, { change: (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, weekly: true, asked: true, gaveUp: Date.now() - DAY, error: { text: 'Opus 4.5 didn\'t answer with something that can be read. Try again, or pick another model.', at: new Date().toISOString(), code: 'unreadable', alone: true }, report: { ...x.report, n: { ...x.report.n, read: 412, of: 750 } } })) })
+    const late = await open(kit, { change: (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, unknown: 14, two: 2, weekly: true, asked: true, gaveUp: Date.now() - DAY, error: { text: 'Opus 4.5 didn\'t answer with something that can be read. Try again, or pick another model.', at: new Date().toISOString(), code: 'unreadable', alone: true }, report: { ...x.report, n: { ...x.report.n, read: 412, of: 750 } } })) })
     await late.go()
     ok(/It isn't brought up to date each week any more It was tried 4 times, the last on .+\. Bring it up to date yourself and it goes on each week from then\. Opus 4\.5 didn't answer/.test(await late.says(late.row)), 'each week, stopped after its tries: that\'s said, and how it goes on', await late.says(late.row))
     ok(/from 412 of 750 conversations/.test(await late.says(late.p.locator('.rp-by').first())), 'and from how many of how many', await late.says(late.p.locator('.rp-by').first()))
+    ok(await late.says(late.p.locator('[data-unknown]')) === '14 conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s. 2 were in spaces or on accounts of more than one side. Bridge AI can\'t be certain which side 12 are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', 'how many are in neither side\'s, and why', await late.says(late.p.locator('[data-unknown]')))
     await shot(late.p, `${tag}who-stopped`)
     // Delete This Record says what it can't reach.
     await late.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-insights-at', { detail: { section: 'record' } }))); await late.p.waitForTimeout(600)

@@ -60,7 +60,7 @@ const leftOut = (n, two) => {
   return [
     n === 1 ? t('1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s.') : t('{n} conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s.', { n: num(n) }),
     two > 0 && (two === 1 ? t('1 was in spaces or on accounts of more than one side.') : t('{n} were in spaces or on accounts of more than one side.', { n: num(two) })),
-    rest > 0 && (rest === 1 ? t('For 1, Bridge AI doesn\'t know every space it was in, and its agent\'s sign-in is the same for both sides. That\'s so when it was run outside Bridge AI, or before this version.') : t('For {n}, Bridge AI doesn\'t know every space they were in, and their agent\'s sign-in is the same for both sides. That\'s so when they were run outside Bridge AI, or before this version.', { n: num(rest) })),
+    rest > 0 && (rest === 1 ? t('Bridge AI can\'t be certain which side 1 is on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.') : t('Bridge AI can\'t be certain which side {n} are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', { n: num(rest) })),
   ].filter(Boolean).join(' ')
 }
 
