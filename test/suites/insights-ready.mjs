@@ -11,6 +11,8 @@
 //   Someone new (shared/fresh.js). Codex's tokens by the folder each conversation ran in.
 //   What's worth knowing (server/insightsyou.js): what was found last given at once after a start too, also
 //   when it's from before a holiday, and looked for again behind it.
+//   What it cost: every Claude and OpenAI model Bridge AI knows a price of, at that price, also one newer
+//   than ccusage's own list; cache writes kept an hour, and fast mode.
 //   Your year, over the API: each day your agents worked, yours, meetings and tokens; no folder in it.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -210,6 +212,41 @@ await part('Codex by folder', async () => {
 console.log(JSON.stringify({ codex: of(await u.usageStats('codex', { force: true })), all: of(await u.usageStats('all', { force: true })) })); process.exit(0)`)
   ok(r.codex.days === 45000 && r.codex.cells === 45000 && r.codex.p.shop === 30000 && r.codex.p.billing === 10000 && r.codex.p[''] === 5000 && Object.keys(r.codex.p).length === 3, 'each folder its own, and one no log names a folder of on its own; adding up to the days\'', r.codex)
   ok(r.all.cells === r.all.days && r.all.p.shop === 48000 && !Object.keys(r.all.p).some((k) => /codex/i.test(k)), 'with Claude Code: a folder both worked in is one project, and none is called Codex', r.all)
+})
+
+// ccusage's own list doesn't have a model newer than it (Opus 5.6 came to $0.00): it's given Bridge AI's.
+await part('what each model cost', async () => {
+  const home = path.join(dir, 'home5'), data = path.join(dir, 'data5')
+  const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'model-catalog.json'), 'utf8'))
+  const noon = new Date(); noon.setHours(12, 0, 0, 0)
+  const N = 10000, cwd = path.join(home, 'work', 'shop'), t = noon - 2 * DAY, iso = (s) => new Date(t + s * 1000).toISOString()
+  const none = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const claude = [...Object.keys(cat.prices.anthropic), 'claude-made-up-9'], openai = [...Object.keys(cat.prices.openai), 'gpt-made-up-9']
+  // Claude Code: each model read, written, read from the cache, and written to it for five minutes and an hour.
+  const id = 'eeeeeeee-0000-4000-8000-0000000000c5'
+  const said = (m, n, usage) => ({ type: 'assistant', timestamp: iso(n), cwd, sessionId: id, requestId: `r${n}`, version: '2.1.0', message: { id: `m${n}`, role: 'assistant', model: m, usage: { ...none, ...usage } } })
+  lines(path.join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), [...claude.map((m, i) => said(m, i, { input_tokens: N, output_tokens: N, cache_read_input_tokens: N, cache_creation_input_tokens: 2 * N, cache_creation: { ephemeral_5m_input_tokens: N, ephemeral_1h_input_tokens: N } })), said('claude-opus-5-6', 900, { input_tokens: N, speed: 'fast' })])
+  // Codex: each model on a day of its own (ccusage gives Codex's cost by the day).
+  const days = {}
+  openai.forEach((m, i) => {
+    const d = noon - (i + 1) * DAY, u = { input_tokens: 2 * N, cached_input_tokens: N, output_tokens: N, reasoning_output_tokens: 0, total_tokens: 3 * N }, sid = `eeeeeeee-0000-4000-9000-${String(i).padStart(12, '0')}`, on = (s) => new Date(d + s * 1000).toISOString()
+    days[day(d)] = m
+    lines(path.join(home, '.codex', 'sessions', ...day(d).split('-'), `rollout-${day(d)}T12-00-00-${sid}.jsonl`), [{ timestamp: on(0), type: 'session_meta', payload: { id: sid, cwd } }, { timestamp: on(1), type: 'turn_context', payload: { cwd, model: m } }, { timestamp: on(2), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: u, last_token_usage: u } } }])
+  })
+  const r = run(home, data, `const { ccusage } = await import(${at('ccusage.js')}); const c = await ccusage(['claude', 'daily', '--breakdown']), x = await ccusage(['codex', 'daily', '--breakdown'])
+const u = await import(${at('usagestats.js')}); const s = await u.usageStats('claude', { force: true })
+console.log(JSON.stringify({ claude: Object.fromEntries(c.daily.flatMap((d) => d.modelBreakdowns).map((b) => [b.modelName, b.cost])), codex: Object.fromEntries(x.daily.map((d) => [d.date, d.costUSD])), page: s.cells.filter((k) => /Opus 5\\.6/.test(s.models[k[2]])).reduce((a, k) => a + k[4], 0) })); process.exit(0)`)
+  const near = (a, b) => Math.abs(a - b) < 1e-6
+  const want = ([i, o, c], cached = false) => ((i + o + c + (cached ? i * 1.25 + i * 2 : 0)) * N) / 1e6
+  const off = Object.entries(cat.prices.anthropic).filter(([m, p]) => !near(r.claude[m], want(p, true))).map(([m, p]) => [m, r.claude[m], want(p, true)])
+  ok(!off.length && claude.length > 20, 'every Claude model at its price, with what it wrote to its cache for five minutes and for an hour', off)
+  ok(near(r.claude['claude-opus-5-6-fast'], (4 * 2 * N) / 1e6), 'fast mode at twice the price', r.claude['claude-opus-5-6-fast'])
+  const offX = Object.entries(days).filter(([d, m]) => cat.prices.openai[m] && !near(r.codex[d], want(cat.prices.openai[m]))).map(([d, m]) => [m, r.codex[d], want(cat.prices.openai[m])])
+  ok(!offX.length && openai.length > 10, 'every OpenAI model Codex can be on at its price', offX)
+  ok(r.claude['claude-made-up-9'] === 0 && r.codex[Object.keys(days).find((d) => days[d] === 'gpt-made-up-9')] === 0, 'one nobody knows the price of is given none')
+  ok(near(r.page, want(cat.prices.anthropic['claude-opus-5-6'], true)), 'and Usage has what Opus 5.6 cost', r.page)
+  const f = path.join(data, 'insights', 'ccusage.json')
+  ok(process.platform === 'win32' || (fs.statSync(f).mode & 0o777) === 0o600, 'the prices it was given are in the data folder, readable by you only')
 })
 
 await part('no work week', async () => {

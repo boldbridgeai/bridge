@@ -9,6 +9,7 @@
 //   No findings on it: those are Overview's.
 //   With nothing in the logs: the year, empty, and a line that says what fills it.
 //   While it's being worked out again, what was there stays, and it says so.
+//   A model whose price isn't known has a dash for its cost, never $0.00.
 // The accounts' own sums are usage-accounts.mjs's, Every Provider usage-everywhere.mjs's, and the theme's
 // colours insights-theme.mjs's.
 import fs from 'node:fs'
@@ -151,6 +152,16 @@ try {
   {
     const { p, ctx, errors, us } = await open(kit, { before: (c) => changeAnswer(c, /\/api\/usage\/all\/stats/, (j) => ({ ...j, updating: true })) })
     ok(/Updating…/.test(await text(us.locator('.us-bar-end'))) && (await yearOf(us)).filled > 5 && await us.locator('.us-tiles').isVisible(), 'while it\'s worked out again: "Updating…", with all of it still there', await text(us.locator('.us-bar-end')))
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
+    await p.close(); await ctx.close()
+  }
+
+  // ---------- A model with no known price ----------
+  for (const all of [false, true]) {
+    const { p, ctx, errors, us } = await open(kit, { before: (c) => changeAnswer(c, /\/api\/usage\/all\/stats/, (j) => ({ ...j, days: all ? j.days.map((d) => ({ ...d, cost: 0 })) : j.days, cells: j.cells.map((x) => (all || x[2] === 0 ? [...x.slice(0, 4), 0] : x)) })) })
+    const costs = await card(us, 'models').locator('.us-row-num.muted').allInnerTexts(), tile = await text(us.locator('[data-stat="cost"]'))
+    ok(costs.length >= 2 && !costs.some((x) => x.trim() === '$0.00') && costs.filter((x) => x.trim() === '–').length === (all ? costs.length : 1), all ? 'none of them with a known price: a dash for each' : 'a model with no known price: a dash for its cost, and the others theirs', costs)
+    ok(all ? /–.*no known price/.test(tile) : /\$(?!0\.00)[\d.,]+/.test(tile) && !/no known price/.test(tile), all ? 'and for the total, which says why' : 'the total is what the others cost', tile)
     ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await p.close(); await ctx.close()
   }
