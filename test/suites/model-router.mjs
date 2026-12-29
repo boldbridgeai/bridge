@@ -443,7 +443,7 @@ try {
   )
 
   // 2) Short Tools (Translate) automatically routes to local Ollama instead of flagship cloud!
-  const sampleDir = path.join(kit.data, 'sample-docs')
+  const sampleDir = path.join(kit.home, 'sample-docs') // (never in Bridge AI's own folder: it can't be a place)
   fs.mkdirSync(sampleDir, { recursive: true })
   fs.writeFileSync(path.join(sampleDir, 'short.md'), 'Hello team, please review the release checklist.\n')
   const place = await kit.api('/places', { path: sampleDir })

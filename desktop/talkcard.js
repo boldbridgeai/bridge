@@ -30,11 +30,12 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
       ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI Talk',
       // (It never takes the keyboard from the app you're in, even when its buttons are pressed.)
-      focusable: false,
+      focusable: false, ...(isMac ? { type: 'panel' } : {}),
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     w.setAlwaysOnTop(true, 'floating')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    // (A panel is over full-screen apps as it is; without skip… the whole app loses its Dock icon and menus.)
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac })
     w.setContentProtection(true) // (not in pictures of the screen, nor on a call that shares it)
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     w.webContents.on('will-navigate', (e) => e.preventDefault())

@@ -4219,6 +4219,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 599px) {
   .app.narrow .topbar:has(.rec-pill) .mark { display: none; }
   .app.narrow .topbar:has(.rec-pill, .card-btn.rec) .mc-name { max-width: none; }
+  /* (Talk waits while a meeting records; it's in the card meanwhile.) */
+  .app.narrow .topbar:has(.card-btn.rec) .pt-btn:not(.on) { display: none; }
 }
 @media (max-width: 359px) {
   .app.narrow .topbar .mark, .app.narrow .mc-chip > .mc-caret { display: none; }

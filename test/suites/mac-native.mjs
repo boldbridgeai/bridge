@@ -498,6 +498,13 @@ try {
     ok(!!hiddenMenu.find((i) => i.label === 'Show in Dock') && !shownMenu.find((i) => i.label === 'Show in Dock') && did2.includes('showDock'), 'no Dock icon: the menu bar\'s menu has Show in Dock (only then), which brings it back', hiddenMenu.map((i) => i.label))
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
     ok(/app\.on\('activate', \(\) => \{ forward\(\);/.test(mainJs), 'opening Bridge AI again with no Dock icon brings the app forward with its window')
+    // Electron makes the whole app one with no Dock icon and no menus for a window over full-screen apps, unless told
+    // not to: the card's is made by itself after every start, and Talk's as you talk from another app.
+    for (const f of ['card.js', 'talkcard.js']) {
+      const js = fs.readFileSync(path.join(ROOT, 'desktop', f), 'utf8')
+      const calls = [...js.matchAll(/setVisibleOnAllWorkspaces\(([^\n]*)\)\n/g)].map((m) => m[1])
+      ok(calls.length === 1 && /skipTransformProcessType: (MAC|isMac)\b/.test(calls[0]) && /(MAC|isMac) \? \{ type: 'panel' \}/.test(js), `${f}: its window leaves Bridge AI its Dock icon and menus, and is a panel, so it still shows over full-screen apps`, calls)
+    }
     const pc = create({ app: { dock }, globalShortcut: gs, platform: 'win32', report: (x) => told.push(x) })
     const before = did.length
     pc.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: true } })

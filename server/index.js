@@ -2385,7 +2385,7 @@ fileInsights.setHelpers({
   localForShort: () => normalizeModelRouter(cfg.modelRouter).localForShort,
   save: (id) => afterChange(settings.patch({ filesAssist: id ? { model: id } : null })), computer: () => relay.thisName(),
 })
-fileInsights.routes(app, { rootOf, here: (req) => fromHere(req) })
+fileInsights.routes(app, { rootOf, pathOf: (root) => (root.startsWith('place:') ? places.placeOf(root.slice(6))?.path || null : null), here: (req) => fromHere(req) })
 // The copies this computer runs, and the ones others are making to it.
 app.get('/api/transfers', tx(() => transfers.list()))
 app.post('/api/transfers', tx((req) => {

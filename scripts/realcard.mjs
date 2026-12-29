@@ -7,6 +7,7 @@
 //   MACDESK=<macdesk, built from scripts/macdesk.swift> OUT=<folder> node scripts/realcard.mjs
 // Checked, with another app in front and Bridge AI's main window behind it:
 //   - the card's window is ready by itself once the app has settled, and what that costs in memory;
+//   - making it leaves Bridge AI its Dock icon and its menus;
 //   - a click opens the card under the icon, with the keyboard, the other app still in front and the main
 //     window where it was; Esc, a click elsewhere and another click on the icon close it;
 //   - how long that takes from the mouse button to the card painted: made ready; with nothing ready and a
@@ -149,6 +150,8 @@ try {
     const c = await until(cardNow, 75_000, 500)
     const s = await seen()
     check(!!c && !c.up && !s.entered, "the card's window is made with no pointer near the icon, and stays hidden", { c, entered: s.entered })
+    const dock = await E(({ app }) => app.dock.isVisible())
+    check(dock, 'Bridge AI is still an app with a Dock icon and its menus once that window is made', { dock })
     if (c) numbers['Ready after the app starts'] = `${((c.createdAt - s.startedAt) / 1000).toFixed(1)} s`
     if (!c) return
     await sleep(6000)
@@ -282,6 +285,25 @@ try {
     await sleep(3000)
     const m = await memory()
     numbers['Memory: its window, used and closed'] = `${Math.round(m.all.find((p) => p.pid === c.pid)?.mb || 0)} MB (its process); the app ${m.total} MB`
+  })
+  // Dictation's window, the meeting card and the others over your apps aren't panels: what making one does.
+  await part('A window over full-screen apps that isn\'t a panel', async () => {
+    const dock = await E(async ({ app, BrowserWindow }) => {
+      const wait = (n) => new Promise((r) => setTimeout(r, n))
+      const w = new BrowserWindow({ show: false, width: 120, height: 80, focusable: false })
+      const before = app.dock.isVisible()
+      w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      await wait(1500)
+      const made = app.dock.isVisible()
+      w.destroy()
+      await wait(1500)
+      const after = app.dock.isVisible()
+      await Promise.race([app.dock.show(), wait(4000)])
+      await wait(500)
+      return { before, made, after, asked: app.dock.isVisible() }
+    })
+    console.log(JSON.stringify(dock))
+    numbers['The Dock icon as such a window is made'] = dock
   })
 } catch (e) { check(false, e.message, e.stack) }
 

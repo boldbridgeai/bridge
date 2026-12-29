@@ -132,12 +132,16 @@ function drop(id) {
   scans.delete(id)
   if (s && byKey.get(s.key) === id) byKey.delete(s.key)
 }
-setInterval(tidy, 60_000).unref()
+// (Each minute only while there are any, so an idle computer isn't woken for it.)
+let tidying = null
+const tidySoon = () => { tidying ||= setInterval(() => { tidy(); if (!scans.size) { clearInterval(tidying); tidying = null } }, 60_000); tidying.unref() }
 
 // A look at a folder: the one already running for it, or the last if it's recent, unless fresh.
 // here: asked on this computer. From another device, a folder macOS hasn't asked about yet isn't
 // looked in: its question would come up here with nobody to answer it.
-export function start({ root, rel = '', dir, fresh = false, here = true }) {
+// allowed: a promise of whether Bridge AI may look there at all (index.js rootOf), waited for by the look
+// itself, as macOS can hold that too with its question up.
+export function start({ root, rel = '', dir, fresh = false, here = true, allowed = null }) {
   rel = String(rel || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   const key = `${root}\n${rel}`
   const had = scans.get(byKey.get(key))
@@ -153,10 +157,11 @@ export function start({ root, rel = '', dir, fresh = false, here = true }) {
     state: 'running', started: Date.now(), finished: null,
     progress: { files: 0, folders: 0, bytes: 0, phase: 'listing', hashed: 0, toHash: 0 },
     waiting: null, error: null, code: null, found: null, partial: null, ask: null,
-    ctl: new AbortController(),
+    ctl: new AbortController(), allowed,
     files: [], folders: [], cloud: [], unreadable: [], guarded: [], disks: [], tools: new Set(), hidden: 0, links: 0, deep: 0, unhashed: { count: 0, bytes: 0 },
   }
   scans.set(scan.id, scan)
+  tidySoon()
   byKey.set(key, scan.id)
   run(scan)
   tidy()
@@ -213,6 +218,7 @@ async function look(scan) {
   const said = setTimeout(() => { scan.waiting = { since: Date.now(), macos: scan.asking } }, SAY_WAIT_MS)
   let ents, top
   try {
+    if (scan.allowed) await bounded(scan.allowed, FIRST_MS, signal)
     const { real } = await bounded(safePath(scan.dir, scan.rel), FIRST_MS, signal)
     scan.real = real
     top = await bounded(fsp.stat(real), FIRST_MS, signal)
@@ -626,11 +632,15 @@ function askView(a) {
 const answer = (fn) => async (req, res) => {
   try { res.json(await fn(req)) } catch (e) { res.status(e.status >= 400 && e.status < 600 ? e.status : 502).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 }
-export function routes(app, { rootOf, here }) {
+export function routes(app, { rootOf, pathOf = () => null, here }) {
   app.post('/api/files/insights', answer(async (req) => {
     const root = String(req.body?.root || '')
     if (!root) throw fail('Say which folder to look at', 'root', 400)
-    return view(start({ root, rel: req.body?.rel, dir: await rootOf(root), fresh: req.body?.fresh === true, here: here(req) }))
+    // (A place's folder is asked of the disk, which macOS may hold: past a moment, the look starts and says so.)
+    const allowed = rootOf(root)
+    allowed.catch(() => {})
+    const dir = await Promise.race([allowed, new Promise((go) => setTimeout(go, 700))]) || pathOf(root) || await allowed
+    return view(start({ root, rel: req.body?.rel, dir, fresh: req.body?.fresh === true, here: here(req), allowed }))
   }))
   app.get('/api/files/assist/model', answer(() => modelInfo()))
   app.put('/api/files/assist/model', answer((req) => pickModel(req.body?.model ?? null)))
