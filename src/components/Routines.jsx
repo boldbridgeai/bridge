@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { Card, Updated } from './Trackers.jsx'
 import { api, usePoll, fmtRelative, refetch } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { useFeature } from '../trials.js'
 import { parse, tidy, toText, describe, next, EXAMPLE } from '../../shared/schedule.js'
 import { makeRoutine, nameFrom, shortDir } from './routineDraft.js'
@@ -222,8 +223,8 @@ function RoutineRow({ r, editing, onChanged, onOpenAgent, setFlash, beta, comput
         await api(`/routines/${r.id}`, { method: 'PATCH', body: { paused: !r.paused } })
         setFlash(r.paused ? t('{name} runs again from its next time', { name: r.name }) : t('{name} is paused; it won\'t run until you resume it', { name: r.name }))
       } else if (kind === 'delete') {
-        if (!window.confirm(t('Remove the routine "{name}"? Its history stays in your Claude Code transcripts.', { name: r.name }))) return
-        await api(`/routines/${r.id}`, { method: 'DELETE' })
+        await removeKept(`/routines/${r.id}`, r.name, { changed: onChanged, pathOf: (x) => `/routines/${x.routine}` })
+        return
       }
       onChanged()
     } catch (e) { setFlash(e.message); if (kind === 'run') onChanged() } finally { setBusy(null) }
@@ -420,8 +421,7 @@ function IdeaRow({ it, onChanged, setFlash }) {
     try { const r = await api(`/ideas/${it.id}/send`, { method: 'POST', body: { shown: it.raw } }); setFlash(r.queued ? t('Queued for your chief of staff. Once it gets to it, it plans it and checks with you.') : t('Sent to your chief of staff; it will plan it and check with you')); onChanged() } catch (e) { setFlash(e.message); if (e.code === 'changed') onChanged() } finally { setBusy(false) }
   }
   const del = async () => {
-    if (!window.confirm(`${t('Delete this idea?')}\n\n${it.text}`)) return
-    await api(`/ideas/${it.id}`, { method: 'DELETE' }); onChanged()
+    try { await removeKept(`/ideas/${it.id}`, it.text, { changed: onChanged }) } catch (e) { setFlash(e.message) }
   }
   if (edit) {
     return (

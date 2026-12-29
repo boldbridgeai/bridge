@@ -29,6 +29,7 @@ import { route, names } from '../shared/ask/route.js'
 import { never, isMail, kindOf } from '../shared/ask/apps.js'
 import { plainText } from '../shared/plaintext.js'
 import { dataFile } from './paths.js'
+import { withUndo } from './trash.js'
 
 export const PICTURES = dataFile('ask', 'pictures')
 const DAY = 864e5
@@ -281,7 +282,7 @@ export function routes(app, { off, window: fromWindow, person = fromWindow, flee
   }
   app.get('/api/reminders', off, wrapS((req) => ({ reminders: reminders.all({ done: req.query.all === '1' }) })))
   app.patch('/api/reminders/:id', off, wrapS(change))
-  app.delete('/api/reminders/:id', off, wrapS((req) => { byYou(req, 'delete a reminder'); return reminders.remove(req.params.id) }))
+  app.delete('/api/reminders/:id', off, wrapS(async (req) => { byYou(req, 'delete a reminder'); return withUndo(await reminders.remove(req.params.id)) }))
   app.post('/api/reminders/due', off, wrapS((req) => { mine(req); return { due: reminders.due() } }))
   // A change as a POST too, as Home sends it to the computer a reminder is on (NeedsYou.jsx onDevice).
   app.post('/api/reminders/:id', off, wrapS(change))

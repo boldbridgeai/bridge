@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
+import * as trash from './trash.js'
 
 const FILE = dataFile('prompts.json')
 const load = () => { try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); return Array.isArray(d) ? d : [] } catch { return [] } }
@@ -37,4 +38,14 @@ export function used(id) {
   if (i > 0) { const [it] = list.splice(i, 1); save([it, ...list]) }
 }
 
-export function remove(id) { save(load().filter((x) => x.id !== id)) }
+// Deleted: to Recently Deleted (trash.js), and back where it was. -> { kept }
+const keep = trash.records('prompt', {
+  out: ({ item }) => save(load().filter((x) => x.id !== item.id)),
+  back: ({ item, n }) => { save(trash.putBackIn(load(), item, n)); return {} },
+})
+export async function remove(id) {
+  const list = load()
+  const item = list.find((x) => x.id === id)
+  if (!item) throw Object.assign(new Error('No such prompt'), { status: 404 })
+  return { kept: await keep(item.name, { item, n: list.indexOf(item) }) }
+}

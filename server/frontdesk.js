@@ -157,7 +157,7 @@ import { makeTasks } from './chieftasks.js'
 import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
-import { makeMemory } from './botmemory.js'
+import { makeMemory, forgetDeleted } from './botmemory.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -1415,6 +1415,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const pid = person?.id
     if (!b || !pid) return { memory: 0, events: 0, transcripts: 0 }
     const gone = b.memory.forgetPerson(pid)
+    forgetDeleted(id, pid)
     const ctx = b.people.forget(pid)
     const convs = new Set([...b.st.questions.values()].filter((x) => x.from?.id === pid || x.more.some((y) => y.person?.id === pid)).map((x) => x.conv))
     const qs = [...b.st.questions.values()].filter((x) => convs.has(x.conv))
@@ -4756,6 +4757,15 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       edit: (id, mid, text, o = {}) => memoryAct(id, mid, 'edit', { ...o, text }),
       remove: (id, mid, o = {}) => memoryAct(id, mid, 'drop', o),
       widen: (id, mid, o = {}) => memoryAct(id, mid, 'widen', o),
+      // One you deleted, put back (index.js, trash.js): in its record as kept again.
+      putBack(id, item, n) {
+        const b = bots.get(id)
+        if (!b?.channel) throw Object.assign(new Error('That bot isn\'t here any more'), { status: 409 })
+        if (b.memory.get(item.id)) return
+        b.memory.putBack(item, n)
+        record(id, 'memory.kept', { item: pub(item), by: you(), via: 'app' })
+        changed()
+      },
       // Brought in with a bot from another computer: kept as they were there.
       bring(id, items) {
         const b = bots.get(id)

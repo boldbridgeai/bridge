@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from '../Icon.jsx'
 import { api, apiUrl, usePoll, refetch } from '../../api.js'
+import { removeKept } from '../trash/kept.js'
 import { keyLabel } from '../../../shared/dictation/keys.js'
 import { corrections } from '../../../shared/dictation/corrected.js'
 import { keysPlatform, dictationKey, settings as dictationSettings, keepHere } from '../../dictation/controller.js'
@@ -38,7 +39,6 @@ export default function Dictations() {
   const { data, error, refresh } = usePoll(path, 15000)
   const [open, setOpen] = useState(null)
   const [hidden, setHidden] = useState(() => new Set()) // deleted here, before the list says so
-  const [gone, setGone] = useState(null) // the one just deleted, for Undo
   const [msg, setMsg] = useState(null) // { text, error }
   const [paste, setPaste] = useState(null) // the desktop app's: can it paste here?
   useEffect(() => { app().dictateStatus?.().then((s) => setPaste(s?.paste?.can ? s.paste : null), () => {}) }, [])
@@ -62,22 +62,19 @@ export default function Dictations() {
     listRef.current?.querySelector(`[data-id="${CSS.escape(open)}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [open, !!data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!msg) return; const id = setTimeout(() => setMsg(null), msg.error ? 8000 : 3500); return () => clearTimeout(id) }, [msg])
-  useEffect(() => { if (!gone) return; const id = setTimeout(() => setGone(null), 8000); return () => clearTimeout(id) }, [gone])
 
   const items = (data?.items || []).filter((r) => !hidden.has(r.id))
   const changed = () => { refresh(); refetch(ANY) }
   const remove = async (r) => {
     setHidden((h) => new Set(h).add(r.id))
     setOpen(null)
-    try { const out = await api(`/dictations/${encodeURIComponent(r.id)}`, { method: 'DELETE' }); setGone(out.deleted || r); changed() } catch (e) {
-      setHidden((h) => { const n = new Set(h); n.delete(r.id); return n })
+    const show = () => setHidden((h) => { const n = new Set(h); n.delete(r.id); return n })
+    const words = r.text.trim().replace(/\s+/g, ' ')
+    const name = Array.from(words).length > 60 ? `${Array.from(words).slice(0, 59).join('')}…` : words
+    try { await removeKept(`/dictations/${encodeURIComponent(r.id)}`, name, { changed: (back) => { if (back) show(); else setHidden((h) => new Set(h).add(r.id)); changed() } }) } catch (e) {
+      show()
       setMsg({ text: e.message, error: true })
     }
-  }
-  const undo = async () => {
-    const r = gone
-    setGone(null)
-    try { await api('/dictations', { method: 'POST', body: { restore: r } }); setHidden((h) => { const n = new Set(h); n.delete(r.id); return n }); changed() } catch (e) { setMsg({ text: e.message, error: true }) }
   }
   const label = keyLabel(dictationKey(dictationSettings()), keysPlatform())
   const total = data?.total ?? 0
@@ -111,9 +108,9 @@ export default function Dictations() {
         ))}
         {data?.more && <button type="button" className="btn small dc-more" onClick={() => setLimit((n) => n + 200)}>{t('Show more')}</button>}
       </div>
-      {(gone || msg) && (
+      {msg && (
         <div className={`dc-toast${msg?.error ? ' error' : ''}`} role="status">
-          {gone ? <><span>{t('Deleted.')}</span><button type="button" className="link-btn" onClick={undo}>{t('Undo')}</button></> : <span>{msg.text}</span>}
+          <span>{msg.text}</span>
         </div>
       )}
     </div>

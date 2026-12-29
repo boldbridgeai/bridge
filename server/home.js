@@ -317,7 +317,21 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     save()
     return { layouts: layouts({ device, widgets }) }
   }
-  // A widget deleted: off every Home that had it.
+  // Where a widget is on each Home that has it, to put it back there (backTile): one deleted (dropTile)
+  // goes off all of them.
+  function tileAt(id) {
+    return Object.entries(kept.layouts).map(([k, l]) => ({ k, n: (l?.tiles || []).indexOf?.(id) ?? -1, hidden: !!l?.hidden?.includes?.(id) })).filter((x) => x.n >= 0 || x.hidden)
+  }
+  function backTile(id, at = []) {
+    for (const { k, n, hidden } of at) {
+      const l = kept.layouts[k]
+      if (!Array.isArray(l?.tiles) || l.tiles.includes(id) || l.hidden?.includes(id)) continue
+      const tiles = [...l.tiles]
+      if (n >= 0) tiles.splice(Math.min(n, tiles.length), 0, id)
+      kept.layouts[k] = { ...l, tiles, ...(hidden ? { hidden: [...(l.hidden || []), id] } : {}) }
+    }
+    save()
+  }
   function dropTile(id) {
     for (const [k, l] of Object.entries(kept.layouts)) {
       if (!Array.isArray(l?.tiles)) continue
@@ -325,5 +339,5 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     }
     save()
   }
-  return { items, looked, forget, pins, pin, layouts, layout, dropTile }
+  return { items, looked, forget, pins, pin, layouts, layout, dropTile, tileAt, backTile }
 }

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import CopyButton from '../CopyButton.jsx'
 import { api, apiUrl, BASE, onThisComputer, usePoll, viaRelay } from '../../api.js'
+import { removeKept, botBack } from '../trash/kept.js'
 import { canDownload, toPhone } from '../../download.js'
 import { useFolder } from '../files/fsapi.js'
 import { ago } from '../Machines.jsx'
@@ -291,7 +292,7 @@ function Identity({ d, save, onDelete, fields = true }) {
       {sure
         ? (
           <div className="st-row sb-sure" role="alert">
-            <span className="small">{t('Delete {bot}: its tokens, settings and instructions? Its activity stays, to look at and export here, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
+            <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days; its tokens go now, so once it\'s restored you connect it again. Its activity stays here, to look at and export, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
             <label className="st-check sb-full"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span className="small">{t('Also delete its activity history')}</span></label>
             <button type="button" className="btn small danger" onClick={() => onDelete(history)}><Icon name="trash" size={12} /> {t('Delete {bot}', { bot: d.name })}</button>
             <button type="button" className="ghost-btn" onClick={() => { setSure(false); setHistory(false) }}>{t('Cancel')}</button>
@@ -1381,7 +1382,7 @@ function Scheduled({ d, reload }) {
                 {d.routinesOn && (
                   <div className="st-row">
                     <button type="button" className="ghost-btn" disabled={busy === r.id} onClick={() => act(r.id, () => api(`/routines/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { paused: !paused } }))}><Icon name={paused ? 'play' : 'pause'} size={12} /> {paused ? t('Resume') : t('Pause')}</button>
-                    <button type="button" className="ghost-btn danger" disabled={busy === r.id} onClick={() => act(r.id, () => api(`/routines/${encodeURIComponent(r.id)}`, { method: 'DELETE' }))}><Icon name="trash" size={12} /> {t('Delete')}</button>
+                    <button type="button" className="ghost-btn danger" disabled={busy === r.id} onClick={() => act(r.id, () => removeKept(`/routines/${encodeURIComponent(r.id)}`, r.name, { changed: reload, pathOf: (x) => `/routines/${x.routine}` }))}><Icon name="trash" size={12} /> {t('Delete')}</button>
                   </div>
                 )}
               </li>
@@ -2137,7 +2138,8 @@ function Memory({ d, save, reload }) {
   const mode = x?.mode || d.settings.memory || 'approve'
   const done = async (fn) => { await fn(); await load(); reload() }
   const edit = (it) => (words) => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { text: words } }))
-  const drop = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'DELETE' }))
+  // (One it only proposed is dropped; one you kept waits in Recently Deleted.)
+  const drop = (it) => () => done(() => (it.state === 'proposed' ? api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'DELETE' }) : removeKept(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, it.text, { changed: load })))
   const keep = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { keep: true } }))
   const widen = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { widen: true } }))
   const proposed = items.filter((i) => i.state === 'proposed')
@@ -2281,7 +2283,7 @@ export function Bot({ id, onGone, onChanged, phone = false, status = null, assis
     return done
   }
   const again = async () => { try { await api(`/bots/${id}/connect`, { method: 'POST' }) } catch (e) { setNote(e.message) } load() }
-  const remove = async (history) => { try { await api(`/bots/${id}${history ? '?history=1' : ''}`, { method: 'DELETE' }); onGone() } catch (e) { setNote(e.message) } }
+  const remove = async (history) => { try { await removeKept(`/bots/${id}${history ? '?history=1' : ''}`, d.name, { changed: () => onChanged?.(), pathOf: (x) => `/bots/${x.bot}`, back: botBack }); onGone() } catch (e) { setNote(e.message) } }
   const pickTab = (x) => { setTab(x); saved('cc-bot-tab', x) }
   // (A bot just imported: what to check on it, from its import, until its page is opened again.)
   const [notice] = useState(() => { try { const k = `cc-bot-imported-${id}`; const x = JSON.parse(sessionStorage.getItem(k) || 'null'); sessionStorage.removeItem(k); return Array.isArray(x) ? x : null } catch { return null } })

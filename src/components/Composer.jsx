@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { toolInWords, openTool, atOnce } from './tools/toolsapi.js'
 import Icon from './Icon.jsx'
 import { api, apiUrl, failedAnswer, noAnswer, usePoll } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { usePersisted } from './layout.jsx'
 import Lightbox from './Lightbox.jsx'
 import { Menu } from './Rail.jsx'
@@ -676,7 +677,7 @@ export function SavedPrompts({ current, onPick, onClose }) {
               <b>{p.name}</b><span className="muted small">{p.text.replace(/\s+/g, ' ').slice(0, 90)}</span>
             </button>
             <button type="button" className="win-btn" onClick={() => setNaming({ id: p.id, name: p.name })} aria-label={t('Rename {name}', { name: p.name })} title={t('Rename')}><Icon name="edit" size={12} /></button>
-            <button type="button" className="win-btn" onClick={async () => { if (window.confirm(t('Delete the saved prompt "{name}"?', { name: p.name }))) { setErr(null); await api(`/prompts/${p.id}`, { method: 'DELETE' }).catch((e) => setErr(t("Couldn't delete it: {error}", { error: e.message }))); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
+            <button type="button" className="win-btn" onClick={async () => { setErr(null); try { await removeKept(`/prompts/${p.id}`, p.name, { changed: load }) } catch (e) { setErr(t("Couldn't delete it: {error}", { error: e.message })); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
           </div>
         ))}
       </div>

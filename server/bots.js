@@ -384,6 +384,26 @@ export function remove(id) {
   writeFileAtomic(path.join(D, 'deleted.json'), JSON.stringify({ name: b?.name || id, deletedAt: new Date().toISOString(), retention: b?.retention || '1y' }, null, 2), { mode: 0o600 })
   for (const f of ['bot.json', 'instructions.md', 'slack.json', 'discord.json', 'teams.json', 'memory.json', 'people.json', 'setup.json']) fs.rmSync(path.join(D, f), { force: true })
 }
+// What a bot is, to put one deleted back (putBack): its settings, its instructions, what it remembers
+// and its setup chat, and unless its history goes with it, each person's running context. Never its tokens.
+export function whole(id, { history = true } = {}) {
+  const out = {}
+  for (const f of ['bot.json', 'instructions.md', 'memory.json', 'setup.json', ...(history ? ['people.json'] : [])]) { try { out[f] = fs.readFileSync(fileOf(id, f), 'utf8') } catch { /* it has none */ } }
+  return out
+}
+// Back under its own id and name, or the next free ones when another bot has them. patch: what's
+// different about it now. -> its id
+export function putBack(id, files, patch = {}) {
+  if (!ID.test(String(id))) throw new Error('No such bot')
+  const was = JSON.parse(files['bot.json'])
+  const here = get(id)
+  const at = !here || here.createdAt === was.createdAt ? id : nextId()
+  fs.mkdirSync(path.join(DIR, at), { recursive: true, mode: 0o700 })
+  for (const [f, text] of Object.entries(files)) if (f !== 'bot.json') writeFileAtomic(fileOf(at, f), text, { mode: 0o600 })
+  write(shape(at, { ...was, ...patch, name: freeName(was.name, at) }))
+  fs.rmSync(fileOf(at, 'deleted.json'), { force: true })
+  return at
+}
 // The bots deleted whose record is kept: [{ id, name, deletedAt, retention }].
 export function deleted() {
   let ids = []

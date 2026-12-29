@@ -33,13 +33,13 @@ export const typeOf = (name) => { const ext = path.extname(String(name)).toLower
 // Asked of the disk, so no other way to spell one gets in (holding.js).
 // And what you deleted (Recently Deleted, trash.js), from any root at all: only you see that, there.
 const keepsOut = (message) => Object.assign(new Error(message), { code: 'keptOut' })
-const isDeleted = async (p) => (await holding(p, [DELETED])).length > 0
+const isDeleted = async (p) => (await holding(p, DELETED)).length > 0
 // A file asked for by its path alone, with no folder it's in (one linked to a meeting): refused in any
 // of them, whether it's there or not.
 export async function refuseKept(p) {
-  const kept = await holding(p, [DELETED, ...KEPT_OUT])
+  const kept = await holding(p, [...DELETED, ...KEPT_OUT])
   if (!kept.length) return
-  throw Object.assign(keepsOut(kept.includes(DELETED) ? 'That\'s in Recently Deleted: restore it first.'
+  throw Object.assign(keepsOut(kept.some((d) => DELETED.includes(d)) ? 'That\'s in Recently Deleted: restore it first.'
     : kept.includes(DATA) ? 'That\'s in Bridge AI\'s own folder, which holds your keys and your meetings, so it can\'t be linked or opened from here.'
       : 'That\'s in a folder that holds your keys, so it can\'t be linked or opened from here.'), { status: 403 })
 }

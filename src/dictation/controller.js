@@ -790,11 +790,11 @@ export async function amend(result, patch) {
   const id = await kept.get(result?.at)
   if (id) await api(`/dictations/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }).catch(() => {})
 }
-// Not kept after all: what was said into a password field.
+// Not kept after all, in Recently Deleted either (now): what was said into a password field.
 export async function forget(result) {
   const id = await kept.get(result?.at)
   kept.delete(result?.at)
-  if (id) await api(`/dictations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {})
+  if (id) await api(`/dictations/${encodeURIComponent(id)}?now=1`, { method: 'DELETE' }).catch(() => {})
 }
 
 // ---------- The agent you looked at last ----------

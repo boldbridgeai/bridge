@@ -3178,7 +3178,7 @@ export function trashHome(e) {
   const x = waitingFor(e.data.meeting)
   throw Object.assign(new Error(x ? `Restore "${x.title}" first: it was in that meeting.` : `It can't be put back: the meeting it was in, "${e.data.of || 'Meeting'}", is gone.`), { status: 409, code: 'parts' })
 }
-const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
+const { putBackIn } = trash
 trash.register('picture', {
   root: () => TRASH,
   files: (e) => e.data.files.map((f) => ({ from: path.join(dirOf(e.data.meeting), f), to: path.basename(f) })),

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataFile, writeFileAtomic } from './paths.js'
+import * as trash from './trash.js'
 
 const FILE = dataFile('ideas.md')
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -75,10 +76,24 @@ export function update(id, patch) {
   return it
 }
 
-export function remove(id) {
+// Deleted: its line, to Recently Deleted (trash.js), and back where it was. -> { kept }
+const keep = trash.records('idea', {
+  out: ({ line }) => { const { lines } = parse(); const i = lines.indexOf(line); if (i >= 0) { lines.splice(i, 1); save(lines) } },
+  back: ({ line, n }) => {
+    const { lines } = parse()
+    if (!lines.includes(line)) {
+      if (!fs.existsSync(FILE)) lines.push(...HEADER.split('\n'))
+      // (Among the ideas, never above the intro: the list may be shorter or longer than it was.)
+      const first = lines.findIndex((l) => LINE.test(l))
+      lines.splice(Math.min(Math.max(n, first < 0 ? lines.length : first), lines.length), 0, line)
+      save(lines)
+    }
+    return {}
+  },
+})
+export async function remove(id) {
   const { lines, items } = parse()
   const it = items.find((x) => x.id === id)
-  if (!it) throw new Error('No such idea')
-  lines.splice(it.line, 1)
-  save(lines)
+  if (!it) throw Object.assign(new Error('No such idea'), { status: 404 })
+  return { kept: await keep(it.text, { line: lines[it.line], n: it.line }) }
 }

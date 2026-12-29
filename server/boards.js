@@ -34,11 +34,12 @@ import { deckAsk, deckAnswer } from './studio.js'
 import { SETS, ITEMS, shapesFor, CONTAINER_KINDS } from '../shared/whiteboard/catalog.js'
 import { placeEn } from '../shared/places.js'
 import { nameOfId } from '../src/models.js'
+import * as trash from './trash.js'
 
 const EXT = '.excalidraw'
 const folder = () => dataFile('boards')
 const previews = () => path.join(folder(), '.previews')
-const trash = () => path.join(folder(), '.trash')
+const trashed = () => path.join(folder(), '.trash')
 const roundsDir = () => path.join(folder(), '.rounds')
 const fromDir = () => path.join(folder(), '.from')
 const prefsFile = () => path.join(folder(), 'preferences.json')
@@ -293,18 +294,37 @@ export async function rename(id, title) {
   return stat(to)
 }
 
-// Out of the list, into .trash in the same folder (with the time, so two of the same name both
-// stay), where it can be found again. Its versions go, so a new board of its name starts afresh.
+// Deleted: to Recently Deleted (trash.js), in .trash in the same folder, with its versions, its picture
+// and its rounds of Refine, and back with them; under another name when a new board has its. (Earlier
+// versions left a board's file by itself in .trash: those stay there.)
+const partsOf = (id) => ({ [`board${EXT}`]: fileOf(id), 'picture.png': path.join(previews(), `${id}.png`), 'rounds.json': path.join(roundsDir(), `${id}.json`), 'from.json': path.join(fromDir(), `${id}.json`), versions: versionsDir(id) })
+trash.register('board', {
+  root: trashed,
+  files: (e) => e.data.has.map((to) => ({ from: partsOf(e.data.id)[to], to })),
+  finish: (e) => trash.finished(e.id),
+  back: async (e, dir) => {
+    let id = e.data.as || e.data.id
+    if (await exists(path.join(dir, `board${EXT}`)) && await exists(fileOf(id))) id = await freeTitle(e.data.id)
+    if (id !== e.data.as) trash.note(e.id, { as: id })
+    for (const [name, to] of Object.entries(partsOf(id))) {
+      const from = path.join(dir, name)
+      if (!(await exists(from))) continue
+      await fsp.mkdir(path.dirname(to), { recursive: true })
+      // (Something kept under its name since, with no board: it goes, as a new board starts afresh.)
+      await fsp.rm(to, { recursive: true, force: true })
+      trash.move(from, to)
+    }
+    return { board: id, title: id }
+  },
+})
 export async function remove(id) {
-  const from = fileOf(id)
-  if (!(await exists(from))) throw Object.assign(new Error('No such whiteboard'), { status: 404 })
-  await fsp.mkdir(trash(), { recursive: true })
-  await fsp.rename(from, path.join(trash(), `${id} ${new Date().toISOString().replace(/[:.]/g, '-')}${EXT}`))
-  await fsp.rm(path.join(previews(), `${id}.png`), { force: true })
-  await fsp.rm(path.join(roundsDir(), `${id}.json`), { force: true })
-  await fsp.rm(path.join(fromDir(), `${id}.json`), { force: true })
-  await fsp.rm(versionsDir(id), { recursive: true, force: true })
-  return { ok: true }
+  const parts = partsOf(id)
+  if (!(await exists(fileOf(id)))) throw Object.assign(new Error('No such whiteboard'), { status: 404 })
+  const has = []
+  for (const [name, at] of Object.entries(parts)) if (await exists(at)) has.push(name)
+  const e = trash.put('board', { title: id, data: { id, has } })
+  trash.finished(e.id)
+  return { ok: true, kept: e.id }
 }
 
 // An agent or the chief of staff hands over a new version (replace) or more to add beside what's
@@ -964,5 +984,5 @@ export function routes(app, { wrap, onComputer, counted }) {
   app.put('/api/boards/:id', route((req) => save(req.params.id, req.body || {})))
   app.post('/api/boards/:id/update', route(async (req) => { const r = await update(req.params.id, req.body || {}); await noteFrom(req.params.id, req.body?.from); return r }))
   app.patch('/api/boards/:id', route((req) => rename(req.params.id, req.body?.title)))
-  app.delete('/api/boards/:id', route((req) => remove(req.params.id)))
+  app.delete('/api/boards/:id', route(async (req) => trash.withUndo(await remove(req.params.id))))
 }

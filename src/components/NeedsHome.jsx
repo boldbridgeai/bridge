@@ -7,6 +7,7 @@ import { PrepCard } from './meetings/prep.jsx'
 import { ago } from './Machines.jsx'
 import { outcomeOf } from './ChiefTasks.jsx'
 import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
@@ -1124,7 +1125,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   }
   const pinSide = (id) => lay.set({ sidebar: lay.sidebar.includes(id) ? lay.sidebar.filter((x) => x !== id) : [...lay.sidebar, id] })
   const deleteWidget = async (w) => {
-    try { await api(`/home-widgets/${encodeURIComponent(w.id)}`, { method: 'DELETE' }); wd.refresh(); refresh(); setNote({ text: t('{name} is deleted.', { name: w.title }) }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
+    try { await removeKept(`/home-widgets/${encodeURIComponent(w.id)}`, w.title, { changed: () => { wd.refresh(); refresh() } }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
   }
   const retryWidget = async (w) => {
     try { await api(`/home-widgets/${encodeURIComponent(w.id)}/refresh`, { method: 'POST' }) } catch (e) { setNote({ text: e.message }) }

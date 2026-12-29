@@ -10,7 +10,7 @@ import { DATA } from './paths.js'
 // What Bridge AI keeps out of, whoever asks: its own folder, which holds the keys your devices' links are
 // made with, your keys' folders, and what you deleted (trash.js).
 export const KEPT_OUT = [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(os.homedir(), d))]
-export const DELETED = path.join(DATA, 'meetings', '.trash')
+export const DELETED = ['', 'meetings', 'boards', 'dictations'].map((d) => path.join(DATA, d, '.trash'))
 
 const idOf = async (p) => { const s = await fsp.stat(p, { bigint: true }).catch(() => null); return s?.ino ? `${s.dev}:${s.ino}` : null }
 async function realOf(p) {

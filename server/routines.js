@@ -18,6 +18,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { execFile } from 'node:child_process'
 import { dataFile, cacheFile, writeFileAtomic } from './paths.js'
+import * as trash from './trash.js'
 import { parse, tidy, next, lastDue, sentence } from '../shared/schedule.js'
 import { placeEn } from '../shared/places.js'
 
@@ -421,9 +422,28 @@ export function observe(agents = [], { said = () => null } = {}) {
   if (changed) { writeLog(log); invalidate() }
 }
 
-export function remove(id) {
-  writeDefs(readDefs().filter((d) => d.id !== id))
+const takeOut = (id) => { writeDefs(readDefs().filter((d) => d.id !== id)); invalidate() }
+// Deleted: to Recently Deleted (trash.js), its runs so far left in the log under its id. Back: from now
+// on, so none of the times that came meanwhile runs late, and under another id when a new one has its.
+const keep = trash.records('routine', {
+  out: ({ def }) => takeOut(def.id),
+  back: ({ def, n }) => ({ routine: putBack(def, n) }),
+})
+export function putBack(def, n = -1) {
+  const defs = readDefs()
+  let id = def.id
+  if (defs.some((d) => d.id === id && d.name === def.name && d.command === def.command)) return id // (back already)
+  while (defs.some((d) => d.id === id)) id += '-2'
+  writeDefs(trash.putBackIn(defs, { ...def, id, ...(def.auto ? { since: new Date().toISOString() } : {}) }, n))
   invalidate()
+  return id
+}
+// keeps: false for one that goes with something else (an Agent widget's). -> { kept }
+export async function remove(id, { keeps = true } = {}) {
+  const defs = readDefs()
+  const def = defs.find((d) => d.id === id)
+  if (!def || !keeps) { takeOut(id); return {} }
+  return { kept: await keep(def.name, { def, n: defs.indexOf(def) }) }
 }
 
 // ---------- From another computer (Back Up & Move: backup.js) ----------
