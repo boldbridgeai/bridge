@@ -145,6 +145,20 @@ await part('each state', async () => {
   await o.ctx.close()
 })
 
+await part("another computer's, come wrong", async () => {
+  const wrong = { 'its command': { whole: { a: 1 }, about: ['x'] }, 'an answer': { answers: [{ n: '1', title: { a: 1 } }, { n: '3', title: 'No', no: true }] }, 'no agent': { agent: undefined }, 'its words': { text: { a: 1 }, device: {} } }
+  const c = await cardPage('needs', { closed: true })
+  let n = 0
+  for (const [what, w] of Object.entries(wrong)) {
+    c.state({ ...STATES.needs, needs: needsOf({ ...NEEDS.push, machine: 'm1', device: 'Office mini', ...w }, NEEDS.fail) })
+    const said = await c.open(++n).then(() => c.p.locator('.gcard').innerText(), () => 'no card')
+    ok(/Website copy/.test(said) && !/\[object/.test(said), `${which}: an item that came wrong (${what}) costs its own words, never the card`, said)
+    await c.p.evaluate(() => window.__card({ open: 0 })).catch(() => {})
+  }
+  ok(!c.errors.length, `${which}: and no error in its page`, c.errors)
+  await c.ctx.close()
+})
+
 await part('nothing by accident', async () => {
   const c = await cardPage('needs')
   ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')), `${which}: the card has the focus as it opens, none of its buttons`)

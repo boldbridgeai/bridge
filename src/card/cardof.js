@@ -39,11 +39,20 @@ export function howTo(it) {
   if (it.answers?.length) {
     const about = it.type === 'permission' || !!it.about || /…$/.test(it.text || '')
     if (!about) return { how: 'pick', all: null }
-    if (it.whole) return { how: 'pick', all: it.whole }
+    if (it.whole && typeof it.whole === 'string') return { how: 'pick', all: it.whole }
     return { how: 'open', no: it.answers.find(isNo) || null, cut: true }
   }
   return it.type === 'failed' || (it.type === 'question' && !it.qid) ? { how: 'reply' } : { how: 'open', cut: it.type === 'permission' }
 }
+
+// Another computer's item is as that one sent it: what should be words and isn't is left out, so one
+// that came wrong costs its own words, never the card. (With no whole that way, its Yes isn't here.)
+const str = (x) => (typeof x === 'string' ? x : '')
+const wordsIn = (i) => ({
+  ...i, text: str(i.text), about: str(i.about) || null, whole: str(i.whole) || null, device: str(i.device) || null,
+  agent: { ...(i.agent && typeof i.agent === 'object' ? i.agent : {}), title: str(i.agent?.title) || 'Agent' },
+  answers: Array.isArray(i.answers) ? i.answers.filter((o) => o?.n != null && str(o.title)) : null,
+})
 
 // At work on one computer: working, or its turn over while its subagents still work.
 const busy = (a) => a.status === 'working' || (a.subagents?.count > 0 && (a.status === 'done' || a.status === 'idle'))
@@ -53,8 +62,8 @@ function workingOf(map) {
     id: `${d.id || 'here'}|${a.paneId}`, paneId: a.paneId, machine: d.id || null,
     // Which computer, for one on another (so only with more than one): what's on this one says none.
     device: d.id ? d.name : null,
-    kind: a.kind, name: a.name || agentName(a),
-    doing: a.doing?.tool || plainOf(a.doing?.text) || (a.subagents?.count ? plainOf(a.subagents.items?.[0]?.title) : '') || '',
+    kind: str(a.kind), name: str(a.name) || str(agentName(a)) || 'Agent',
+    doing: str(a.doing?.tool) || plainOf(a.doing?.text) || (a.subagents?.count ? plainOf(a.subagents.items?.[0]?.title) : '') || '',
     since: Date.parse(a.statusSince || a.since || '') || null,
   })))
 }
@@ -80,7 +89,7 @@ const NO_JOBS = []
 export function cardOf({ calls = null, needs = null, map = null, jobs = null, usage = null, kinds = null, rec = null, focus = null, gone = null, phone = false, lost = 0, heard = 0, lostCalls = 0, now = Date.now(), time = (x) => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }) {
   const quietly = focus ?? calls?.focus === true
   const c = needs ? needsOf(needs, now) : { items: [], total: 0 }
-  const items = c.items.filter((i) => !gone?.has(nowOf(i)))
+  const items = c.items.filter((i) => !gone?.has(nowOf(i))).map(wordsIn)
   const r = rec || calls?.recording || null
   const p = phone ? null : calls?.prompt || null
   const working = workingOf(map)
