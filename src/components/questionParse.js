@@ -168,8 +168,11 @@ function shortcutPrompt(lines) {
   const rawCtx = contextOf(lines, hit)
   const titleLine = ask.at(-1) || ''
   const context = rawCtx && rawCtx.trim() !== titleLine ? rawCtx : null
+  // line: its own, with the (y/n) on it. over: every line over that, where a yes or no is asked.
+  const typed = options.some((o) => o.key === 'y')
+  const over = typed ? { over: blankEnds(lines.slice(0, hit).map((l) => (EDGE.test(l) ? '' : l.trimEnd()))) } : {}
   // (Its agent may still be at work over it, a clock ticking: what's right above it, no more.)
-  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, above: ask, context, multi: false, options, other: null, chat: null }
+  return { kind: 'menu', shortcuts: true, line: typed ? lines[hit].replace(/[│┃]/g, '').trim() : ask.at(-1) || '', ...over, tabs: [], title: '', ask, above: ask, context, multi: false, options, other: null, chat: null }
 }
 
 // Antigravity CLI's permission prompts ("Run this command?", "Do you want to proceed?", "Accept this
@@ -224,11 +227,12 @@ function agyStarts(lines, command) {
   }
   return at
 }
-// read: those last lines; all: every line its terminal still has (whole: back to its very first); q: what
+// read: those last lines; all: every line its terminal still has (whole: back to its very first, which a
+// full screen never says); q: what
 // was read from the last ones. The lines to read its question from.
 export function agyRead(read, all, whole, q) {
   const rows = String(read || '').split(/\r?\n/), every = String(all || '').split(/\r?\n/)
-  if (rows.length < ASK_ROWS && every.length <= rows.length) return read
+  if (whole && rows.length < ASK_ROWS && every.length <= rows.length) return read
   const kept = rows.slice(-(ASK_ROWS - 1))
   const starts = (ls) => agyStarts(ls.map(strip), AGY_RUN.test(q?.ask?.at(-1) || '')).length
   if (whole && starts(every) === starts(kept)) return kept.join('\r\n')
@@ -305,16 +309,22 @@ export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.above?.len
 export const lets = (q) => q?.kind === 'menu' && (!!q.shortcuts || q.options.some((o) => /^(?:yes|approve|allow|accept|run|proceed|trust|continue)\b/i.test(o.label)))
 
 // An answer that turns it down, which lets nothing happen.
-const DOWN = /^(?:no|deny|cancel|reject|decline)\b/i
-export const turnsDown = (q, o) => o.key === 'esc' || (!!q.roles?.deny && o.n === q.roles.deny) || DOWN.test(o.label)
+// ("No sandbox, run it anyway" and "No limit" aren't one: its No stands alone, or before a comma or what's
+// in brackets, with nothing after it that goes ahead.)
+const DOWN = /^(?:no|deny|cancel|reject|decline)(?:\s+(?:once|all|always|it|this|changes?|request|command))?(?=\s*(?:$|[,(.;:]|[–—-]\s))/i
+const GOES = /\b(?:run|allow|accept|approve|proceed|continue|yes|anyway)\b/i
+const down = (label) => DOWN.test(label) && !GOES.test(String(label).replace(/\b(?:don['’]t|do not|not|never|without) \w+/gi, ''))
+export const turnsDown = (q, o) => o.key === 'esc' || (!!q.roles?.deny && o.n === q.roles.deny) || down(o.label)
 
 // A question as an agent's own Chat has it (Console.jsx): one that lets something happen with all of what
 // it's about, open. Where some of that is missing (cut: the agent left it out, or it's longer than what's
 // read), only its No is answered there, and the rest in its Terminal, where all of it can be read.
-// (A "(y/n)" line and a shortcut's banner have nothing over them to tell where they start: as they are.)
+// A "(y/n)" line has nothing over it to tell where what it's about starts: every line over it is shown, and
+// it's the same there, only its No. (A shortcut's banner, a subagent's that waits, as it is.)
 export function inChat(q) {
+  const no = (o) => down(o.label)
+  if (q?.over) return { ...q, context: q.over.join('\n'), full: true, terminal: true, options: q.options.map((o) => (no(o) ? o : { ...o, terminal: true })) }
   if (!lets(q) || q.shortcuts) return q
-  const no = (o) => DOWN.test(o.label)
   const off = q.cut && !q.terminal ? { terminal: true, options: q.options.map((o) => (no(o) ? o : { ...o, terminal: true })) } : {}
   return { ...q, ...(q.roles ? {} : { context: q.shows?.text || aboutOf(q), full: true }), ...off }
 }

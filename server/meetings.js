@@ -45,6 +45,7 @@ import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
 import * as trash from './trash.js'
+import { undoable } from './undoonce.js'
 import * as aiConsent from './aiconsent.js'
 import { ofModel } from '../shared/aiproviders.js'
 import { diff as listDiff } from '../shared/listdelta.js'
@@ -1995,11 +1996,21 @@ export function removeSection(id, i) {
   const list = [...(m.sections || [])]
   const s = list[Number(i)]
   if (!s) throw new Error('No such section')
+  const notes = () => readText(path.join(dirOf(id), 'notes.md'))
+  const was = { sections: m.sections, notes: notes() }
   heading(id, s.title, null)
   list.splice(Number(i), 1)
   patchMeta(id, { sections: list.length === 1 && list[0].t === 0 && /^Section 1$/.test(list[0].title) ? [] : list })
   resave(id, 2000)
-  return { ok: true, sections: meta(id).sections }
+  const left = { sections: JSON.stringify(meta(id).sections), notes: notes() }
+  // Back: all of them as they were; changed meanwhile, this one among them by its time. Its heading in
+  // your notes too, unless you've written in them since.
+  return undoable({ ok: true, sections: meta(id).sections }, () => {
+    const now = meta(id).sections || []
+    patchMeta(id, { sections: JSON.stringify(now) === left.sections ? was.sections : [...now, s].sort((a, b) => a.t - b.t) })
+    if (was.notes !== left.notes && notes() === left.notes) writeFileAtomic(path.join(dirOf(id), 'notes.md'), was.notes)
+    resave(id, 2000)
+  })
 }
 
 // ---------- Folders and the archive ----------
@@ -2833,9 +2844,12 @@ async function comeBack(e, dir) {
     if (fs.existsSync(path.join(dirOf(id), 'meeting.json'))) {
       id = `${e.data.id}-${crypto.randomBytes(3).toString('hex')}`
       trash.note(e.id, { as: id })
+    }
+    if (id !== e.data.id) {
       const m = readJSON(path.join(from, 'meeting.json'), {})
-      writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
-    } else if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
+      if (m.id !== id) writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
+    }
+    if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
     trash.move(from, dirOf(id))
   }
   metas.delete(id); heardLines.delete(id)
@@ -3154,7 +3168,7 @@ export function removeCapture(id, cid) {
   const notes = readText(path.join(dirOf(id), 'notes.md'))
   const left = withoutPicture(notes, c.file)
   const e = trash.put('picture', { title: c.note || '', data: { meeting: id, of: m.title, capture: c, n: m.captures.indexOf(c), files, ...(left !== notes ? { notes, left } : {}) } })
-  pictureGone(e)
+  trash.orNot(e, pictureGone)
   return { ok: true, kept: e.id }
 }
 const withoutPicture = (notes, file) => notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
@@ -3166,8 +3180,9 @@ function pictureGone(e) {
     const f = path.join(dirOf(id), 'notes.md')
     const notes = readText(f)
     const left = withoutPicture(notes, c.file)
-    if (left !== notes) writeFileAtomic(f, left)
     resave(id, 3000)
+    // (Deleted by now: your notes, when they can't be written just now, are done at the next start.)
+    try { if (left !== notes) writeFileAtomic(f, left) } catch (err) { console.log(`Meeting ${id}: a picture deleted is still in its notes (${err.code || 'no code'}): the next start does that.`); return }
   }
   trash.finished(e.id)
 }
@@ -3178,7 +3193,7 @@ export function trashHome(e) {
   const x = waitingFor(e.data.meeting)
   throw Object.assign(new Error(x ? `Restore "${x.title}" first: it was in that meeting.` : `It can't be put back: the meeting it was in, "${e.data.of || 'Meeting'}", is gone.`), { status: 409, code: 'parts' })
 }
-const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
+const { putBackIn } = trash
 trash.register('picture', {
   root: () => TRASH,
   files: (e) => e.data.files.map((f) => ({ from: path.join(dirOf(e.data.meeting), f), to: path.basename(f) })),
@@ -3371,7 +3386,7 @@ export function removeLink(id, lid) {
   // A copy kept here goes (to Recently Deleted: trash.js); a file somewhere else stays where it is.
   const copy = l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep) && fs.existsSync(l.path) ? path.basename(l.path) : null
   const e = trash.put('file', { title: l.name || l.title || l.url || '', data: { meeting: id, of: m.title, link: l, n: m.links.indexOf(l), copy } })
-  linkGone(e)
+  trash.orNot(e, linkGone)
   return { ok: true, kept: e.id }
 }
 function linkGone(e) {

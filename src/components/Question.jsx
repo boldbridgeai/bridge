@@ -15,8 +15,9 @@ import { shown as seen } from '../../shared/unseen.js' // (what wouldn't show as
 // past its "?" ("…one you trust? (Like your own code…"): up to the "?".
 function asked(q) {
   if (q.kind !== 'menu') return ''
+  if (q.shortcuts) return q.line || ''
   const lines = [...(q.ask || [])].reverse()
-  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || (q.shortcuts ? lines.at(-1) || '' : '')
+  return lines.find((l) => /\?\s*$/.test(l)) || (q.arrows && lines.map((l) => /^(.*?\?)\s/.exec(l)?.[1]).find(Boolean)) || ''
 }
 
 // The keys for an answer: an explicit shortcut key (e.g. ctrl+k), its number, or in a menu without
@@ -97,6 +98,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
   // An answer that lets something happen waits until all of what it's about has been on show, however it's
   // given (a click, a number, Enter); one that turns it down never does.
   const [shownAll, setShownAll] = useState(null)
+  const yes = lets(q) && q.options.some((o) => !o.terminal && !turnsDown(q, o)) // (one that's given here)
   const waits = lets(q) && !!q.context && shownAll !== q.context
   const held = (o) => waits && !turnsDown(q, o)
   // (Its No with what to do instead, where its prompt takes that: tab Amend.)
@@ -128,7 +130,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
   return (
     <div className="qcard">
       <Tabs tabs={q.tabs} send={send} />
-      {q.context && <Context text={q.context} full={!!q.full || lets(q)} onSeen={lets(q) ? setShownAll : null} />}
+      {q.context && <Context text={q.context} full={!!q.full || lets(q)} onSeen={yes ? setShownAll : null} />}
       {q.step && <div className="muted small">{t('Question {n} of {total}', { n: q.step.at, total: q.step.of })}</div>}
       {(q.title || asked(q)) && <div className="q-title">{seen(q.title || asked(q))}</div>}
       {q.write && (
@@ -137,6 +139,8 @@ export default function Question({ q, send, busy, keysIn = null }) {
           <button className="btn primary" disabled={busy || !text.trim()}>{t('Send')}</button>
         </form>
       )}
+      {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
+      {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       <div className={`q-options ${q.multi ? 'multi' : ''}`}>
         {q.options.map((o) => (
           <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal || held(o)} onClick={() => send(pickKeys(q, o), o.label)}
@@ -147,8 +151,6 @@ export default function Question({ q, send, busy, keysIn = null }) {
         ))}
       </div>
       {keysIn && !touch && !q.multi && !q.terminal && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
-      {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
-      {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       {no && (
         <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w) { send(amendKeys(q, no, w), t('No: {text}', { text: w })); setInstead('') } }}>
           <input value={instead} onChange={(e) => setInstead(e.target.value)} placeholder={t('Or say what to do instead…')} disabled={busy} aria-label={t('What to do instead')} />

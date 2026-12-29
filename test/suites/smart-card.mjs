@@ -28,6 +28,7 @@ import { asItem } from '../../shared/focus.js'
 
 const { ok, skip, done } = checks('smart-card')
 const require = createRequire(import.meta.url)
+const { PANEL } = require(path.join(ROOT, 'desktop', 'overapps.js')) // (a panel on a Mac only)
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
 // ---------- its rules ----------
@@ -214,7 +215,8 @@ await part('a long command', async () => {
   ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and is taken`)
   await c.ctx.close()
   const s = await cardPage('push' in STATES ? 'push' : 'needs')
-  ok(!(await s.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).isDisabled()), `${which}: a short one, all on show, needs no scrolling`)
+  // (Measured once it's drawn.)
+  ok(!!(await until(async () => !(await s.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).isDisabled()), 5000, 50)), `${which}: a short one, all on show, needs no scrolling`)
   await s.ctx.close()
   const x = await cardPage('cut')
   await settled(x.p)
@@ -624,7 +626,7 @@ await part('the window behind it', async () => {
   let stopped = 0
   for (const to of ['will-navigate', 'will-redirect']) log.win.emit(to, { preventDefault: () => { stopped++ } })
   ok(stopped === 2, 'its window goes to no other page, not by a redirect either', stopped)
-  ok(!!cold && log.fails === 0 && log.win.opts.show === false && log.win.opts.frame === false && log.win.opts.type === 'panel' && log.win.opts.webPreferences.sandbox === true, 'a click with nothing made ready opens it all the same: a panel with no frame', { cold, fails: log.fails })
+  ok(!!cold && log.fails === 0 && log.win.opts.show === false && log.win.opts.frame === false && log.win.opts.type === PANEL.type && log.win.opts.webPreferences.sandbox === true, 'a click with nothing made ready opens it all the same: a panel with no frame', { cold, fails: log.fails })
   const B = log.win.bounds
   ok(B.x === 700 + 16 - 192 && B.y === 25 && B.width === 384 && B.height > 300 && B.height <= 875 + 28, 'under the icon, its size the card\'s', B)
   log.win.emit('blur')
@@ -731,7 +733,8 @@ await part('the window behind it', async () => {
   log.win.emit('blur')
   const made = log.made
   later = 24 * 3600_000; look()
-  ok(madeBy.join() === 'false,false,true' && first?.clear < 150 && card.window() && log.made === made, 'kept ready: not made as the app starts, there by itself after, open at once on the first click, and still there a day later', { madeBy, first, made: [made, log.made] })
+  // (At once: one click, so on a slow computer under half of what it took from nothing.)
+  ok(madeBy.join() === 'false,false,true' && first?.clear < Math.max(150, cold.clear / 2) && card.window() && log.made === made, 'kept ready: not made as the app starts, there by itself after, open at once on the first click, and still there a day later', { madeBy, first, cold: cold.clear, made: [made, log.made] })
   log.win.emit('render-process-gone')
   later += 60_000; look(); const again = !!card.window()
   later += 11 * 60_000; look()
@@ -911,6 +914,8 @@ else {
       const E = (fn, arg) => el.evaluate(fn, arg)
       const S = STATES.needs
       await E((_e, needs) => { globalThis.needsFixture = needs }, S.needs)
+      // (Its page asks for the same itself: the kit's own answer, no agents, had it on its first day.)
+      await el.context().route(/\/api\/(needs-you|agent-map)(\?|$)/, (r) => r.fulfill({ json: /needs-you/.test(r.request().url()) ? S.needs : S.map }))
       await E(() => { globalThis.make('card', { platform: 'darwin', card: true }); globalThis.feed('card', { menuBar: true, calendar: null, next: [], recording: null, prompt: null, focus: false }) })
       const log = () => E(() => { const { win, card, ...c } = globalThis.cards.card; const { options, ...rest } = c; return { ...rest, options: { type: options?.type, focusable: options?.focusable, frame: options?.frame, sandbox: options?.webPreferences?.sandbox }, open: card.isOpen(), window: !!card.window(), bounds: card.window()?.getBounds() || null } })
       await until(() => E(() => globalThis.trayOf('card')?.title === '3'), 8000, 100)
@@ -938,7 +943,7 @@ else {
 
       await press(); await until(isUp, 4000, 10)
       const w = await log()
-      ok(w.options.type === 'panel' && w.options.frame === false && w.options.sandbox === true && w.bounds.width === 384 && w.bounds.x === 700 + 16 - 192 && w.bounds.y === 25, 'a panel with no frame, under the icon', w)
+      ok(w.options.type === PANEL.type && w.options.frame === false && w.options.sandbox === true && w.bounds.width === 384 && w.bounds.x === 700 + 16 - 192 && w.bounds.y === 25, 'a panel with no frame, under the icon', w)
       const words = await E(() => globalThis.cards.card.win.webContents.executeJavaScript("document.querySelector('.gcard').innerText"))
       ok(/Needs You\s*3/.test(words) && /Release notes/.test(words), 'with what needs you in it', words.slice(0, 200))
       await press()

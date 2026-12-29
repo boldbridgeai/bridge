@@ -6,12 +6,12 @@ import { Dialog } from '../meetings/tools.jsx'
 import { length } from '../meetings/recording.jsx'
 import { size } from '../meetings/video.jsx'
 import { say } from '../../settled.jsx'
-import { restoreKept, deleteKept } from './kept.js'
+import { restoreKept, deleteKept, botBack } from './kept.js'
 import './trash.css'
 
 // Recently Deleted (server/trash.js): what you deleted, newest first, kept 30 days: what it is, when
 // it was deleted, how much room it takes and how long it's kept, with Restore, Delete Now and Delete
-// All Now. At the end of Meetings (kinds: its own) and in Settings › Account & Backup (all of it).
+// All Now. A project's or a role's memory notes, which have a trash of their own, are listed with the rest. At the end of Meetings (kinds: its own) and in Settings › Account & Backup (all of it).
 // Delete Now is pressed twice (DeleteNow), as nothing brings it back; Delete All Now asks.
 // Only you see it (the Bridge AI app, or a phone kept there): elsewhere it says where.
 
@@ -20,6 +20,18 @@ const KINDS = {
   video: ['video', tx('Video of the screen')],
   picture: ['image', tx('Picture')],
   file: ['file', tx('File')],
+  dictation: ['wave', tx('Dictation')],
+  board: ['shapes', tx('Whiteboard')],
+  routine: ['repeat', tx('Routine')],
+  idea: ['bulb', tx('Idea')],
+  prompt: ['quote', tx('Saved prompt')],
+  pack: ['palette', tx('Design pack')],
+  widget: ['grid', tx('Widget on Home')],
+  reminder: ['bell', tx('Reminder')],
+  pointer: ['link', tx('Pointer')],
+  bot: ['bot', tx('Bot')],
+  botmemory: ['book', tx('Remembered by a bot')],
+  note: ['book', tx('Memory')],
 }
 export const MEETING_KINDS = ['meeting', 'video', 'picture', 'file']
 const ago = (iso) => (Date.now() - Date.parse(iso) < 60_000 ? t('just now') : fmtRelative(iso))
@@ -77,9 +89,9 @@ export default function RecentlyDeleted({ kinds = null }) {
   const bytes = items.reduce((n, x) => n + x.bytes, 0)
   const run = async (id, fn) => { setBusy(id); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(null) } }
   const nameOf = (x) => (x.kind === 'video' ? t('Video of {title}', { title: x.of || x.title }) : x.title || t(KINDS[x.kind]?.[1] || tx('Deleted')))
-  const restore = (x) => run(x.id, async () => { const r = await restoreKept([x.id]); say(t('{title} is back.', { title: x.kind === 'meeting' ? r.done[0].title : nameOf(x) })) })
+  const restore = (x) => run(x.id, async () => { const r = await restoreKept([x.id]); say(botBack(r.done[0]) || t('{title} is back.', { title: x.kind === 'meeting' ? r.done[0].title : nameOf(x) })) })
   const what = (x) => [
-    x.kind === 'meeting' ? (x.parts ? t('Combined meeting') : length(x.seconds)) : x.of && x.kind !== 'video' ? t('{what} in {title}', { what: t(KINDS[x.kind][1]), title: x.of }) : null,
+    x.kind === 'meeting' ? (x.parts ? t('Combined meeting') : length(x.seconds)) : x.kind === 'botmemory' ? t('Remembered by {bot}', { bot: x.of }) : x.kind === 'video' ? null : x.of ? t('{what} in {title}', { what: t(KINDS[x.kind][1]), title: x.of }) : t(KINDS[x.kind]?.[1] || tx('Deleted')),
     x.bytes ? size(x.bytes) : null,
     t('Deleted {when}, {left}', { when: ago(x.at), left: left(x.until) }),
   ].filter(Boolean).join(' · ')
@@ -101,7 +113,8 @@ export default function RecentlyDeleted({ kinds = null }) {
                 {x.kind === 'meeting'
                   ? <span className="muted small rd-line"><span>{what(x)}</span><span id={`${rows}${x.id}`} aria-hidden="true">{SAVED()}</span></span>
                   : <span className="muted small">{what(x)}</span>}
-                {x.with?.map((w, i) => <span key={i} className="muted small">{t('With {title}, the combined meeting it was in', { title: w.title })}</span>)}
+                {x.connect && <span className="muted small">{t('Its tokens are gone: once it\'s back, connect it again in its Settings.')}</span>}
+                {x.with?.map((w, i) => <span key={i} className="muted small">{t('Also brings back {title}, the combined meeting it was part of', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
                 <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>

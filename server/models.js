@@ -19,7 +19,7 @@ import path from 'node:path'
 import { adapter, modelsFor } from './agents.js'
 import { modelOf, locate } from './transcripts.js'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
-import { promptSafe, readsBox } from './promptsafe.js'
+import { promptSafe, readsBox, atQuestion } from './promptsafe.js'
 import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
 import * as llm from './llm.js'
@@ -599,7 +599,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       let before = new Set()
       try { before = new Set(screenLines(await rt.read(a.paneId, 40))) } catch { /* unreadable */ }
       const s = { model, effort, speed, what, asked, at: Date.now(), state: 'sent' }
-      const why = (now.asking?.status || now.status) === 'blocked' ? 'it waits on your answer'
+      const why = atQuestion(now) ? 'it waits on your answer'
         : holdFor(a.paneId, now, text) || (!readsBox(now.kind) && drafting(a.paneId) !== false ? DRAFTING : null)
       let out
       const held = (reason) => {

@@ -18,6 +18,8 @@ export function heldWhy(reason) {
   const s = String(reason || '')
   let m
   if (s === 'a question is waiting for your answer') return t('a question is waiting for your answer')
+  if (s === 'a question came up for your answer') return t('a question came up for your answer')
+  if (s === 'its screen can\'t be read just now') return t('its screen can\'t be read just now')
   if (s === 'a menu or dialog is open') return t('a menu or dialog is open')
   if ((m = /^"(.+)" is open$/.exec(s))) return t('"{title}" is open', { title: m[1] })
   if ((m = /^a menu is open \((.*)\)$/.exec(s))) return t('a menu is open ({hint})', { hint: m[1] })

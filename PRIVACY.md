@@ -186,9 +186,16 @@ to your notes folder stay there, marked deleted. Meanwhile it's in `~/.bridge-ai
 it isn't in lists, search,
 Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
 backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
-when what's past its 30 days goes, and every six hours while it runs. Elsewhere, a whiteboard you
-delete stays in the `.trash` folder beside your boards until you empty it, and a memory note you drop
-is kept 30 days. Dictations, your record of use, keys, sign-ins and devices go from the disk at once.
+when what's past its 30 days goes, and every six hours while it runs.
+
+The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
+recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
+reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
+memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
+whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
+the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
+your record of use, saved signatures, keys, sign-ins and devices.
 
 Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
 document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
@@ -289,7 +296,7 @@ gets no yes (after five minutes in which you haven't answered it or touched anyt
 all). Holding Talk listens only while you hold it. While the microphone is on, Bridge AI shows it: on
 Talk's card or screen, on Talk in the top bar, and, in the desktop app whenever its main window isn't in front (another app is, or an agent's own window), on a
 small card over what is; where that card can't be shown, a conversation doesn't open there or stops listening. The
-microphone is off while a meeting is being recorded (its recording paused too), while the screen is locked, while you dictate, or while Talk is held on another of your
+microphone is off while a meeting is being recorded (its recording paused too), while a call Bridge AI has noticed on this computer goes on (unless you press Talk Anyway), while the screen is locked, while you dictate, or while Talk listens for one question on another of your
 devices, as far as this computer knows of them, and a new conversation ends the one before it.
 
 What the microphone hears in a conversation goes to your computer as you say it (from a phone,
@@ -337,7 +344,7 @@ whether they were pasted, sent, typed or copied). It's kept for always unless yo
 year, and never leaves your computer (a paired phone shows it end-to-end encrypted, as it shows
 everything else). The recording itself is only kept if you turn on "Keep the recordings too".
 Settings › Voice & Meetings › Dictation turns the history off (then nothing new is kept) and deletes all of it;
-deleting one deletes it from the disk, not just from the list. A dictation refused because a
+deleting one keeps it in Recently Deleted for 30 days (see above), and Delete All takes everything off the disk at once. A dictation refused because a
 password field had the keyboard isn't kept.
 
 Memory keeps the names and terms from your meetings and dictations on your computer, in
@@ -457,7 +464,8 @@ on without being able to read; and Activity exports it only when you ask. A bot'
 settings and instructions are in the same folder, `~/.bridge-ai/bots/<bot>/`. Deleting a bot deletes
 its settings, its instructions and its own connections' tokens (a shared connection stays, for your
 other bots), and keeps its record, to look at and export in Settings › Bots, until the time it's kept
-for runs out. If you also delete its activity history, its record keeps only that it was deleted,
+for runs out. Its settings, instructions and memory (never its tokens) wait in Recently Deleted for 30
+days, unless you take them out of there sooner; restored, it's paused until you connect it again. If you also delete its activity history, then or later, what people said to it goes from Recently Deleted too and its record keeps only that it was deleted,
 when and by whom. An app stays in Slack until you delete it there; so does a bot's own app after you
 move it to the shared connection, which deletes its tokens here.
 
@@ -495,7 +503,7 @@ about the bot itself, a channel or a person, each from its answers, your edits t
 someone telling it "remember that…", and each kept only once you keep it (unless you chose straight
 away). Settings › Bots › Memory shows, edits and deletes every one; only kept ones go with a question
 to its agent, and only the bot's, that channel's and that person's. Someone who says "!forget me" has
-what it remembers about them deleted, their words in its record blanked (each replaced by a hash,
+what it remembers about them deleted (from Recently Deleted too), their words in its record blanked (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
 they were in deleted; that they asked something, and when, stays in the record.
 
@@ -835,18 +843,25 @@ It stays on your own computers unless you press one of these:
     report of their own, made on that account and no other, also when it's at its limit. A conversation is
     in one only when it's certain whose it is: by the account it ran on or, for an agent with one sign-in for
     all your spaces (Codex, often; Antigravity, Grok, one of your own), by every space it was ever in, when
-    Bridge AI has seen it from its beginning. One that was in spaces or on accounts of both, or that nothing
-    tells, is in neither, and the page says how many there are. Which spaces each conversation was in is kept
-    in `activity.json`, by their names, on your computer.
+    Bridge AI has seen it from its beginning to its end. One that was in spaces or on accounts of both, that
+    went on while Bridge AI was closed, or that nothing tells, is in neither, and the page says how many there
+    are. Which spaces each conversation was in, the accounts those were on then, and when Bridge AI wasn't
+    looking are kept in `activity.json`, by the spaces' names, on your computer.
+  - **When that changes.** Put a space on another account, and what was said in it before goes into no report,
+    and what's said there from then on into that account's. With no space left on an account of its own,
+    there's one report made from everything, on the account new agents start on. The page says what moves, and
+    nothing is sent, by your press or each week, until you've looked at it and written the report again.
   - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
     agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
     Record doesn't delete those.
   - **By itself**, nothing is sent, unless you turn on Bring It Up to Date Each Week. That uses the same models
     as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
   - What comes back is checked on your computer. A sentence that names a person Bridge AI knows of, or says
-    anything about someone's character, health, family, pay or work, isn't shown, nor a rule about approving,
-    pushing, keys or sending something somewhere, or that lets an agent do more without asking, nor anything with a web address, a command, something to
-    install or delete, or a password asked for.
+    anything about someone's character, health, family, pay or work, isn't shown, nor a rule that has an
+    agent push, send something somewhere or use a key, or that lets it do more without asking, nor anything
+    with what looks like a web address (a name with a dot in it that doesn't end as a file does), a command,
+    something to install or delete, or a password asked for. A name that could be a file's or an address, such
+    as `setup.sh`, is shown when it's in the conversation the point is from, and is never a link.
 
   Your minutes and weeks aren't in any of it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.

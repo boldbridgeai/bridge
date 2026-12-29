@@ -1531,6 +1531,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .msg.queued .msg-time { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; opacity: 1; }
 .msg.queued .link { margin-left: 6px; }
 .msg.queued .queued-failed { color: var(--critical); text-align: right; }
+.msg.queued .queued-anyway { flex-basis: 100%; font-size: 11px; text-align: right; }
 .queued-edit { display: block; width: 100%; min-height: 3em; resize: vertical; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; line-height: 1.5; padding: 0; }
 .app.narrow .msg.queued .link { min-height: 40px; min-width: 40px; padding: 0 6px; }
 .app.narrow .queued-edit { font-size: 16px; }
@@ -2768,7 +2769,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-other input:focus { outline: none; border-color: var(--accent); }
 @media (pointer: coarse) { .q-other input, .q-other .btn { min-height: 40px; } }
 .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.q-keys { margin: 0; }
+.q-keys, .q-note { margin: 0; }
 /* Continue, under a reply that asks whether to carry on (Console.jsx asksToGoOn). */
 .chat-carry { align-self: flex-start; }
 /* A question Codex asked while it works (AskCard.jsx), and its line over the Terminal tab's keys */
@@ -2801,7 +2802,7 @@ button.ue-row:hover { background: var(--pane-2); }
   --pane: var(--chrome-fill); --pane-2: var(--chrome-fill-2); --pane-3: var(--chrome-fill-3);
   --shadow: none; color: var(--ink);
 }
-:root[data-chrome] :is(.rail .menu, .topbar .menu, .hs-menu, .ws-tab.main, .ws-tab.side, .update-pop, .tour-card, .acct-pop, .rec-menu, .status-pop, .today-moved) {
+:root[data-chrome] :is(.rail .menu, .topbar .menu, .hs-menu, .ws-tab.main, .ws-tab.side, .update-pop, .tour-card, .acct-pop, .rec-menu, .status-pop) {
   --ink: var(--root-ink); --ink-2: var(--root-ink-2); --ink-3: var(--root-ink-3);
   --line: var(--root-line); --line-2: var(--root-line-2);
   --pane: var(--root-pane); --pane-2: var(--root-pane-2); --pane-3: var(--root-pane-3);
@@ -4219,6 +4220,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 599px) {
   .app.narrow .topbar:has(.rec-pill) .mark { display: none; }
   .app.narrow .topbar:has(.rec-pill, .card-btn.rec) .mc-name { max-width: none; }
+  /* (Talk waits while a meeting records; it's in the card meanwhile.) */
+  .app.narrow .topbar:has(.card-btn.rec) .pt-btn:not(.on) { display: none; }
 }
 @media (max-width: 359px) {
   .app.narrow .topbar .mark, .app.narrow .mc-chip > .mc-caret { display: none; }

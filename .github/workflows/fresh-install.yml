@@ -22,7 +22,8 @@
 #   how often it ends badly (what's too rare for one run to show).
 # Weekly too, and by hand on its own (Only these machines: Menu bar card): the menu bar's card from the
 # branch it's run on, opened by a real click on a Mac's menu bar (scripts/realcard.mjs), with how long
-# that takes and what the window kept ready costs in memory. It installs no release.
+# that takes and what the window kept ready costs in memory; by hand, on the kind of Mac picked (On this
+# Mac). It installs no release.
 name: Fresh install
 
 on:
@@ -58,6 +59,11 @@ on:
         type: choice
         options: [all, macOS, Windows, Linux, 'Windows installer, over and over', 'Menu bar card']
         default: all
+      mac:
+        description: On this Mac (Menu bar card; GitHub can be short of one kind)
+        type: choice
+        options: [macos-15, macos-15-intel, macos-26]
+        default: macos-15
       times:
         description: How many times (Windows installer, over and over)
         default: '25'
@@ -1554,10 +1560,10 @@ jobs:
   # The menu bar's card in a real window, which no other test opens: in a pull request's its icon is a
   # stand-in, and nothing clicks it. The app is this branch's, run as it is here, not a release.
   mac-card:
-    name: Menu bar card (macOS 15)
+    name: Menu bar card (${{ inputs.mac || 'macos-15' }})
     needs: release
     if: ${{ !inputs.build && (inputs.only == 'Menu bar card' || github.event_name == 'schedule') }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 45
     env:
       OUT: ${{ github.workspace }}/out

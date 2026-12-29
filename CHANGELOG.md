@@ -57,16 +57,24 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Meetings** opens with your meetings on the first screen: search, Ask and Since last time share a row.
 - **On a phone**, the meeting view you're on always shows its name.
 - **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
-- **Recently Deleted**: meetings you delete, and videos, pictures and files you take out of one, are kept for 30 days. Restore puts them back as they were. Delete Now, pressed a second time as Delete for Good, removes them at once.
+- **Recently Deleted**: what you delete is kept for 30 days: meetings, and the videos, pictures and files in them, dictations, whiteboards, routines, ideas, prompts, design packs, widgets, reminders, pointers, notes, and bots with their memory. Restore puts it back as it was. Delete Now, pressed a second time as Delete for Good, removes it at once.
+- **Undo** is also offered after smaller things: clearing something from Needs You, taking a file or an agent off a list, ticking an action item, and taking back a message that waits to be sent.
+- **A bot restored from Recently Deleted** that had its own app comes back paused, to connect again. Its tokens are deleted with it. One that would be on a shared connection it wasn't on before is paused too, and says which.
+- **`!forget me`** also deletes what a bot's owner had already deleted about that person, and says when something couldn't be deleted. Deleting a bot's activity history also deletes what its helpers were asked and said from Bridge AI's record of them.
 - **A file linked to a meeting by its path** can't be one from Bridge AI's own folder or the folders that hold your keys, and those folders can't be Places.
 - **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
 - **One card under Bridge AI's icon in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. Start Recording is there at all times and is Stop Recording while a meeting is recorded. A right-click opens the menu as before. On a phone, the icon at the top left opens the same card.
+- **Bridge AI keeps its Dock icon and its menus** on a Mac when dictation, Ask From Any App, the floating meeting card or another small window opens over other apps.
 - **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
 - **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
+- **A message to an agent that's waiting for your answer** is held until you've answered, for the questions Bridge AI knows, and Chat says so. It could be taken for a yes. **Send Anyway** sends one that's held where Chat has no card for the question, in the app or on your phone.
+- **In Chat, a (y/n) question** shows the lines above it. No is answered there, Yes in the Terminal. Antigravity CLI's commands in Alt-Screen are approved in the Terminal too.
+- **What you've read to the end** in Chat stays read while a clock or a spinner on the agent's screen changes.
+- **A bot's change too long to show whole** can't be approved in Needs You: ask the bot for smaller parts.
 - **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
 - **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
-- **Talk pauses** while you dictate or a meeting is recorded, and says so. What it reads aloud isn't taken for your words.
+- **Talk pauses** while you dictate, a meeting is recorded or another app is on a call, and says so. On a call, Talk Anyway goes on, and what it's about to send then waits for Send now. What it reads aloud isn't taken for your words.
 - **Talk's small card over other apps** shows that it's listening, with End.
 - **On a phone**, Talk is at the top of every tab and opens a screen of its own. It asks one thing at a time. Pulled down, it goes on in a small bar.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
@@ -87,6 +95,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
 - **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
 - **While an agent has the screen**, what's done only with someone at the computer (Full Access, setting up an agent) isn't done from a phone over Tailscale either, nor for a program that says it's one of your devices, nor from a phone you haven't kept yet. A phone you keep goes on as before.
+- **Adding an MCP server** waits for someone at the computer while an agent has the screen.
 - **In a browser tab**, what only you can do offers Open in Bridge AI.
 
 ## 3.31.0-beta.2

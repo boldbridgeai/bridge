@@ -147,7 +147,7 @@ await part('what else is listening', async () => {
   at += 9000
   l.dictating('mic-one-page', true)
   at += 9000
-  ok(l.now() === 'dictation', 'for as long as it says so')
+  ok(l.now() === 'dictation' && l.since() === 1000, 'for as long as it says so, since it began', l.since())
   for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, true)
   for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, false)
   ok(l.now() === 'dictation', 'sixty others coming and going: it isn\'t forgotten for them')
@@ -1142,6 +1142,8 @@ try {
     ok(!(await f.locator('.pt, .pt-bar, .talk-card[data-state]').count()) && !(await kit.api('/fleet')).talking, 'Talk tapped on a phone: it listens for one thing, and no conversation opens', [await f.locator('.pt, .pt-bar, .talk-card[data-state]').count(), (await kit.api('/fleet')).talking])
     await f.locator('.topbar .pt-btn, .talk-card .talk-btn').first().tap()
     ok(!!(await until(() => chiefGot().slice(n1).find((x) => x.text.startsWith('(Said out loud) Is anything blocked')), 20000, 200)), 'tapped again: that goes to the Chief of Staff', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
+    const line = () => f.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')
+    ok(!!(await until(async () => /Tap Talk to ask one more thing/.test(await line()), 20000, 100)), 'answered: the card says how to ask again, with no word of a conversation', await line())
     const talk = await f.evaluate(async () => (await (await fetch('/api/config')).json()).talk)
     const post = (path) => f.evaluate(async (u) => { const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"open":true,"first":true}' }); return [r.status, (await r.json().catch(() => ({}))).code] }, path)
     const asked = [await post('/api/talk/quick/conv-phone-1'), await post('/api/talk/turn/conv-phone-1/t1')]

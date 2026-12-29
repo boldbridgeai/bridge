@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomic } from './paths.js'
+import { putBackIn, waiting, purge, uncleared, sweep } from './trash.js'
 
 export const TEXT_MAX = 500
 const MAX_ITEMS = 2000
@@ -95,10 +96,13 @@ export function makeMemory(dir) {
     const d = load()
     const x = find(id)
     if (!x) throw Object.assign(new Error('That isn\'t in its memory any more'), { status: 404 })
-    d.items = d.items.filter((y) => y !== x)
-    save()
+    const was = d.items
+    d.items = was.filter((y) => y !== x)
+    try { save() } catch (e) { d.items = was; throw e }
     return x
   }
+  // One deleted, back where it was (trash.js).
+  function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
   // A person's items, all gone (their !forget me): what went.
   function forgetPerson(personId) {
     const d = load()
@@ -109,7 +113,19 @@ export function makeMemory(dir) {
   // What's given with a question: kept items only, the bot's, this channel's and this person's.
   const given = ({ channel = null, person = null } = {}) => load().items.filter((x) => x.state === 'kept' && (x.kind === 'bot' || (x.kind === 'channel' && x.of === channel) || (x.kind === 'person' && x.of === person)))
   const ofPerson = (personId, { kept = true } = {}) => load().items.filter((x) => x.kind === 'person' && x.of === String(personId) && (!kept || x.state === 'kept'))
-  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
+  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
+}
+
+// And out of Recently Deleted: what a bot remembered of them that you had deleted. -> how many went, and
+// how many are still on this computer (left): not deleted, or deleted before with their files still here.
+export async function forgetDeleted(bot, person) {
+  const theirs = (e) => e.data.bot === bot && e.data.item?.kind === 'person' && e.data.item.of === String(person)
+  const here = () => waiting('botmemory').filter(theirs).length + uncleared('botmemory', theirs)
+  const was = here()
+  for (const e of waiting('botmemory').filter(theirs)) { try { await purge(e.id) } catch { /* counted below */ } }
+  if (here()) await sweep()
+  const left = here()
+  return { gone: Math.max(0, was - left), left }
 }
 
 // ---------- In To Keep (3.30.0, BR-300) ----------

@@ -157,7 +157,7 @@ import { makeTasks } from './chieftasks.js'
 import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
-import { makeMemory } from './botmemory.js'
+import { makeMemory, forgetDeleted } from './botmemory.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -1333,8 +1333,10 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return say(text)
     }
     if (cmd === 'forget me') {
-      const r = forgetPerson(id, q.from, { by: q.from?.name || q.from?.id || 'them' })
-      return say(`Done: I've deleted what I remembered about you (${r.memory} ${r.memory === 1 ? 'thing' : 'things'}), and your words in my record are blanked. That we talked stays in it.`)
+      const r = await forgetPerson(id, q.from, { by: q.from?.name || q.from?.id || 'them' })
+      const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`
+      if (r.left) return say(`Not all of it: I couldn't delete ${things(r.left)} I remembered about you just now. Say !forget me again in a while. The rest is deleted (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
+      return say(`Done: I've deleted what I remembered about you (${things(r.memory)}), and your words in my record are blanked. That we talked stays in it.`)
     }
     return say(`I don't know "!${cmd}". Say !help for what I can do.`)
   }
@@ -1410,11 +1412,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // !forget me: their memory deleted, their words in the record blanked (the record that an exchange
   // happened stays, and the chain still holds), the transcripts of conversations they were in and
   // the files they sent deleted; what it did is itself in the record.
-  function forgetPerson(id, person, { by }) {
+  async function forgetPerson(id, person, { by }) {
     const b = bots.get(id)
     const pid = person?.id
     if (!b || !pid) return { memory: 0, events: 0, transcripts: 0 }
     const gone = b.memory.forgetPerson(pid)
+    const waited = await forgetDeleted(id, pid) // (and of what you had deleted: trash.js)
+    const memory = gone.length + waited.gone, left = waited.left ? { left: waited.left } : {}
     const ctx = b.people.forget(pid)
     const convs = new Set([...b.st.questions.values()].filter((x) => x.from?.id === pid || x.more.some((y) => y.person?.id === pid)).map((x) => x.conv))
     const qs = [...b.st.questions.values()].filter((x) => convs.has(x.conv))
@@ -1435,9 +1439,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     })
     b.st = fresh()
     for (const e of b.trace.events()) apply(b.st, e)
-    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory: gone.length, context: ctx.kept + ctx.proposed, events, transcripts, by })
+    record(id, 'forgotten', { person: { id: pid, name: person.name || null }, memory, ...left, context: ctx.kept + ctx.proposed, events, transcripts, by })
     changed()
-    return { memory: gone.length, events, transcripts }
+    return { memory, ...left, events, transcripts }
   }
 
   // ---------- Running context ----------
@@ -4498,6 +4502,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const b = bots.get(id)
     if (!b) return
     const months = b.trace.clear()
+    delegate.scrub?.([...b.st.questions.values()].flatMap((x) => x.runs.map((r) => r.helper)).filter(Boolean)) // (what each was asked and said, as for !forget me)
     botwrite.prune(writesDir(id))
     b.st = fresh()
     record(id, 'trace.deleted', { months, all: true, by: doer(), ...(device ? { device } : {}), why })
@@ -4758,6 +4763,15 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       edit: (id, mid, text, o = {}) => memoryAct(id, mid, 'edit', { ...o, text }),
       remove: (id, mid, o = {}) => memoryAct(id, mid, 'drop', o),
       widen: (id, mid, o = {}) => memoryAct(id, mid, 'widen', o),
+      // One you deleted, put back (index.js, trash.js): in its record as kept again.
+      putBack(id, item, n, who) {
+        const b = bots.get(id)
+        if (!b?.channel) throw Object.assign(new Error('That bot isn\'t here any more'), { status: 409 })
+        if (b.memory.get(item.id)) return
+        b.memory.putBack(item, n)
+        record(id, 'memory.kept', { item: pub(item), ...who, via: 'app' })
+        changed()
+      },
       // Brought in with a bot from another computer: kept as they were there.
       bring(id, items) {
         const b = bots.get(id)
@@ -4806,13 +4820,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     },
     undoWrite,
     // The whole diff of a change that waits for you (its view has the start of it): the one kept beside
-    // the record, or null when it isn't there any more.
+    // the record, or null when it isn't there any more. cut: longer than what's kept, so it's never all of it.
     changeDiff(qid) {
       for (const b of bots.values()) {
         const c = b.st.questions.get(String(qid || ''))?.change
         if (!c) continue
         const d = c.diffFile ? b.trace.readKept(c.diffFile)?.toString('utf8') ?? null : null
-        return d && d.length >= changes.DIFF_MAX ? `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})` : d
+        if (d == null) return null
+        return d.length >= changes.DIFF_MAX ? { diff: `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})`, cut: true } : { diff: d }
       }
       return null
     },

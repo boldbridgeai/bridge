@@ -13,7 +13,7 @@
 //   code only; commit and push are in view under it.
 //   Narrow: at 1100 and 920 the sidebar folds and both fit; with the sidebar opened again at 920,
 //   Changes goes and the chat stays, and pressed there it has the chat's place, with the way back.
-//   Today: beside the page or Home, closed by its button; "Today is here now" once, for someone who
+//   Today: beside the page or Home, closed by its button; "Today has moved here" once, for someone who
 //   had the strip, never for someone new.
 //   A phone: its views as they were. Settings has no Layout, nor does its search.
 import fs from 'node:fs'
@@ -187,10 +187,14 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { store: { 'cc-layout': { railW: 232, railOpen: true, dockW: 380, dockMin: false, max: null } } })
     const today = p.locator('.topbar .meet-chip')
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await openAgent(p, shop)
-    ok(await p.locator('.today-moved').innerText().catch(() => '') === 'Today is here now', 'someone who had the strip is told where Today went')
+    ok(await p.locator('.today-moved').innerText().catch(() => '') === 'Today has moved here', 'someone who had the strip is told where Today went')
     await shot(p, `${tag}right-side-moved`)
-    const lum = await p.locator('.today-moved button').evaluate((el) => { const n = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[3], (d[0] * 0.21 + d[1] * 0.72 + d[2] * 0.07) / 255] }; const g = getComputedStyle(el); return [n(g.backgroundColor), n(g.color)] })
-    ok(lum[0][0] === 255 && Math.abs(lum[0][1] - lum[1][1]) > 0.5, 'in words that can be read, whatever the theme makes of the top bar', lum)
+    const said = await p.evaluate(() => { const r = (q) => document.querySelector(q)?.getBoundingClientRect(); const m = r('.today-moved'); const bar = r('.topbar'); const tab = r('.ws-tabs'); return { in: !!m && m.top >= bar.top && m.bottom <= bar.bottom, clear: !!tab && document.elementsFromPoint(m.left + m.width / 2, tab.top + tab.height / 2).every((e) => !e.closest('.topbar')) } })
+    ok(said.in && said.clear, 'in its button\'s own words: nothing lies over the tabs under it', said)
+    await p.setViewportSize({ width: 920, height: 800 }); await p.waitForTimeout(500)
+    ok(await today.evaluate((e) => e.innerText.trim()).then((x) => x === '' || x === 'Today' || x === 'Today has moved here') && await p.evaluate(() => { const b = document.querySelector('.topbar'); return b.scrollWidth <= b.clientWidth }), 'and the bar still fits a narrow window', await today.innerText())
+    await shot(p, `${tag}right-side-moved-920`)
+    await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(500)
     await today.click(); await p.locator('#today').waitFor({ timeout: 5000 })
     ok(await today.getAttribute('aria-expanded') === 'true' && await main(p).isVisible() && !(await p.locator('.today-moved').count()), 'its button opens it beside the chat, and the line is gone')
     await today.click(); await p.waitForTimeout(200); ok(!(await p.locator('#today').count()), 'and closes it')

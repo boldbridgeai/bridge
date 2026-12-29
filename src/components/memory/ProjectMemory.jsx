@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
+import { did } from '../../undo.js'
 import { t } from '../../i18n/index.js'
 import Harness from './Harness.jsx'
 import ObsidianSkills from './ObsidianSkills.jsx'
@@ -40,7 +41,8 @@ export default function ProjectMemory({ id, note = null, add = null, keep, onToK
     }),
     drop: (n) => act(async () => {
       await api(noteUrl(n), { method: 'DELETE' })
-      setDone({ text: t('Dropped "{title}".', { title: n.title }), undo: () => act(() => api(`${noteUrl(n)}?undo=1`, { method: 'DELETE' })), ms: 15_000 })
+      const text = t('Dropped "{title}".', { title: n.title })
+      setDone({ text, undo: did({ text, back: t('{title} is back.', { title: n.title }), undo: async () => { setDone(null); try { await api(`${noteUrl(n)}?undo=1`, { method: 'DELETE' }) } finally { after() } } }, { quiet: true }), ms: 15_000 })
     }),
   }
   const p = data?.project

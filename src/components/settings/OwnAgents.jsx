@@ -6,6 +6,7 @@ import { More } from './Advanced.jsx'
 import { checkOwn, lineOf, NAME_MAX } from '../../../shared/ownagents.js'
 import { t } from '../../i18n/index.js'
 import './ownagents.css'
+import { undoable } from '../../undoable.js'
 
 // Settings › Agents & Models › Agents › Your Own Agents: any agent CLI by its name, the command that
 // starts it, how its first message goes in and, if it can, how it picks up its last conversation
@@ -96,7 +97,7 @@ export default function OwnAgents({ list, names, problems = [], herdr, win, busy
   }
   const remove = async (a) => {
     setMsg(null)
-    try { await api(`/agents/own/${encodeURIComponent(a.kind)}`, { method: 'DELETE' }); setRemoving(null); onChanged() } catch (e) { setMsg({ error: e.message }) }
+    try { await undoable(() => api(`/agents/own/${encodeURIComponent(a.kind)}`, { method: 'DELETE' }), { text: t('Removed {name}.', { name: a.label }), back: t('{title} is back.', { title: a.label }), changed: () => { setRemoving(null); onChanged() } }) } catch (e) { setMsg({ error: e.message }) }
   }
   const editing = list.find((a) => a.kind === open)
   const takenFor = (kind) => names.filter((n) => n !== list.find((a) => a.kind === kind)?.label)

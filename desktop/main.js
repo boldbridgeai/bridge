@@ -32,6 +32,7 @@ const cardDesk = require('./card.js')
 const macModeDesk = require('./macmode.js')
 const talkKeyDesk = require('./talkkey.js')
 const { makeTalkCard } = require('./talkcard.js')
+const { PANEL, overApps } = require('./overapps.js')
 const cuKeyDesk = require('./cukey.js')
 const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
@@ -1229,12 +1230,12 @@ async function showTile(pane) {
   // System Settings.
   const w = new BrowserWindow({
     width: W, height: H, x: Math.round(area.x + (area.width - W) / 2), y: Math.round(area.y + area.height - H - 28),
-    type: 'panel', frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    ...PANEL, frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: `${APP_NAME}: allow access`,
     webPreferences: { preload: path.join(__dirname, 'tile-preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
   w.setAlwaysOnTop(true, 'floating')
-  w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  overApps(w)
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   const html = tileLib.html({ name, step, iconDataUrl: icon.resize({ width: 112, height: 112 }).toDataURL() })
@@ -2302,7 +2303,7 @@ function showFloat() {
   const at = floatAt(W, H)
   float = new BrowserWindow(floatWindow({ width: W, height: H, x: at.x, y: at.y, title: `${APP_NAME} card`, preload: path.join(__dirname, 'preload.js') }))
   float.setAlwaysOnTop(true, 'floating')
-  float.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  overApps(float)
   float.setContentProtection(floatShare.hidden())
   // Join and an invite's files, from a meeting's prep: in their own apps, as from the main window.
   float.webContents.setWindowOpenHandler(openLink(float))

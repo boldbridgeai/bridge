@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll } from '../../api.js'
+import { removeKept } from '../trash/kept.js'
 import { t, tx } from '../../i18n/index.js'
 import { shortDay } from '../meetings/tools.jsx'
 
@@ -23,7 +24,7 @@ export default function Pointers({ elsewhere = null }) {
   const [all, setAll] = useState(false)
   const [err, setErr] = useState(null)
   const items = data?.items || []
-  const act = async (fn) => { setErr(null); try { await fn(); refresh() } catch (e) { setErr(e.message) } }
+  const act = async (fn, after = refresh) => { setErr(null); try { await fn(); after() } catch (e) { setErr(e.message) } }
   const shown = all ? items : items.slice(0, FEW)
   return (
     <section className="mm-card mm-points" aria-label={t('Pointers')}>
@@ -60,7 +61,7 @@ function whose(x) {
 
 function Row({ x, act, refresh }) {
   const [edit, setEdit] = useState(false)
-  if (edit) return <Edit x={x} onDone={() => { setEdit(false); refresh() }} onCancel={() => setEdit(false)} onRemove={() => act(() => api(`/pointers/${x.id}`, { method: 'DELETE' }))} />
+  if (edit) return <Edit x={x} onDone={() => { setEdit(false); refresh() }} onCancel={() => setEdit(false)} onRemove={() => act(() => removeKept(`/pointers/${x.id}`, x.words, { changed: () => refresh() }), () => {})} />
   const save = (patch) => act(() => api(`/pointers/${x.id}`, { method: 'PATCH', body: patch }))
   return (
     <div className={`mm-pt${x.pinned ? ' pinned' : ''}`} data-pointer={x.words}>

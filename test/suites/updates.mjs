@@ -695,7 +695,7 @@ try {
       return /Billing/.test(await box.getAttribute('placeholder', { timeout: 1500 }).catch(() => '') || '')
     }, 20000, 700)
     await box.fill('Check the totals on the invoice')
-    ok(!!(await until(async () => same(await busy(), ['draft']), 5000)), 'a message being typed in a chat: busy, the draft', await busy())
+    ok(!!(await until(async () => same(await busy(), ['draft']), 5000)), 'a message being typed in a chat: busy, the draft', { busy: await busy(), boxes: await p.evaluate(() => [...document.querySelectorAll('.composer textarea')].map((e) => [e.placeholder, e.value, !!e.offsetParent])) })
     await box.fill('')
     ok(!!(await until(async () => same(await busy(), []), 5000)), 'cleared: nothing again', await busy())
     ok(cut(errors).length === 0, 'no page errors', errors)

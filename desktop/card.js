@@ -27,6 +27,7 @@
 //   shared()   whether the screen is being shared now (floatshare.js)
 // Returns { warm, toggle, close, aside, sharing, isOpen, listen, loaded, size, drawn, tidy, stop, window }.
 const { zoomOf } = require('./floatfit.js')
+const { PANEL, overApps } = require('./overapps.js')
 
 // Room round the card in its window, for its shadow, as src/card/window.css has it: the card itself
 // sits TOP under the window's top. EDGE: how near the card comes to the screen's side.
@@ -74,14 +75,12 @@ function create(o = {}) {
     madeAt = now()
     win = new BrowserWindow({
       width: WIDTH, height: 320, show: false, frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, movable: false,
-      skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, title: o.title || 'Bridge AI', ...(MAC ? { type: 'panel' } : {}),
+      skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, title: o.title || 'Bridge AI', ...PANEL,
       webPreferences: { preload: o.preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none', ...(o.web || {}) },
     })
     const w = win
     w.setAlwaysOnTop(true, 'pop-up-menu')
-    // (A panel shows over full-screen apps as it is. Without skip…, Electron makes the whole app one with no
-    // Dock icon and no menus for it, and this window is made by itself, soon after every start.)
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: MAC })
+    overApps(w)
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     for (const to of ['will-navigate', 'will-redirect']) w.webContents.on(to, (e) => e.preventDefault())
     w.webContents.on('render-process-gone', () => gone(w))

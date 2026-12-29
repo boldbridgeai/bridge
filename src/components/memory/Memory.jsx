@@ -14,6 +14,7 @@ import { useMachines } from '../Machines.jsx'
 import { where } from '../settings/search.js'
 import '../meetings/meetings.css'
 import './memory.css'
+import { undoable } from '../../undoable.js'
 
 // Memory (server/memoryview.js), a page in Meetings and in Dictations, a tab of each beside their
 // lists: what Bridge AI has learned from your meetings and dictations. Each shows what came up there,
@@ -87,9 +88,10 @@ export default function Memory({ from = 'meetings', onFrom = null }) {
   const terms = data?.terms || []
   const seen = data?.meetings || {}
   const byId = useMemo(() => Object.fromEntries(terms.map((x) => [x.id, x])), [terms])
-  const act = async (fn) => { setErr(null); try { await fn(); refresh(); refetch('/meetings') } catch (e) { setErr(e.message) } }
+  const again = () => { refresh(); refetch('/meetings') }
+  const act = async (fn, after = again) => { setErr(null); try { await fn(); after() } catch (e) { setErr(e.message) } }
   const save = (x, patch) => act(() => api(`/meetings/memory/${x.id}`, { method: 'PATCH', body: patch }))
-  const remove = (x) => act(() => api(`/meetings/memory/${x.id}`, { method: 'DELETE' }))
+  const remove = (x) => act(() => undoable(() => api(`/meetings/memory/${x.id}`, { method: 'DELETE' }), { text: t('Took {name} out of memory.', { name: x.term }), back: t('{title} is back.', { title: x.term }), changed: again }), () => {})
   // What came up here, and what you added; everything with All memory. The people you meet come
   // from meetings' invites and transcripts.
   const ours = (x) => all || x.source === 'you' || (from === 'dictations' ? x.dictations : x.meetings || []).length > 0

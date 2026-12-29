@@ -261,7 +261,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
       const a = (await agents()).find((x) => x.paneId === item.target.paneId)
       if (!a) throw new Error(`${item.target.name} isn't running any more`)
       const r = await deliver(a.paneId, `${item.change.message}\n\n(Sent by ${item.client?.name || 'another app'} through Bridge AI, with your approval.)`)
-      return r?.queued ? `Queued for ${a.name}: it's busy, so it gets it when it's free.` : `Sent to ${a.name}.`
+      return r?.queued ? (r.waits ? `Queued for ${a.name}: it's waiting for an answer from you, and gets it after that.` : `Queued for ${a.name}: it's busy, so it gets it when it's free.`) : `Sent to ${a.name}.`
     }
     const t = item.target
     if (t.type === 'board') {

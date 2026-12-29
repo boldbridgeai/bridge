@@ -217,12 +217,12 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     return r
   }
   // Cleared: finished work you've looked at, or a failed run you've dealt with. It comes back
-  // only when that agent has something new.
+  // only when that agent has something new, or by what this gives back (Undo).
   function clear(id) {
     forget()
     const k = String(id || '')
     if (k && !kept.cleared.includes(k)) { kept.cleared.push(k); save() }
-    return { ok: true }
+    return () => { forget(); kept.cleared = kept.cleared.filter((x) => x !== k); save() }
   }
   const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
   return { items, answer, clear, forget, isCleared }

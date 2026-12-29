@@ -61,11 +61,12 @@ const set = (p) => { st = { ...st, ...('note' in p && !('noteCause' in p) ? { no
 // without a word): a conversation with the Chief of Staff, in any window or on a phone, isn't listening then.
 export const micId = `mic-${Math.random().toString(36).slice(2, 12)}`
 let telling = null
-// (Talk held is said too, for a conversation on another device.)
+// (One question to Talk is said too, held or tapped: a conversation on another device ends for it, talk.js newest. What
+// begins a conversation is told as one.)
 const tellMic = (on, what) => api('/dictation/listening', { method: 'POST', body: { id: micId, on, what } }).catch(() => {})
 const isTalk = () => st.target?.kind === 'talk' || !!st.target?.ask
 subs.add(() => {
-  const on = (st.phase === 'opening' || st.phase === 'listening') && (!isTalk() || (st.mode === 'hold' && !st.target?.auto))
+  const on = (st.phase === 'opening' || st.phase === 'listening') && (!isTalk() || (!st.target?.auto && (st.mode === 'hold' || !st.target?.onFree)))
   if (on === !!telling) return
   clearInterval(telling)
   const what = isTalk() ? 'talk' : 'dictation'
@@ -819,11 +820,11 @@ export async function amend(result, patch) {
   const id = await kept.get(result?.at)
   if (id) await api(`/dictations/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }).catch(() => {})
 }
-// Not kept after all: what was said into a password field.
+// Not kept after all, in Recently Deleted either (now): what was said into a password field.
 export async function forget(result) {
   const id = await kept.get(result?.at)
   kept.delete(result?.at)
-  if (id) await api(`/dictations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {})
+  if (id) await api(`/dictations/${encodeURIComponent(id)}?now=1`, { method: 'DELETE' }).catch(() => {})
 }
 
 // ---------- The agent you looked at last ----------

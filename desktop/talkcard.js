@@ -4,6 +4,8 @@
 // card can't be shown, the page is told, and doesn't (src/voice/talk.js).
 // The main window's page says what to show each time it changes; the card (src/voice/MiniTalk.jsx, ?talkcard=1) only
 // shows it, and says what was pressed.
+const { PANEL, overApps } = require('./overapps.js')
+
 const W = 340
 const H = 60
 const LOAD_MS = 2500
@@ -14,7 +16,7 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
   let ready = null // a promise: whether its page loaded
   let drawn = null // and whether it has drawn: it says how tall it is as it does
   let drew = () => {}
-  let now = null // what the page last said: { state, label, line, keep, sends, hidden }, or null with nothing to show
+  let now = null // what the page last said: { state, label, line, keep, anyway, sends, hidden }, or null with nothing to show
   let tall = H
 
   // At the top in the middle of the screen you're on, under the menu bar, where dictation's is: one of the two
@@ -30,12 +32,11 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
       ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI Talk',
       // (It never takes the keyboard from the app you're in, even when its buttons are pressed.)
-      focusable: false, ...(isMac ? { type: 'panel' } : {}),
+      focusable: false, ...PANEL,
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     w.setAlwaysOnTop(true, 'floating')
-    // (A panel is over full-screen apps as it is; without skip… the whole app loses its Dock icon and menus.)
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac })
+    overApps(w)
     w.setContentProtection(true) // (not in pictures of the screen, nor on a call that shares it)
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     w.webContents.on('will-navigate', (e) => e.preventDefault())
@@ -77,10 +78,10 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
     front,
     // From the main window's page: what to show (null: nothing any more). { seen }.
     async show(s) {
-      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
+      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, anyway: s.anyway === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
       return { seen: await look() }
     },
-    // From the card's own page: End, Stop or Keep going pressed, or how tall it is.
+    // From the card's own page: End, Stop, Keep going or Talk Anyway pressed, or how tall it is.
     pressed(what) {
       if (['end', 'stop', 'stay'].includes(what?.do)) tellPage({ type: what.do, id: text(what.id, 40) || null })
       const h = Math.round(Number(what?.height))

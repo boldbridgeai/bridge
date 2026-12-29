@@ -25,9 +25,9 @@ export function said(s) {
   if (s.id === 'stopped') return { title: t('Give {project} a rule', { project: s.project }), why: t('Its agents were stopped or turned down {n} times {when}. A rule in its memory goes to every one of them.', { n: s.n, when }) }
   if (s.id === 'open') return { title: t('Hand your action items to an agent'), why: t('{items} from your meetings with no agent on them.', { items: n }) }
   if (s.id === 'away') return { title: t('Leave a longer task running when you step away'), why: t('Agents worked {hours} h {when}, nearly all of it with you there.', { hours: num(s.hours), when }) }
-  if (s.id === 'together') return { title: t('Run a second agent beside the first'), why: t('{hours} h of work {when}, never two at once. On its own branch it can\'t clash.', { hours: num(s.hours), when }) }
+  if (s.id === 'together') return { title: t('Run a second agent beside the first'), why: t('{hours} h of work {when}, never two at once. On its own branch, a second one stays out of the first one\'s way.', { hours: num(s.hours), when }) }
   if (s.id === 'answers') return { title: t('Start agents that ask less'), why: t('You answered {n} questions from agents {when}.', { n: num(s.value), when }) }
-  return { title: t('Say long messages instead of typing them'), why: t('{n} long ones typed {when}, none dictated.', { n: s.long, when }) }
+  return { title: t('Say long messages instead of typing them'), why: t('You typed {n} long messages {when} and dictated none.', { n: s.long, when }) }
 }
 
 const ACTS = {

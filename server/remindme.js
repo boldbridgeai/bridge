@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataFile, writeFileAtomic } from './paths.js'
+import * as trash from './trash.js'
 import { plainText } from '../shared/plaintext.js'
 
 const MAX = 300
@@ -90,11 +91,14 @@ export function make({ file = dataFile('reminders.json'), notify = async () => {
     save()
     return x
   }
-  function remove(id) {
+  // Deleted: to Recently Deleted (trash.js), and back as it was. (One whose time came meanwhile is due.)
+  const keep = trash.records('reminder', {
+    out: ({ item }) => { const was = list; if (was.some((r) => r.id === item.id)) { list = was.filter((r) => r.id !== item.id); try { save() } catch (e) { list = was; throw e } } },
+    back: ({ item, n }) => { if (!list.some((r) => r.id === item.id)) { list = trash.putBackIn(list, item, n); save() } return {} },
+  })
+  async function remove(id) {
     const x = find(id)
-    list = list.filter((r) => r !== x)
-    save()
-    return { removed: x.id }
+    return { removed: x.id, kept: await keep(x.text, { item: { ...x }, n: list.indexOf(x) }) }
   }
   // Each one whose time has come: fired, and your phones told (unless you're at the computer, where
   // the desktop app shows it).

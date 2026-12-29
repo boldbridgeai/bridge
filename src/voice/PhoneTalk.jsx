@@ -85,6 +85,7 @@ export default function PhoneTalk({ s, mic }) {
       <div className="pt-acts">
         {off || s.ended ? <Act icon="mic" label={off && !wrong ? t('Talk') : t('Talk again')} onClick={startTalk} />
           : c.lost ? <Act icon="repeat" label={t('Try again')} onClick={micAgain} />
+            : c.paused === 'call' ? <Act icon="mic" label={t('Talk Anyway')} onClick={stayTalking} />
             : c.asking || c.leaving != null ? <Act icon="mic" label={t('Keep going')} onClick={stayTalking} />
               : <Act icon={c.muted ? 'mic' : 'mic-off'} label={c.muted ? t('Unmute') : t('Mute')} on={!!c.muted} disabled={!s.conv || !!c.paused} onClick={() => muteTalk(!c.muted)} />}
         <Act icon="x" label={t('End')} onClick={endTalk} />

@@ -27,6 +27,7 @@ import { agentName as plainName } from '../agentTitle.js'
 import { useFocus } from '../focusmode.js'
 import { DraftMark } from '../drafts.jsx'
 import { tucked, say, split, settleItems, EarlierFold, Since } from '../settled.jsx'
+import { did } from '../undo.js'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
@@ -325,12 +326,12 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     try {
       const r = await api(path, { method: 'POST' })
       const kept = r?.closed || []
-      say(closedNote(label, r), kept.length ? async () => {
+      did({ text: closedNote(label, r), ...(kept.length ? { undo: async () => {
         let first = null, fresh = 0
         for (const c of kept) { const out = await api('/sessions/resume', { method: 'POST', body: c }); first ||= out.paneId; if (out.fresh) fresh++ }
         if (first) onOpen(first)
-        say(fresh ? t('Opened {name} again. It had no conversation yet, so it starts fresh.', { name: label }) : t('Opened {name} again, in its conversation.', { name: label }))
-      } : null)
+        return fresh ? t('Opened {name} again. It had no conversation yet, so it starts fresh.', { name: label }) : t('Opened {name} again, in its conversation.', { name: label })
+      } } : {}) })
     } catch (e) { say(e.message) }
   }
   const closeTab = (tab) => {

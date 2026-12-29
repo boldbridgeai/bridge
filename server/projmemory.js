@@ -38,6 +38,7 @@ import { secretInText } from './botattach.js'
 import * as projects from './projects.js'
 import * as meetMemory from './meetmemory.js'
 import * as counts from './counts.js'
+import * as trash from './trash.js'
 
 export const TYPES = ['decision', 'rule', 'fact', 'open', 'person', 'reference']
 // (insights: a line of Insights' you pressed Remember This on.)
@@ -1122,6 +1123,25 @@ export function emptyTrash() {
   }
   return n
 }
+// The trash of every project and role, in Recently Deleted with the rest (trash.js); by <scope>/<id>.
+trash.also('note', {
+  list: () => {
+    const cut = Date.now() - TRASH_DAYS * DAY
+    return scopes().flatMap((scope) => {
+      const sc = parseScope(scope)
+      return sc ? readNotes(sc, 'trash').filter((x) => Date.parse(x.dropped || 0) >= cut).map((x) => ({
+        id: `${scope}/${x.id}`, title: x.title, at: x.dropped, until: new Date(Date.parse(x.dropped) + TRASH_DAYS * DAY).toISOString(), bytes: fs.statSync(x.file).size, of: nameOfScope(sc) })) : []
+    })
+  },
+  restore: (id) => { const [scope, n] = parted(id); return { title: undrop(scope, n, { from: 'computer' }).note.title } },
+  purge: (id) => {
+    const [scope, n] = parted(id)
+    const x = findIn(scopeOrThrow(scope), n, 'trash')
+    if (!x) throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404)
+    fs.rmSync(x.file, { force: true })
+  },
+})
+const parted = (id) => { const i = id.lastIndexOf('/'); return [id.slice(0, i), id.slice(i + 1)] }
 // Every project's and role's scope, for the tidy.
 export const scopes = () => [...allProjects().map((p) => `p.${p.id}`), ...allRoles().map((r) => `r.${r}`)]
 

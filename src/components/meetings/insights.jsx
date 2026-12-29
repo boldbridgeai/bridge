@@ -263,7 +263,7 @@ function Signals({ s }) {
     s.longest.meetings > 0 && { id: 'longest', icon: 'meeting', name: t('Your longest stretch'), value: span(s.longest.s), how: t('Your longest run of talking with nobody else between, on average.') },
     s.ranOver.of > 0 && { id: 'ranOver', icon: 'clock', name: t('Meetings that ran over'), value: t('{n} of {of}', { n: s.ranOver.n, of: s.ranOver.of }), of: s.ranOver.n / s.ranOver.of, how: t("The recording's end against the invite's, 5 minutes or more past it. Only meetings with an invite's times.") },
     s.backToBack.days > 0 && { id: 'backToBack', icon: 'calendar', name: t('Back to back'), value: s.backToBack.days === 1 ? t('{n} day', { n: 1 }) : t('{n} days', { n: s.backToBack.days }), how: t('Days with 3 or more recorded meetings under 5 minutes apart.') },
-    s.followed.of > 0 && { id: 'followed', icon: 'check', name: t('Action items done'), value: t('{n} of {of}', { n: s.followed.done, of: s.followed.of }), of: s.followed.done / s.followed.of, how: t('Yours from the summaries, ticked or marked done.') },
+    s.followed.of > 0 && { id: 'followed', icon: 'check', name: t('Action items done'), value: t('{n} of {of}', { n: s.followed.done, of: s.followed.of }), of: s.followed.done / s.followed.of, how: t('Your action items from meeting summaries, ticked or marked done.') },
   ].filter(Boolean)
   if (!list.length) return null
   return (

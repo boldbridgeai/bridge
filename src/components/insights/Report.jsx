@@ -108,7 +108,7 @@ const placeOf = (x) => (x.saved.projects?.length ? t('Saved in {project}\'s memo
 function RuleRow({ x, at, of, side, onData, onStory, onError }) {
   const [here, setHere] = useState(false)
   const changes = x.f?.id === 'helped'
-  const own = !x.f && { path: '/insights/story/rule', body: { i: x.i, at }, goes: goesIn({ where: x.where }), onData: onStory }
+  const own = !x.f && { path: '/insights/story/rule', body: { i: x.i, at, was: x.text }, goes: goesIn({ where: x.where }), onData: onStory }
   const from = !x.f && (x.examples || []).find((e) => e.quote && of[e.cite])
   return (
     <li className="rp-row" data-rule={x.f?.id || 'own'} data-saved={x.saved ? '' : undefined}>

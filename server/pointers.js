@@ -27,6 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { dataFile, DATA, HOME, expand, writeFileAtomic, ensureDir } from './paths.js'
+import * as trash from './trash.js'
 
 const FILE = dataFile('pointers.json')
 export const FOR_AGENTS = dataFile('for-agents') // the folder your agents are given to read (agentnote.js)
@@ -189,14 +190,24 @@ export async function change(id, body = {}) {
   return x
 }
 
-export function remove(id) {
-  const d = load()
+export async function remove(id) {
   const x = find(id)
   if (!x) throw err('That pointer isn\'t there any more', 404)
-  d.items = d.items.filter((y) => y !== x)
-  save()
-  return x
+  return { ...x, kept: await keep(x.words, { item: { ...x }, n: load().items.indexOf(x) }) }
 }
+// Deleted: to Recently Deleted (trash.js), and back where it was.
+const keep = trash.records('pointer', {
+  out: ({ item }) => { const d = load(), was = d.items; if (was.some((y) => y.id === item.id)) { d.items = was.filter((y) => y.id !== item.id); try { save() } catch (e) { d.items = was; throw e } } },
+  back: ({ item, n }) => {
+    const d = load()
+    if (d.items.some((y) => y.id === item.id)) return {}
+    const same = item.yours && d.items.find((y) => y.id !== item.id && y.yours && key(y.words) === key(item.words))
+    if (same) throw err(`"${same.words}" is in your pointers already`, 409)
+    d.items = trash.putBackIn(d.items, item, n)
+    save()
+    return {}
+  },
+})
 
 // Added by Chief of Staff or one of your agents (bin/bridge pointer add): never yours, never over one of
 // yours. The same words again: that one, pointed where it says now, seen again.
@@ -434,7 +445,7 @@ export function routes(app, wrap) {
   app.get('/api/pointers', wrap(() => page()))
   app.post('/api/pointers', wrap(async (req) => view(await add(req.body || {}))))
   app.patch('/api/pointers/:id', wrap(async (req) => view(await change(req.params.id, req.body || {}))))
-  app.delete('/api/pointers/:id', wrap((req) => view(remove(req.params.id))))
+  app.delete('/api/pointers/:id', wrap(async (req) => { const x = await remove(req.params.id); return trash.withUndo({ ...view(x), kept: x.kept }) }))
   // Chief of Staff's and your agents' (bin/bridge pointer): add one, and find by words.
   // (With the agents' key, an agent's, whatever it says: apiauth.js.)
   app.post('/api/pointers/learn', wrap(async (req) => { const b = req.body || {}; const r = await learn(req.byAgent ? { ...b, by: { ...(b.by || {}), kind: 'agent' } } : b); return { ...r, pointer: view(r.pointer) } }))

@@ -35,7 +35,8 @@ import * as multiSubagent from '../multisubagent.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
-import { boxUp } from '../promptsafe.js'
+import { boxUp, readsBox, typeIn } from '../promptsafe.js'
+import { asking, boxFree } from '../asking.js'
 import { rawIn } from '../../shared/failures.js'
 
 const { Terminal } = headless
@@ -245,12 +246,29 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       if (!panes.has(paneId)) return clearInterval(tick)
       if (p.setupPending && Date.now() - p.startedAt < 15 * 60000) { begun = Date.now(); return }
       const quiet = p.lastOutput && Date.now() - p.lastOutput > 1500 && Date.now() - begun > 2500
-      if (quiet || Date.now() - begun > 25000) { clearInterval(tick); prompt(paneId, opening, a.submit).catch(() => {}) }
+      if (!quiet && Date.now() - begun <= 25000) return
+      clearInterval(tick)
+      typeOpening(p, opening)
     }, 500)
   }
   findSession(p, !!setup)
   save()
   return p
+}
+
+// Its opening prompt, typed in: unless it asks something first (its folder's trust, a sign-in), which
+// its Enter would answer. Then it waits with the messages held for it (index.js), and goes once
+// that's answered.
+let hold = null
+export const onHeld = (fn) => { hold = fn }
+async function typeOpening(p, text) {
+  try {
+    if (statusOf(p) === 'blocked') throw Object.assign(new Error('asks something first'), { code: 'not_at_prompt' })
+    await typeIn({ read, input, prompt }, p.paneId, text, { kind: p.kind }, { tell: false })
+  } catch (e) {
+    if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text)
+    else console.log(`${p.paneId} didn't get its first message: ${e.message}`)
+  }
 }
 
 // Agents that name their own session (Codex, Gemini, Antigravity, etc.): find it in their
@@ -773,7 +791,13 @@ function statusOf(p) {
   // (Antigravity CLI's questions and prompts, read as its card reads them, at the foot of its
   // screen: agents.js prompt. Its other words saying "approve" don't count once it says it's done.)
   const prompt = a.prompt === 'screen' && !!p.term && promptUp(screenRows(p).join('\n'))
-  const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
+  // (One whose box Bridge AI reads, or that's read as its card is, as before; any other as asking.js
+  // reads it, which is also what a message about to be typed in goes by: promptsafe.js.)
+  const read = readsBox(p.kind) || a.prompt === 'screen'
+  // (Antigravity CLI's box up with nothing asked: words over it are its reply's, but for a banner's keys.)
+  const free = a.prompt === 'screen' && !!p.term && !prompt && boxFree(p.kind, screenRows(p).join('\n'))
+  const waits = !read && !!p.term && asking(p.kind, a.dialog ? screenRows(p).join('\n') : tail)
+  const asks = prompt || (!read ? waits && !!a.asks : !!(free ? a.banner : a.asks)?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
   // (With a message in its conversation already: it has worked, though nobody looked while it did. In
@@ -795,7 +819,9 @@ function statusOf(p) {
   // stop for a plan's review, it never is: done, unless its screen asks something.)
   // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
   if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
-  if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail) && !boxUp(p.kind, screenAnsi(p)))) s = 'blocked'
+  // (Otherwise it's shown as it says, and takes a message meanwhile: promptsafe.js atQuestion.)
+  p.takes = said === 'blocked' && !!p.said.plan && !asks && free
+  if (setup || asks || (said ? said === 'blocked' : read ? ASKING.test(tail) && !free && !boxUp(p.kind, screenAnsi(p)) : waits)) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; if (!p.pastSetup) { p.pastSetup = true; past = true } }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
@@ -851,6 +877,7 @@ export async function fleet() {
       // (Its terminal too small to show whether it's at work, and nothing but its screen says: a phone's
       // with its keyboard up, say. Not over by that, agentmemory.js.)
       ...((p.term.rows < SHOWS_ROWS || p.term.cols < SHOWS_COLS) && !p.said ? { short: true } : {}),
+      ...(p.takes ? { takes: true } : {}),
       setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
     }
   })
@@ -1001,6 +1028,13 @@ export async function sawAgent(paneId) {
   if (p.seen) return
   p.seen = true
   statusOf(p)
+  save()
+}
+// And not read after all (Undo): Done again, if it's done nothing since (seq: that finish).
+export async function unsawAgent(paneId, seq) {
+  const p = need(paneId)
+  if (!p.seen || p.status !== 'idle' || p.seq !== seq) return
+  Object.assign(p, { seen: false, status: 'done' })
   save()
 }
 // The agent now continues in another session (Codex after an edit): resume that one from here on. null:

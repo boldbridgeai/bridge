@@ -11,7 +11,7 @@ import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
 import { expectOf, inChat, newAt } from './questionParse.js'
 import AskCard from './AskCard.jsx'
-import { useShown, Exact } from './AllOf.jsx'
+import { useMoving, useShown, Exact } from './AllOf.jsx'
 import { shown as seenAs } from '../../shared/unseen.js' // (what wouldn't show as it is, as its code)
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
@@ -54,6 +54,7 @@ import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 import { unpaste } from '../../shared/plaintext.js'
+import { undoable } from '../undoable.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -470,7 +471,7 @@ function LiveActivity({ paneId, local = null }) {
 
 // A message waiting for the agent to be free, in the order they'll go: change it or take it back
 // until it goes. Changing it holds the agent's messages until you're done (two minutes at most).
-function QueuedMsg({ q, agent, actions }) {
+function QueuedMsg({ q, agent, actions, next = false }) {
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const ready = !!q.id && !q.sending && !q.local
@@ -490,6 +491,14 @@ function QueuedMsg({ q, agent, actions }) {
   // Enter as in the message box (src/enter.js), saving the change: from the end of it, or ⌘Enter. A
   // phone's keyboard on the screen makes a new line, as before, and Save saves.
   const enter = useEnter(draft, () => { if (!busy) save() }, { onScreen: 'newline' })
+  // Send Anyway, on the next to go: held for a question that has no card here to answer it on. The
+  // server says whether it's offered (never to a browser tab), and asks who it is again when it's pressed.
+  const stuck = next && ready && !q.failed && !q.pick && !editing && !isWorking(agent) && (waitsOnYou(agent) || !!q.why)
+  const { data: anyway } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/queue/anyway`, 2000, { enabled: stuck })
+  // (What its screen shows, as the card under the chat has it: it goes only while that's still there.)
+  const { data: on } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900, { enabled: stuck && !!anyway?.offer })
+  const name = agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind
+  const sendAnyway = async () => { setBusy(true); await actions.anyway(q, onCard.get(agent.paneId) ?? on?.ansi ?? ''); setBusy(false) }
   return (
     <div ref={ref} className={`msg user queued ${editing ? 'editing' : ''}`}>
       <div className="msg-text">
@@ -504,15 +513,21 @@ function QueuedMsg({ q, agent, actions }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
-          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button></>}
+          : ready && <>{q.failed && <button className="link" onClick={() => actions.edit(q.id, q.text)}>{t('Send again')}</button>}{!q.failed && !q.now && agent.signIn?.out && <button className="link" onClick={() => actions.now(q.id)}>{t('Send now')}</button>}{!q.pick && <button className="link" onClick={start}>{t('Edit')}</button>}<button className="link" onClick={() => actions.remove(q.id)}>{t('Remove')}</button>{stuck && anyway?.offer && <><button className="link" disabled={busy} onClick={sendAnyway}>{t('Send Anyway')}</button><small className="queued-anyway">{t('What\'s typed could answer a question on {name}\'s screen.', { name })}</small></>}</>}
       </div>
     </div>
   )
 }
+
+// Held because its agent waits on an answer from you (server/promptsafe.js), as a message, or as its
+// state in the agents' list says it (Codex's own question takes a message: asks.js).
+const FOR_ANSWER = /^a question (?:is waiting|came up) for your answer$/
+// (takes: it says so with nothing to answer, its box free, and takes a message.)
+const waitsOnYou = (a) => !a.takes && (a.asking ? a.asking.status : a.status) === 'blocked'
 
 // going: this agent's messages on their way from here or just answered (sendbox.js); queued: what
 // your computer holds for it; delivered: what it sent it lately, until the chat shows each.
@@ -893,7 +908,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
-        {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
+        {held.map((q, i) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} next={i === 0} />)}
       </div>
       {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
       {left && (
@@ -949,10 +964,13 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
-function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
+// What an agent's card shows now: its screen as read, for Send Anyway on the message over it (QueuedMsg).
+const onCard = new Map()
+function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null) // why the last answer wasn't given
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900)
+  useEffect(() => { if (data?.ansi != null) onCard.set(agent.paneId, data.ansi); return () => { onCard.delete(agent.paneId) } }, [agent.paneId, data?.ansi])
   const q = inChat(parseScreen(data?.ansi))
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
@@ -967,11 +985,14 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
   const lines = plain.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() && !/^[─━\s]+$/.test(l))
   const upTo = byKey.length ? lines.findLastIndex((l) => l.trim().startsWith(byKey[0].label)) : -1
   const every = seenAs(upTo < 0 ? lines.join('\n') : lines.slice(0, upTo).map((l) => l.trim()).join('\n'))
-  const whole = useShown(q ? null : every)
+  const whole = useShown(q ? null : every, { look: data })
   const wait = !data || !whole.seen
+  const { moving, over } = useMoving(q ? newAt(q) : whole.id)
+  const onKey = (k) => { over(); press(k) }
   const why = wait ? t('Scroll to the end to answer Yes') : undefined
   const send = async (steps, picked) => {
     setBusy(true)
+    over()
     // Which question it answers, and what you picked: with your computer offline, the phone keeps
     // the answer for it, and it's only given if the same question is still waiting.
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
@@ -996,6 +1017,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
       <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Needs You') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
       {said && <p className="blocked-why" role="status">{said}</p>}
+      {moving && !said && <p className="blocked-why" role="status">{t('What it shows keeps changing, so it can\'t be read to its end here. Open in Terminal to answer.')}</p>}
       {q ? <Question key={newAt(q)} q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
           <pre {...whole.box} className={`blocked-screen ${whole.cls}`}>{whole.top}{every ? <Exact text={every} /> : t('Loading…')}{whole.end}</pre>
@@ -1316,10 +1338,13 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
+      if (way === 'steer') setFlash(r?.queued && FOR_ANSWER.test(r.reason || '') ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
-      if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
+      // It waits on an answer from you: typed in now, your message would have been the answer.
+      const asks = r?.queued && FOR_ANSWER.test(r.reason || '')
+      if (asks) setFlash(t('Held, not lost: {name} is waiting for your answer. Answer it, and your message goes in after that.', { name: agent.kindLabel || agent.kind }))
+      else if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (queued or sent).
       return r || true
@@ -1354,7 +1379,8 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // A queued message, before it goes (QueuedMsg). A change that comes too late (it went as it was)
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
-    remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
+    remove: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Taken back: it won\'t be sent.'), back: t('It\'s waiting to be sent again.') }) } catch (e) { setFlash(e.message) } },
+    anyway: async (m, screen) => { try { await api(`/agents/${pid}/queue/${m.id}/anyway`, { method: 'POST', body: { text: m.text, screen } }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {

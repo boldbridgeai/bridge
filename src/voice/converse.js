@@ -38,7 +38,7 @@ import { keepSaid, needSetup, liveOk, screenNow } from '../dictation/controller.
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -50,6 +50,7 @@ const LEAVE_MS = 10_000 // ...for this long, then it does
 const STILL_MS = 5 * 60_000 // nobody answered it or touched anything for this long: it asks whether you're there...
 const MOST_MS = 15 * 60_000 // ...or after this long in all
 const ASK_MS = 20_000 // no yes to that by then: the microphone goes off
+const BACK_MS = 30_000 // the computer there again: not asked for this long, as what was said meanwhile is still on its way
 const AWAY_MS = 5 * 60_000 // muted, or waiting for a meeting to end
 const QUICK_MS = 2600 // the most a quick answer's first words are waited for
 const PLAYED_MS = 2500 // how far back what it read may still be coming in
@@ -97,7 +98,7 @@ export function converse(o) {
   let pcm = null
   let over = false
   let muted = false
-  let paused = null // 'meeting' | 'dictation' | 'talk' | 'unseen'
+  let paused = null // 'meeting' | 'dictation' | 'talk' | 'call' | 'unseen'
   let lost = null // why the microphone is gone
   let half = null // listens only once it has finished speaking: 'cant' (the browser), 'voice' (whose voice), 'heard' (it heard itself)
   let turn = null // what's being said now
@@ -112,6 +113,7 @@ export function converse(o) {
   let there = Date.now() // when that last was
   let began = there // since when it has gone on
   let still = null // when it asked "Still talking?"
+  let goneAt = -Infinity // when the computer last couldn't be reached
   let pausedAt = 0
   const askStill = () => { still = Date.now(); o.say({ note: null }); o.add(t('Still talking?')) }
   const here = () => { there = Date.now(); if (still) { still = null; began = there; last = there; show() } }
@@ -196,7 +198,7 @@ export function converse(o) {
   }
   function gone(why) {
     if (over || lost) return
-    dropTurn()
+    tried(dropTurn)
     letGo(why)
   }
   // The microphone let go of, with what's been said kept: Try again (Go on) has it back.
@@ -326,8 +328,9 @@ export function converse(o) {
     const words = me.words
     if (!words) { carryOn(); return }
     // A no comes before anything else that's made of what was said, whatever's going on: what was about to go doesn't.
-    // (Its own voice come back, reading out a send with "don't" in it, isn't one. Nothing but a no is, all the same.)
-    const own = its(me, words) && !onlyNo(words)
+    // (Its own voice come back, reading out a send with "don't" in it, isn't one. A no it didn't read, or nothing but a
+    // no, is theirs, whatever else matches.)
+    const own = !noOfTheirs(words, me.played) && !onlyNo(words) && its(me, words)
     const no = own ? null : o.noTo(words)
     if (own) {
       if (++leaks >= 2) half = 'heard'
@@ -481,25 +484,29 @@ export function converse(o) {
   }
 
   // ---------- Now and then ----------
+  // What turns the microphone off is in here (nobody there, nobody talking, no connection), so whatever goes wrong in
+  // one part of it, the rest still comes: it's an error of the page's as ever, after.
+  function tried(f) { try { f() } catch (e) { queueMicrotask(() => { throw e }) } }
   const timer = setInterval(() => {
     if (over) return
     const now = Date.now()
-    if (pcm && !muted && !paused && now - soundAt > LOST_MS && document.visibilityState !== 'hidden') gone(t('The microphone has stopped sending any sound.'))
+    const unlinked = linkGone()
+    if (unlinked) goneAt = now
+    tried(() => { if (pcm && !muted && !paused && now - soundAt > LOST_MS && document.visibilityState !== 'hidden') gone(t('The microphone has stopped sending any sound.')) })
     // (Its hold on what waits to go lasts as long as their words do.)
-    if (turn) o.waitSends()
-    const gone = linkGone()
-    if (gone > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
+    if (turn) tried(o.waitSends)
+    if (unlinked > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
     if (still && now - still > ASK_MS + (turn ? 8000 : 0)) { o.end('still'); return }
     // (Nothing for longer than that: the computer was asleep, or the page.)
     if (!paused && !still && !turn && !voice.busy() && !reading && !o.working() && now - last > (muted ? AWAY_MS : quietMs * 2) + leaveMs) { o.end('quiet'); return }
     // (In a pause, but not for ever: a television leaves few.)
     const long = Math.max(now - there - stillMs, now - began - mostMs)
     // (Not with something about to go: a "no" then is for that. Nor with what they said still on its way there.)
-    if (!still && !muted && !paused && !held && !gone && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
-      askStill()
+    if (!still && !muted && !paused && !held && now - goneAt > BACK_MS && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
+      tried(askStill)
     }
-    // (Paused for something else, it waits for that to end.)
-    const busy = (paused && paused !== 'unseen') || still || turn || held || voice.busy() || o.sends().length || gone
+    // (Paused for something else, it waits for that to end; for a call, a few minutes for Talk Anyway.)
+    const busy = (paused && paused !== 'unseen' && paused !== 'call') || still || turn || held || voice.busy() || o.sends().length || unlinked
     if (busy) last = now
     const most = muted || paused ? AWAY_MS : o.working() || reading ? quietMs * 2 : quietMs
     const left = most + leaveMs - (now - last)
@@ -511,7 +518,7 @@ export function converse(o) {
   // Its quick answers made ready, and kept so.
   // (first: this conversation takes over from any other, on whichever device; order: when, among them.)
   let order = 0
-  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; order ||= r?.n || 0 }, () => {})
+  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; order ||= r?.n || 0 }, (e) => { if (!over && e?.code === 'one') o.end('one') })
   open()
   const keeping = setInterval(open, 60_000)
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, here, true)
