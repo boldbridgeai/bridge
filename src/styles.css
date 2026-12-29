@@ -2768,7 +2768,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-other input:focus { outline: none; border-color: var(--accent); }
 @media (pointer: coarse) { .q-other input, .q-other .btn { min-height: 40px; } }
 .q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.q-keys { margin: 0; }
+.q-keys, .q-note { margin: 0; }
 /* Continue, under a reply that asks whether to carry on (Console.jsx asksToGoOn). */
 .chat-carry { align-self: flex-start; }
 /* A question Codex asked while it works (AskCard.jsx), and its line over the Terminal tab's keys */
