@@ -229,7 +229,7 @@ export const SETTINGS = [
     ['backup-folder-what', tx('What a Folder Backup Holds'), 'what is copied what folder backup holds included left out encrypted encryption voices', { near: 'backup-folder' }],
   ]),
   ...at('deleted', [
-    ['deleted', tx('Recently Deleted'), 'deleted recently deleted trash bin undo restore recover undelete bring back deleted meeting deleted by mistake get back delete now empty trash'],
+    ['deleted', tx('Recently Deleted'), 'deleted recently deleted trash bin undo restore recover undelete bring back deleted meeting deleted by mistake get back delete now empty trash whiteboard board dictation routine idea prompt design pack widget reminder pointer bot memory note'],
   ]),
   ...at('about', [
     ['version', tx('Check for new versions'), 'update which version update now check for updates latest version upgrade'],

@@ -486,9 +486,9 @@ try {
     ok(!!(await until(() => p.evaluate(() => window.__repaste.at(-1)?.bundle === 'com.tinyspeck.slackmacgap' && window.__repaste.at(-1)?.text === 'Check the invoices light'), 3000, 100)), 'Paste again: into Slack, where it was said (the desktop app)', await p.evaluate(() => window.__repaste))
     // Delete, and Undo.
     await sl.locator('button', { hasText: 'Delete' }).click()
-    ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 0 && /Deleted/.test(await p.locator('.dc-toast').innerText().catch(() => '')), 4000, 100)) && !fileText().includes('Check the invoices light'), 'Delete: gone (from the disk too), with Undo')
+    ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 0 && /Deleted/.test(await p.locator('.undo-note').innerText().catch(() => '')), 4000, 100)) && !fileText().includes('Check the invoices light'), 'Delete: gone (from the disk too), with Undo')
     await shots(p, 'dictations-view-deleted')
-    await p.locator('.dc-toast button', { hasText: 'Undo' }).click()
+    await p.locator('.undo-note button', { hasText: 'Undo' }).click()
     ok(!!(await until(async () => (await v.locator('.dc-row', { hasText: 'Check the invoices light' }).count()) === 1, 5000, 100)), 'Undo: back')
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
