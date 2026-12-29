@@ -61,7 +61,7 @@ function whose(x) {
 
 function Row({ x, act, refresh }) {
   const [edit, setEdit] = useState(false)
-  if (edit) return <Edit x={x} onDone={() => { setEdit(false); refresh() }} onCancel={() => setEdit(false)} onRemove={() => act(() => removeKept(`/pointers/${x.id}`, x.words, { changed: refresh }))} />
+  if (edit) return <Edit x={x} onDone={() => { setEdit(false); refresh() }} onCancel={() => setEdit(false)} onRemove={() => act(() => removeKept(`/pointers/${x.id}`, x.words, { changed: () => refresh() }))} />
   const save = (patch) => act(() => api(`/pointers/${x.id}`, { method: 'PATCH', body: patch }))
   return (
     <div className={`mm-pt${x.pinned ? ' pinned' : ''}`} data-pointer={x.words}>

@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, asPerson, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('undo-rest')
 const { b, which } = await browser()
@@ -47,7 +47,7 @@ try {
     async idea(text) { const x = await api('/ideas', { text }); const it = (await pick('/ideas', 'items')).find((y) => y.text === text) || x; return { title: text, path: `/ideas/${it.id}`, live: () => (read('ideas.md') || '').split('\n').find((l) => l.includes(text)) || null, all: () => read('ideas.md') } },
     async prompt(name) { const x = await api('/prompts', { name, text: `Do ${name}` }); return { title: name, path: `/prompts/${x.id}`, live: () => { const l = JSON.parse(read('prompts.json') || '[]').find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('prompts.json') } },
     async routine(name) { const x = await api('/routines', { name, command: `Look at ${name}`, cwd: '~', schedule: 'weekdays at 8:00', auto: true }); const id = x.id || x.routine?.id; return { id, title: name, path: `/routines/${id}`, live: () => { const l = JSON.parse(read('routines.json') || '{}').routines?.find((y) => y.name === name); if (!l) return null; const { since, ...r } = l; return JSON.stringify(r) } } },
-    async pack(name) { const x = (await api('/studio/packs', { name, colors: { accent: '#336699' } })).packs.find((y) => y.name === name); return { title: name, path: `/studio/packs/${x.id}`, live: () => { const l = JSON.parse(read('studio/packs.json') || '{}').packs?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('studio/packs.json') } },
+    async pack(name) { const x = (await api('/studio/packs', { name, colors: { accent: '#336699' } })).packs.find((y) => y.name.startsWith(name.slice(0, 30))); return { title: x.name, path: `/studio/packs/${x.id}`, live: () => { const l = JSON.parse(read('studio/packs.json') || '{}').packs?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('studio/packs.json') } },
     async pointer(words) { const x = await api('/pointers', { words, to: { kind: 'link', ref: 'https://example.com/deck' } }); return { title: words, path: `/pointers/${x.id}`, live: () => { const l = JSON.parse(read('pointers.json') || '{}').items?.find((y) => y.id === x.id); return l ? JSON.stringify(l) : null }, all: () => read('pointers.json') } },
     async reminder(text) { const at = new Date(Date.now() + 864e5).toISOString(); const r = await app('/ask', { text: `Remind me to ${text}`, at }); const x = (await pick('/reminders', 'reminders')).find((y) => y.text.toLowerCase().includes(text.toLowerCase())); if (!x) throw new Error(`no reminder: ${JSON.stringify(r)}`); return { title: x.text, path: `/reminders/${x.id}`, live: () => { const l = JSON.parse(read('reminders.json') || '[]').find((y) => y.id === x.id); return l ? JSON.stringify(l) : null } } },
     async dictation(text) {
@@ -180,6 +180,7 @@ try {
 
   await part('Memory notes, with a trash of their own', async () => {
     fs.mkdirSync(path.join(kit.home, 'shop'), { recursive: true })
+    const app = asPerson(kit), del = (x) => app(x, null, 'DELETE')
     const p = (await app('/memory/projects/at', { paths: [path.join(kit.home, 'shop')] })).project
       || (await app('/projects', { path: path.join(kit.home, 'shop') }).then(() => app('/memory/projects/at', { paths: [path.join(kit.home, 'shop')] }))).project
     const n = (await app(`/memory/projects/${p.id}/notes`, { type: 'decision', title: 'Ship on Fridays', body: 'We ship on Fridays.' }))

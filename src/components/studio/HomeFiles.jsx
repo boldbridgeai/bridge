@@ -113,7 +113,7 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
   const needle = q.trim().normalize('NFC').toLocaleLowerCase()
   const kind = String(group).startsWith('kind:') ? KINDS.find(([k]) => `kind:${k}` === group) : null
   const shown = needle ? rows.filter((f) => f.name.normalize('NFC').toLocaleLowerCase().includes(needle)) : kind ? rows.filter((f) => f.kind === kind[0]) : recentRows
-  const forget = (f) => undoable(() => api(`/studio/recent?root=${encodeURIComponent(f.root)}&path=${encodeURIComponent(f.path)}`, { method: 'DELETE' }), { text: t('Took {name} off the list. The file is as it was.', { name: f.name }), back: t('{title} is back.', { title: f.name }), changed: refreshRecent })
+  const forget = (f) => undoable(() => api(`/studio/recent?root=${encodeURIComponent(f.root)}&path=${encodeURIComponent(f.path)}`, { method: 'DELETE' }), { text: t('Took {name} off the list. The file is as it was.', { name: f.name }), back: t('{title} is back.', { title: f.name }), changed: () => refreshRecent() })
   const sources = [...(found?.sources || []), ...(boards.data ? ['boards'] : [])].map((s) => t(SOURCE[s] || s))
   const capped = Object.entries(found?.capped || {})
   const title = needle ? t('Matching “{q}”', { q: q.trim() }) : kind ? t(kind[1]) : t('Recent')

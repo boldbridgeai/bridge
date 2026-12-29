@@ -26,7 +26,8 @@ export const botBack = (r) => (r?.connect ? t('{title} is back, paused. Connect 
 // Deleted (path: what the server deletes it by), and said so in the note with Undo, and for ⌘Z
 // (undo.js). The key it came with (undo) puts back that one, where it was deleted. changed: what to look
 // at again, each time. pathOf(r): where it is once it's back, when that can differ (a routine's id, a
-// whiteboard's name). back(r): what's said once it is, when there's more to it. A Bridge AI from before this one deletes it for good: said, with nothing to undo.
+// whiteboard's name). back(r): what's said once it is, when there's more to it. A Bridge AI from before
+// this one deletes it for good: said, with nothing to undo.
 export async function removeKept(path, name, { changed = () => {}, pathOf = () => path, back = () => null } = {}) {
   let last = await api(path, { method: 'DELETE' })
   let at = path

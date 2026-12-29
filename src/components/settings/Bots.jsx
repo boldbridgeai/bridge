@@ -1382,7 +1382,7 @@ function Scheduled({ d, reload }) {
                 {d.routinesOn && (
                   <div className="st-row">
                     <button type="button" className="ghost-btn" disabled={busy === r.id} onClick={() => act(r.id, () => api(`/routines/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { paused: !paused } }))}><Icon name={paused ? 'play' : 'pause'} size={12} /> {paused ? t('Resume') : t('Pause')}</button>
-                    <button type="button" className="ghost-btn danger" disabled={busy === r.id} onClick={() => act(r.id, () => removeKept(`/routines/${encodeURIComponent(r.id)}`, r.name, { changed: reload, pathOf: (x) => `/routines/${x.routine}` }))}><Icon name="trash" size={12} /> {t('Delete')}</button>
+                    <button type="button" className="ghost-btn danger" disabled={busy === r.id} onClick={() => act(r.id, () => removeKept(`/routines/${encodeURIComponent(r.id)}`, r.name, { changed: () => reload(), pathOf: (x) => `/routines/${x.routine}` }))}><Icon name="trash" size={12} /> {t('Delete')}</button>
                   </div>
                 )}
               </li>
@@ -2139,7 +2139,7 @@ function Memory({ d, save, reload }) {
   const done = async (fn) => { await fn(); await load(); reload() }
   const edit = (it) => (words) => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { text: words } }))
   // (One it only proposed is dropped; one you kept waits in Recently Deleted.)
-  const drop = (it) => () => done(() => (it.state === 'proposed' ? api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'DELETE' }) : removeKept(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, it.text, { changed: load })))
+  const drop = (it) => () => done(() => (it.state === 'proposed' ? api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'DELETE' }) : removeKept(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, it.text, { changed: () => load() })))
   const keep = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { keep: true } }))
   const widen = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { widen: true } }))
   const proposed = items.filter((i) => i.state === 'proposed')

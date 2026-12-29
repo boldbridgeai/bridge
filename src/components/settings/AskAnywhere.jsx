@@ -166,7 +166,7 @@ function Reminders() {
               <span className="ask-rem-t" title={r.app ? t('Made in {app}', { app: r.app }) : undefined}>{r.text}</span>
               <span className={`muted small${r.fired ? ' ask-late' : ''}`}>{r.at ? whenSaid(r.at) : t('No time')}</span>
               <button type="button" className="link-btn small" onClick={() => act(r.id, { method: 'PATCH', body: { at: tomorrow() } })}>{t('Tomorrow')}</button>
-              <button type="button" className="dp-x" onClick={() => { setErr(null); removeKept(`/reminders/${encodeURIComponent(r.id)}`, r.text, { changed: refresh }).catch((e) => setErr(e.message)) }} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>
+              <button type="button" className="dp-x" onClick={() => { setErr(null); removeKept(`/reminders/${encodeURIComponent(r.id)}`, r.text, { changed: () => refresh() }).catch((e) => setErr(e.message)) }} aria-label={t('Delete')} title={t('Delete')}><Icon name="trash" size={12} /></button>
             </li>
           ))}
         </ul>

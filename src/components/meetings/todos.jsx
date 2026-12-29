@@ -69,7 +69,7 @@ export function TodosView({ onOpen, onMeetings = null }) {
       if (!p.items.length) setMsg({ text: p.open ? (day === 'today' ? t("None of your {n} open to-dos fit in the free time left today. Plan tomorrow instead.", { n: p.open }) : t('None of your {n} open to-dos fit in the free time tomorrow.', { n: p.open })) : t('No open to-dos to plan.') })
     } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
-  const unplan = async () => { setBusy('clear'); try { await undoable(() => api('/todos/plan', { method: 'DELETE' }), { text: t('Cleared the plan.'), back: t('The plan is back.'), changed: refresh }) } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) } }
+  const unplan = async () => { setBusy('clear'); try { await undoable(() => api('/todos/plan', { method: 'DELETE' }), { text: t('Cleared the plan.'), back: t('The plan is back.'), changed: () => refresh() }) } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) } }
   const groups = GROUPS.map(([g, label]) => [g, label, data.open.filter((x) => groupOf(x, today) === g)]).filter(([, , xs]) => xs.length)
   const row = (x, done = false) => {
     const k = `${x.meeting.id}:${x.key}`

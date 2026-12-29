@@ -223,7 +223,7 @@ function RoutineRow({ r, editing, onChanged, onOpenAgent, setFlash, beta, comput
         await api(`/routines/${r.id}`, { method: 'PATCH', body: { paused: !r.paused } })
         setFlash(r.paused ? t('{name} runs again from its next time', { name: r.name }) : t('{name} is paused; it won\'t run until you resume it', { name: r.name }))
       } else if (kind === 'delete') {
-        await removeKept(`/routines/${r.id}`, r.name, { changed: onChanged, pathOf: (x) => `/routines/${x.routine}` })
+        await removeKept(`/routines/${r.id}`, r.name, { changed: () => onChanged(), pathOf: (x) => `/routines/${x.routine}` })
         return
       }
       onChanged()
@@ -421,7 +421,7 @@ function IdeaRow({ it, onChanged, setFlash }) {
     try { const r = await api(`/ideas/${it.id}/send`, { method: 'POST', body: { shown: it.raw } }); setFlash(r.queued ? t('Queued for your chief of staff. Once it gets to it, it plans it and checks with you.') : t('Sent to your chief of staff; it will plan it and check with you')); onChanged() } catch (e) { setFlash(e.message); if (e.code === 'changed') onChanged() } finally { setBusy(false) }
   }
   const del = async () => {
-    try { await removeKept(`/ideas/${it.id}`, it.text, { changed: onChanged }) } catch (e) { setFlash(e.message) }
+    try { await removeKept(`/ideas/${it.id}`, it.text, { changed: () => onChanged() }) } catch (e) { setFlash(e.message) }
   }
   if (edit) {
     return (

@@ -677,7 +677,7 @@ export function SavedPrompts({ current, onPick, onClose }) {
               <b>{p.name}</b><span className="muted small">{p.text.replace(/\s+/g, ' ').slice(0, 90)}</span>
             </button>
             <button type="button" className="win-btn" onClick={() => setNaming({ id: p.id, name: p.name })} aria-label={t('Rename {name}', { name: p.name })} title={t('Rename')}><Icon name="edit" size={12} /></button>
-            <button type="button" className="win-btn" onClick={async () => { setErr(null); try { await removeKept(`/prompts/${p.id}`, p.name, { changed: load }) } catch (e) { setErr(t("Couldn't delete it: {error}", { error: e.message })); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
+            <button type="button" className="win-btn" onClick={async () => { setErr(null); try { await removeKept(`/prompts/${p.id}`, p.name, { changed: () => load() }) } catch (e) { setErr(t("Couldn't delete it: {error}", { error: e.message })); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
           </div>
         ))}
       </div>
