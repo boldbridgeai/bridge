@@ -14992,7 +14992,7 @@
   "{title} is back in the list.": "{title} लिस्ट में वापस आ गई।",
   "{title} is back where it was.": "{title} वहीं वापस आ गया जहाँ था।",
   "{title} is back, paused. Connect it again in its Settings, then press Resume.": "{title} वापस आ गया, पॉज़ पर। इसकी सेटिंग्स में इसे फिर से कनेक्ट करें, फिर “जारी रखें” दबाएँ।",
-  "{title} is back, paused: it's now on {connection}, which it wasn't on before. To let it answer there, press Resume in its Settings.": "{title} वापस आ गया, पॉज़ पर: यह अब {connection} पर है, जहाँ पहले नहीं था। वहाँ जवाब देने देने के लिए इसकी सेटिंग्स में “जारी रखें” दबाएँ।",
+  "{title} is back, paused: it's now on {connection}, which it wasn't on before. To let it answer there, press Resume in its Settings.": "{title} वापस आ गया, पॉज़ पर: यह अब {connection} पर है, जहाँ पहले नहीं था। वहाँ इससे जवाब दिलाने के लिए इसकी सेटिंग्स में “जारी रखें” दबाएँ।",
   "{title} is back.": "{title} वापस आ गया।",
   "{title} is deleted for good.": "{title} हमेशा के लिए हट गया।",
   "{title} is recording.": "{title} रिकॉर्ड हो रही है।",
