@@ -6056,21 +6056,36 @@ app.get('/api/meetings/:id/sound/file', async (req, res) => {
 // A file by its path only from this computer, or one of Mail's attachments that Bridge AI found:
 // a phone can't read the computer's files by linking them. From there, files are sent as copies.
 const hereOnly = (req, what) => { if (!fromHere(req)) throw Object.assign(new Error(`${what} from Bridge AI on your computer`), { status: 403 }) }
+// Never one Bridge AI keeps out of (its own folder, your keys': files.js refuseKept), whoever asks. The
+// app's own window links any other you pick. A browser tab or a program with the key (its cookie and its
+// key say no more than that) links what Files opens for them, so this is no way round what Files refuses.
+async function mayLink(req, given) {
+  if (!meetings.mailFile(given)) hereOnly(req, 'Link a file by its path')
+  const file = meetings.filePath(given)
+  if (!path.isAbsolute(file)) return // (addLink says what to give instead)
+  await files.refuseKept(file)
+  if (personOf(req, { look: true }) === 'window') return
+  const real = await fs.promises.realpath(file).catch(() => null)
+  if (!real) return // (and that it isn't there)
+  const at = await explorer.locate(real)
+  if (!at) throw Object.assign(new Error('Files can\'t open that one. Link it in the Bridge AI app, or drop the file on the meeting.'), { status: 403 })
+  await files.safePath(await explorer.rootDir(at.root), at.path)
+}
 app.post('/api/meetings/:id/links', wrap(async (req) => {
-  if (req.body?.path && !meetings.mailFile(req.body.path)) hereOnly(req, 'Link a file by its path')
-  if (req.body?.path && await files.isDeleted(meetings.filePath(req.body.path))) throw Object.assign(new Error('That\'s in Recently Deleted: restore it first'), { status: 403 })
+  if (req.body?.path) await mayLink(req, req.body.path)
   return meetings.addLink(req.params.id, { path: req.body?.path, url: req.body?.url, name: req.body?.name, from: req.body?.from, mail: req.body?.mail })
 }))
 app.post('/api/meetings/:id/files', express.raw({ type: () => true, limit: '60mb' }), wrap((req) => meetings.keepFile(req.params.id, String(req.query.name || 'File'), req.body)))
 app.delete('/api/meetings/:id/links/:lid', wrap((req) => withUndo(meetings.removeLink(req.params.id, req.params.lid))))
 app.post('/api/meetings/:id/links/:lid/open', wrap((req) => { hereOnly(req, 'Open it'); return meetings.openLink(req.params.id, req.params.lid, { reveal: !!req.body?.reveal }) }))
-app.get('/api/meetings/:id/links/:lid/file', (req, res) => {
+app.get('/api/meetings/:id/links/:lid/file', async (req, res) => {
   try {
     const l = meetings.linkOf(req.params.id, req.params.lid)
     if (l.kind !== 'file' || !fs.existsSync(l.path)) return res.status(404).json({ error: 'The file isn\'t where it was' })
+    const file = await meetings.linkedFile(l)
     res.set({ 'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' })
-    res.download(l.path, l.name, { dotfiles: 'allow' })
-  } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
+    res.download(file, l.name, { dotfiles: 'allow' })
+  } catch (e) { res.status(e.status || 404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // Its action items and what became of each (meetwork.js): start an agent on one (what it would be
 // told and the projects it's likely about first), tick one done, and since the last meeting it

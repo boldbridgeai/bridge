@@ -12,6 +12,7 @@ import { entriesIn, dataOf } from '../zip.js'
 import * as webget from './webget.js'
 import { winAnsiSafe } from './pdfforms.js'
 import { why } from './why.js'
+import { safePath } from '../files.js'
 
 const IS_MAC = process.platform === 'darwin'
 let sharpMod = null
@@ -96,6 +97,8 @@ async function loadImage(src, { baseDir = null, baseUrl = null, allowRemote = fa
   if (!real) return null
   const prefix = root.endsWith(path.sep) ? root : root + path.sep
   if (real !== root && !real.startsWith(prefix)) return null
+  // (Nor one Bridge AI keeps out of, in a folder under the document's: files.js.)
+  if (!await safePath(root, path.relative(root, real)).catch(() => null)) return null
   const st = await fsp.stat(real).catch(() => null)
   if (!st?.isFile() || st.size > 20e6) return null
   const buf = await fsp.readFile(real)
