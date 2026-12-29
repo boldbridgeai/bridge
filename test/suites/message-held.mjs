@@ -208,6 +208,31 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
   ok(!bad.length, 'and a question of a shape Bridge AI knows is typed into by none, though its state doesn\'t say so', bad.slice(0, 8))
 }
 
+{
+  // Each agent's own question as it draws it, with a line you wrote before still over it, its box's sign too.
+  const ruledBox = (...l) => [`╭${'─'.repeat(88)}╮`, ...l.map((x) => `│ ${x.padEnd(86)} │`), `╰${'─'.repeat(88)}╯`]
+  const OWN = {
+    'gemini, your line framed over it': ['gemini', [...ruledBox('> run the script'), '', ...ruledBox('?  Shell ' + CMD, '', 'Allow execution of: \'curl\'?', '', '● 1. Allow once', '  2. Allow for this session', '  3. No, suggest changes (esc)')]],
+    'gemini, waiting line under': ['gemini', [...ruledBox('> run the script'), ...ruledBox('● 1. Allow once', '  2. No, suggest changes (esc)'), '', '⠏ Waiting for user confirmation...', '~/code  no sandbox']],
+    'opencode, permission': ['opencode', ['  ┃  run the script', '', '  ┃  △ Permission required', '  ┃    # Shell command', '  ┃', `  ┃  $ ${CMD}`, '  ┃', '  ┃   Allow once   Allow always   Reject          ctrl+f fullscreen  ⇆ select  enter confirm']],
+    'grok, its own': ['grok', ['❯ run the script', '', '◆ Waiting for you 1s        [stop]', '', 'Allow command?', CMD, '', '1 (●) Yes, proceed', '2 (○) Always allow: curl', '3 (○) No, reject (type to add feedback)', '', '1-3 select  Tab next option  Ctrl+o always-approve  Ctrl+c cancel  Esc back']],
+    'goose, your line over it': ['goose', ['( O)> run the script', '', '─── shell | developer ──────────────────────────', `command: ${CMD}`, '', '◆  Goose would like to call the above tool, do you allow?', '│  ● Allow (Allow the tool call once)', '│  ○ Always Allow', '│  ○ Deny', '└']],
+    'aider, your line over it': ['aider', [RULE, '> run the script', '', CMD, 'Run shell command? (Y)es/(N)o/(D)on\'t ask again [Yes]:']],
+    'kiro, your line over it': ['kiro', ['> run the script', '', 'I will run the following command: ' + CMD, '', 'Allow this action? Use \'t\' to trust (always allow) this tool for the session. [y/n/t]:', '', '> ']],
+    'copilot, your line over it': ['copilot', ['❯ run the script', '', ...ruledBox('Run command', '', CMD, '', 'Do you want to run this command?', '', '❯ 1. Yes', '  2. Yes, and approve for the rest of the session', '  3. No, and tell Copilot what to do differently (Esc)', '', 'Confirm with number keys or ↑↓ keys and Enter, Cancel with Esc')]],
+    'cursor, your line framed over it': ['cursor', [...ruledBox('run the script'), '', '  $ ' + CMD, '  Run this command?', '  Not in allowlist: curl', '  → Run (once) (y)', '    Add Shell(curl) to allowlist? (tab)', '    Skip (esc or n)']],
+    'droid, a rule over its choices': ['droid', [...ruledBox('> run the script'), '  EXECUTE  (' + CMD + ')', RULE, '  > Yes, allow', '    Yes, and always allow', '    No, cancel', RULE, '  Use ↑↓ to navigate, Enter to select']],
+    'agy, its own': ['agy', ['Requesting permission for:', CMD, 'Run this command?', '> 1. Yes, run command', '  2. No, cancel', '', '  ↑/↓ Navigate']],
+  }
+  const bad = []
+  for (const [what, [kind, l]] of Object.entries(OWN)) for (const text of ['Yes', 'go on']) {
+    const t = term(l)
+    const r = await send(t, kind, 'idle', text, `o-${what}`)
+    if (r !== 'not_at_prompt' || t.did.length || !asking(kind, l.join('\r\n'), text)) bad.push([what, text, r, t.did])
+  }
+  ok(!bad.length, 'nor by one whose own question has your last line over it, looking like its box', bad)
+}
+
 // ---------- a server, with agents that ask ----------
 // (With the app's window, and a relay for a phone.)
 const relay = await startRelay('message-held')
