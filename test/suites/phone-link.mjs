@@ -108,8 +108,10 @@ try {
   // From the tap: until then the page waits on you, not you on it.
   await p.evaluate(() => document.getElementById('pair-go').addEventListener('click', () => { window.__tapped = performance.timeOrigin + performance.now() }, { capture: true, once: true }))
   await p.locator('#pair-go').click()
-  const { ms: first, steps: firstSteps } = await answered(await p.evaluate(() => window.__tapped))
-  const firstBytes = (await test('state')).sent.downBytes
+  const tapped = await p.evaluate(() => window.__tapped)
+  const { ms: first, steps: firstSteps } = await answered(tapped)
+  // (What had come by those answers: on a busy computer this asks later, once the other screens' code is on its way.)
+  const firstBytes = first == null ? Infinity : (await test('state', `?by=${Math.round(tapped + first)}`)).by
   say(`first open: answers ${first} ms after the tap, ${Math.round(firstBytes / 1024)} KB over the link`, firstSteps)
   ok(first != null && first < limit(4000), `paired and opened: Bridge AI's first screen has its answers ${s(first)} after the tap (${says(4000)})`, { first, ...firstSteps })
   ok(firstBytes < 900 * 1024, `with ${Math.round(firstBytes / 1024)} KB over the link, its files compressed (limit 900 KB; 1.9 MB when they weren't)`, firstBytes)
