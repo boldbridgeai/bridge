@@ -28,6 +28,9 @@ import './card.css'
 //
 // What it couldn't find out is said, never shown as nothing: what needs you not known yet, or not to be
 // had (Unsure).
+// Whether what needs you is answered in the card. false: each opens where it asks instead, and nothing is
+// answered from here (the inbox, which has the same rule for a Yes, stays as it is).
+const ANSWERS = true
 const ROWS = 3 // what needs you: up to this many, else one fewer and the rest counted (at work: four, or two under those)
 
 const clock = (s) => { const n = Math.max(0, Math.floor(s)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), ss = String(n % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
@@ -96,7 +99,8 @@ function NeedOpen({ it, act }) {
   const { ref, hold } = useStill(key)
   const [text, setText] = useState('')
   const [seen, setSeen] = useState(null) // what has been on show to its end
-  const h = howTo(it)
+  const how = howTo(it)
+  const h = ANSWERS || how.how === 'off' ? how : { how: 'open', cut: how.cut }
   const read = !h.all || seen === key
   // (Its words are all in what's shown whole: said once.)
   const twice = h.all && !it.about
@@ -254,15 +258,15 @@ function Ask({ act }) {
 // A small menu over what opens it: a click outside it, or Esc, closes it (Esc again, the card); the
 // arrows go round it. items: { icon, label, run, on } (on: a switch), { head } (a name over the next ones) or '-'.
 function Pop({ items, label, className = '', children, button = 'gc-round quiet', title = null }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(0) // how tall it may be: up to its window's top, where it scrolls
   const box = useRef(null)
   const btn = useRef(null)
   useEffect(() => {
     if (!open) return undefined
     box.current?.querySelector('[role^="menuitem"]')?.focus({ preventScroll: true })
-    const down = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
+    const down = (e) => { if (!box.current?.contains(e.target)) setOpen(0) }
     const key = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus() }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(0); btn.current?.focus() }
       const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]
       if (!by) return
       e.preventDefault()
@@ -276,9 +280,9 @@ function Pop({ items, label, className = '', children, button = 'gc-round quiet'
   }, [open])
   return (
     <span className={`gc-pop ${className}`} ref={box}>
-      <button ref={btn} type="button" className={button} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={title || undefined}>{children}</button>
-      {open && <div className="menu up" role="menu" aria-label={label}>{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : i.head ? <div key={n} className="gc-menu-head">{i.head}</div> : (
-        <button key={i.id || i.label} type="button" role={i.on == null ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.on == null ? undefined : i.on} className="menu-item" onClick={() => { setOpen(false); i.run() }}><Icon name={i.icon} size={14} /><span>{i.label}</span>{i.on && <Icon name="check" size={13} className="gc-tick" />}</button>
+      <button ref={btn} type="button" className={button} onClick={() => setOpen(open ? 0 : Math.max(120, Math.min(420, btn.current.getBoundingClientRect().top - 14)))} aria-haspopup="menu" aria-expanded={!!open} aria-label={label} title={title || undefined}>{children}</button>
+      {!!open && <div className="menu up" role="menu" aria-label={label} style={{ maxHeight: open }}>{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : i.head ? <div key={n} className="gc-menu-head">{i.head}</div> : (
+        <button key={i.id || i.label} type="button" role={i.on == null ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.on == null ? undefined : i.on} className="menu-item" onClick={() => { setOpen(0); i.run() }}><Icon name={i.icon} size={14} /><span>{i.label}</span>{i.on && <Icon name="check" size={13} className="gc-tick" />}</button>
       )))}</div>}
     </span>
   )

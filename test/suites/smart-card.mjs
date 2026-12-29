@@ -436,7 +436,7 @@ const NONE = (why) => Object.assign(() => null, { why })
 const PLACES = [
   // The meeting recorded, and a call that started.
   [/^(Recording|Paused): /, live('.gc-two > b')], [/call ended$|^Its time is up|^Nobody has said/, live('.num')],
-  ['Keep recording', btn('Keep Recording'), 'same'], ['Pause', btn('Pause'), 'same'], ['Resume', btn('Resume'), 'same'],
+  ['Keep recording', btn('Keep Recording'), 'same'], ['Pause', either(btn('Pause'), under(MORE, 'Pause Recording')), 'same'], ['Resume', btn('Resume'), 'same'],
   ['Stop', (c, x) => (x.job ? c.getByRole('button', { name: /^Stop PDF to Text/ }) : c.locator('.gc-stop')), 'same'],
   ['Stop recording', btn('Stop Recording'), 'same'], ['Start recording', btn('Start Recording'), 'same'],
   ['Open the meeting', live('button.gc-two'), 'same'], ['All meetings', under(MORE, 'All Meetings'), 'same'],
@@ -454,18 +454,21 @@ const PLACES = [
   ["Couldn't read your calendar", (c) => c.locator('.gc-out')], ['Open the calendar', (c) => c.locator('.gc-out'), 'same'],
   // What needs you.
   ['Looking at what needs you…', (c) => c.getByText('Checking what needs you…')], ["Couldn't see what needs you", (c) => c.getByText("Couldn't check what needs you")], ['Open Needs You', under(MORE, 'Open Needs You'), 'same'],
-  ['Nothing needs you', (c, x) => (x.first1 ? c.locator('.gc-first') : c.locator('.gc-calm', { hasText: 'Nothing needs you' }))], [/^\d+ needs? you$/, (c) => c.locator('.gc-needs .gc-head'), null],
+  // (With something else to say, the card says that, and has no line for nothing.)
+  ['Nothing needs you', (c, x) => (x.first1 ? c.locator('.gc-first') : x.on ? c.locator('.gc-live, .gc-meet[aria-label="A call started"]') : c.locator('.gc-calm', { hasText: 'Nothing needs you' }))], [/^\d+ needs? you$/, (c) => c.locator('.gc-needs .gc-head'), null],
   [/ more in Needs You$/, (c) => c.locator('.gc-needs .gc-more').first(), 'same'], [/ to review$/, (c) => c.getByRole('button', { name: /to review$/ }), 'same'],
   ['Focus', (c) => c.getByRole('switch', { name: 'Focus' }), 'same'],
   // Pass It, and what was passed.
-  ['Pass to Your Devices', btn('Pass It')], [/^(Send What I Copied|Pass) to /, under(PASS, (x) => x.label), 'same'], ['Passed Today', Object.assign((c) => c.locator('.gc-menu-head', { hasText: 'Passed Today' }), { menu: PASS })], ['passed', under(PASS, (x) => x.label.replace(/ {2}/, ' ')), 'same'],
+  ['Pass to Your Devices', btn('Pass It')], [/^(Send What I Copied|Pass) to /, under(PASS, (x) => x.label), 'same'], ['Passed Today', Object.assign((c) => c.locator('.gc-menu-head', { hasText: 'Passed Today' }), { menu: PASS })], ['passed', under(PASS, (x) => new RegExp(`^${x.label.split('  (')[0].replace(/\W/g, '\\$&')} \\((?:to|from) `)), 'same'],
   // The rest.
   ['Ask Chief of Staff…', (c, x) => (x.first1 ? btn('Choose an Agent')(c) : c.getByLabel('Ask your Chief of Staff'))], ['Open Bridge AI', btn('Open Bridge AI'), 'same'],
   ['Show in Dock', under(MORE, 'Show in Dock'), 'same'], ['Hide from the menu bar…', under(MORE, 'Hide from the Menu Bar…'), 'same'], ['Quit Bridge AI', under(MORE, 'Quit Bridge AI'), 'same'],
 ]
-// On a phone: what's about the computer's own window, menu bar and Dock isn't there, a call that starts has
-// its own card over the page (CallPrompt), All Meetings is its tab, and Pass It opens its own page.
-const PHONE = new Map([['Show the card', null], ['Open Bridge AI', null], ['Show in Dock', null], ['Hide from the menu bar…', null], ['Quit Bridge AI', null], ['All meetings', 'tab'], ['Passed Today', 'pass'], ['passed', 'pass']])
+// On a phone: what's about the computer's own window, menu bar and Dock isn't there (null), a call that
+// starts has its own card over the page (CallPrompt), All Meetings is its tab, and Pass It opens its page.
+const PHONE = [[/^(Show the card|Open Bridge AI|Show in Dock|Hide from the menu bar…|Quit Bridge AI|Notes and sound|Notes, sound and screen|Not this one)$| call started$/, null],
+  ['All meetings', (c) => c.page().locator('.tabbar button', { hasText: 'Meetings' })], [/^(Send What I Copied|Pass) to |^Passed Today$/, btn('Pass It')], ['passed', btn('Pass It')]]
+const onPhone = (x) => PHONE.find(([l]) => (typeof l === 'string' ? l === (x.kind || x.label) : !x.kind && l.test(x.label)))
 const placeOf = (label, kind) => PLACES.find(([l]) => (typeof l === 'string' ? l === (kind || label) : !kind && l.test(label)))
 const RECENT = [{ id: 'i1', kind: 'file', name: 'Contract.pdf', fromYou: true, to: { name: 'My phone' } }, { id: 'i2', kind: 'text', preview: 'The room is 4B', from: { name: 'Office mini' } }]
 const MENUS = (() => {
@@ -499,7 +502,6 @@ async function appOf({ S, bar = false, lost = false }) {
 }
 // Each item of that menu with what's needed to find it in the card.
 function itemsOf(app, S) {
-  let first = true
   return app.menu().filter((i) => i.type !== 'separator').map((i) => {
     const ref = Array.isArray(i.ref) ? i.ref : [i.ref]
     const m = (S.calls.next || []).find((n) => n.id === ref[0] || new RegExp(`^(Now|Next): ${n.title}`).test(i.label))
@@ -507,8 +509,9 @@ function itemsOf(app, S) {
     // (The one on the card, with its buttons once it's on or ten minutes away; none while a call has just started.)
     const on = m && meetingOf(S.calls.next, { rec: S.calls.recording, focus: S.calls.focus })
     x.first = !!m && m.id === on?.id && !S.calls.prompt
-    x.near = x.first && Date.parse(m.start) - Date.now() < 6e5
-    x.first1 = !S.kinds.length && first
+    x.near = m ? x.first && Date.parse(m.start) - Date.now() < 6e5 : !S.calls.recording?.callEnded
+    x.first1 = !S.kinds.length
+    x.on = !!(S.calls.recording || S.calls.prompt)
     return x
   })
 }
@@ -724,7 +727,7 @@ await part('on a phone', async () => {
     const toneMic = () => { if (window.MediaDevices) MediaDevices.prototype.getUserMedia = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream } }
     const phone = async (name, o = {}) => {
       const as = (x) => (o.live ? { ...STATES[x], calls: undefined } : STATES[x]) // (live: the server's own word on what records)
-      let S = as(name), asked
+      let S = o.S || as(name), asked
       const v = await page(b, pk.url, { phone: true, ...o, before: async (c) => { await noServiceWorker(c); asked = await answersFor(c, () => S); if (which === 'webkit') await c.addInitScript(toneMic); if (o.before) await o.before(c) } })
       await v.p.setViewportSize({ width: o.width || 390, height: o.height || 844 })
       await v.p.locator('.card-btn').waitFor({ timeout: 20000 })
@@ -743,6 +746,33 @@ await part('on a phone', async () => {
         await shot(c.p, `${which}-smart-card-phone-${width}-${s}`)
         await c.ctx.close()
       }
+    }
+    // Everything the menu has that isn't about the computer's own window is here too.
+    for (const [state, M] of Object.entries(MENUS)) {
+      const app = await appOf(M)
+      const items = itemsOf(app, M.S)
+      app.stop()
+      const c = await phone('quiet', { width: 320, height: 640, S: M.S })
+      await c.open()
+      if (M.lost) await c.box.locator('.gc-calm.unsure').waitFor({ timeout: 8000 })
+      const wrong = []
+      let n = 0
+      for (const x of items) {
+        const own = onPhone(x)
+        if (own && !own[1]) continue
+        const place = own?.[1] || (x.kind === 'asks' ? (b) => b.locator('.gc-needs') : placeOf(x.label, x.kind)?.[1])
+        if (!place) { wrong.push([x.label, 'has no place in the card']); continue }
+        if (place.why) continue
+        n++
+        const menu = typeof place.menu === 'function' ? place.menu(x) : place.menu
+        const late = /^(Now|Next): /.test(x.label) && !x.first
+        if (menu || late) await openMenu(c.box, menu || MORE)
+        const there = await place(c.box, x).first().waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)
+        if (!there) wrong.push([x.label, 'is not there'])
+        if ((menu || late) && await c.box.locator('.gc-pop [role=menu]').count()) await c.p.keyboard.press('Escape')
+      }
+      ok(n > 3 && !wrong.length && !c.errors.length, `${state}: what the menu has for it is in the phone's card too (${n} of its ${items.length} items)`, { wrong, errors: c.errors })
+      await c.ctx.close()
     }
     // The bar: the icon says what the menu bar's does.
     {

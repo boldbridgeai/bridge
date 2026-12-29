@@ -13,7 +13,10 @@ export const recordOf = (d, act) => (d.recording
 // First in ⋯: what goes with what's on now (a call's other choice, the meetings whose buttons aren't on
 // the card, Needs You when it couldn't be checked), then what's there all day. act: only what this card can do.
 export function moreOf(d, act) {
+  const r = d.recording
   const now = [
+    // (Its row has Keep Recording and Stop once the call is over.)
+    ...(r?.callEnded ? [r.status === 'paused' ? { icon: 'play', label: t('Resume Recording'), run: () => act.meeting('resume', r) } : { icon: 'pause', label: t('Pause Recording'), run: () => act.meeting('pause', r) }] : []),
     ...(d.call && !(d.call.go && !d.call.go.failed && !d.call.go.late) ? [{ icon: 'screen', label: t('Take Notes With the Screen'), run: () => act.takeNotesForCall(true) }] : []),
     ...d.later.flatMap((m) => [
       ...(m.join ? [{ icon: 'external', label: t('Join {name}', { name: m.title || t('Meeting') }), run: () => act.join(m) }] : []),
