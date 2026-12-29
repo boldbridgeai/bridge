@@ -43,14 +43,6 @@ await part('words', async () => {
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
-await part('its own voice, late', async () => {
-  const READ = 'Nothing is blocked right now. The payments agent is still working on the refund test.'
-  const is = (list, part) => list.filter((x) => W.lateWords(x, READ, part))
-  ok(is(['The payments agent is still working on the refund test.', 'the payment agent is still working on the refund test', READ]).length === 3, 'its last sentence, or all of it, come back a while after', is([READ]))
-  const mine = ['Nothing is blocked right now', 'working on the refund test', 'run the refund test', 'the refund test', 'Is the payments agent still working on the docs?', 'Tell the payments agent to stop working on the refund test', 'yes']
-  ok(!is(mine).length && !W.lateWords('tell payments to run the refund test', 'Shall I tell payments to run the refund test?') && !W.lateWords('docs', 'Payments, or docs?'), 'made of its words, but not its sentence: yours', is(mine))
-  ok(is(['working on the refund test', 'the refund test'], true).length === 2 && !is(['run the refund test', 'refund', 'still working'], true).length, 'cut short, or with its voice come back before: the words it ended with', is(['run the refund test', 'refund', 'still working'], true))
-})
 await part('what a quick answer may say', async () => {
   const say = (raw, d = true) => Q.sayable(raw, d)
   ok(say('PASS').pass && !say('PASS').text && say('Two agents are blocked. PASS').pass, 'PASS is never said', say('Two agents are blocked. PASS'))
@@ -1358,22 +1350,6 @@ try {
     ok(!z.how && s?.waits === true, '"thanks" said over it, before its end: it waits for a press', [z.how, s])
     if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
     await z.sent
-    await T.close()
-  })
-  // Its last sentence, from a speaker that's half a second behind.
-  await part('its own voice, half a second late', async () => {
-    const T = await open({ name: 'its own voice, half a second late' })
-    const went = []
-    T.p.on('request', (r) => { if (r.method() === 'POST' && /\/api\/talk$/.test(r.url())) went.push(r.postDataJSON().text) })
-    await T.tap(); await warm(); await sleep(400)
-    const a = await T.say("what's blocked?"); await T.sound(true, a.to)
-    await until(async () => { const l = (await T.out()).at(-1); return l && !l.on && await T.now() - l.at > 400 }, 15000, 10)
-    const n = went.length
-    const k = T.voice.asked.length
-    await T.say('The payments agent is still working on the refund test.'); await sleep(4500)
-    ok(went.length === n && T.voice.asked.length === k && await T.state() === 'listening', 'it isn\'t taken for yours', [went.slice(n), T.voice.asked.slice(k), await T.state()])
-    await T.say('tell the payments agent to run the refund test')
-    ok(/run the refund test/i.test(await until(() => went[n], 8000, 50) || ''), 'and what you say with its words is', went.slice(n))
     await T.close()
   })
   // On a call nobody's recording: the others' voices aren't yours.

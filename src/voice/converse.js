@@ -38,7 +38,7 @@ import { keepSaid, needSetup, liveOk, screenNow } from '../dictation/controller.
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, sameWords, lateWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -55,7 +55,6 @@ const AWAY_MS = 5 * 60_000 // muted, or waiting for a meeting to end
 const QUICK_MS = 2600 // the most a quick answer's first words are waited for
 const PLAYED_MS = 2500 // how far back what it read may still be coming in
 const TAIL = 0.45 * RATE // ...and how long after it went quiet: the room, the microphone and the sound card
-const LATE = 2.5 * RATE // ...or, from a speaker that's slow (over AirPlay, say), when it's the very end of what it read
 const OVER = 2.5 // a voice over its own has to be this many times what's left of it in the microphone
 const LEARN = 400 // ms of its voice heard before what's left of it is known
 const LOST_MS = 4000 // no sound from the microphone at all
@@ -240,7 +239,7 @@ export function converse(o) {
   function begin() {
     // (over: it was speaking, so what this is decides whether it goes on.)
     const was = voice.busy() && !voice.held()
-    turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), read: voice.lately(PLAYED_MS * 4), silent: (was ? hearing.at() : ended) + lag() * RATE, after: was ? 0 : hearing.at() - ended, at: performance.now(), prefix: '', from: 0, words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, failed: 0 }
+    turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), silent: (was ? hearing.at() : ended) + lag() * RATE, at: performance.now(), prefix: '', from: 0, words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, failed: 0 }
     const me = turn
     me.sound = makeTurn(id, { live: () => liveWanted && !faint(), onLive: (text) => { if (turn === me && text.length > me.shown.length) { me.shown = text; if (text.split(' ').length > 2) me.real = true; show() } } })
     me.sound.push(toPcm(hearing.soFar()))
@@ -324,10 +323,7 @@ export function converse(o) {
   function carryOn() { const e = talked.at(-1); if (e && voice.busy()) e.heard = null; dropTurn(true); voice.go(); last = Date.now(); show() }
   // Whether it's its own voice, come back: the words it had just read, and none after it went quiet.
   const tail = (me) => !held && !!me.played && hearing.last() - me.silent <= TAIL
-  // (Later than that, what's said is far more likely theirs, and may well be made of its words: "run the refund test".)
-  const late = (me, words) => !held && !!me.read && ((me.after <= LATE && lateWords(words, me.read))
-    || ((me.over || leaks > 0) && hearing.last() - me.silent <= LATE && lateWords(words, me.read, true)))
-  const its = (me, words) => !saysStop(words) && ((tail(me) && sameWords(words, me.played)) || late(me, words))
+  const its = (me, words) => tail(me) && !saysStop(words) && sameWords(words, me.played)
   function finish(me, quiet) {
     const words = me.words
     if (!words) { carryOn(); return }
