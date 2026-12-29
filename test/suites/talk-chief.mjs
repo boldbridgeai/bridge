@@ -154,6 +154,16 @@ await part('what else is listening', async () => {
   meeting = null
   ok(l.look() === null && told.at(-1) === null, 'one that\'s over isn\'t, nor a page gone without a word', told)
 })
+await part('a conversation whose page has gone', async () => {
+  let at = 1000
+  let told = 0
+  const t = T.makeTalk({ changed: () => { told++ }, now: () => at })
+  t.conversation('conv-a', true, true); t.look()
+  for (let i = 0; i < 6; i++) { at += 5000; t.there('conv-a'); t.look() }
+  const on = t.talking()?.id, n = told
+  at += 16_000; t.look()
+  ok(on === 'conv-a' && t.talking() === null && told === n + 1, 'open for as long as its page asks how it\'s going, and let go of soon after, in every window', [on, t.talking(), told - n])
+})
 await part('sends held a moment', async () => {
   const told = []
   const t = T.makeTalk({ changed: () => told.push(1), you: () => 'Tester' })
@@ -1050,6 +1060,8 @@ try {
     await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
     ok(!!(await listens(p)), 'and that one talks, as before')
     await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control')
+    // (Ended, not left open by a page that just goes: for fifteen seconds after that, the phone's answers aren't read aloud.)
+    await p.locator('.talk-card .talk-end').click(); await until(async () => !(await card(p).count()), 4000, 50)
     await kit.you('/settings', { talk: { key: null } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     d.k.stop()
