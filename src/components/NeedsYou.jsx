@@ -139,7 +139,7 @@ function LiveQuestion({ it, onDone, setNote }) {
   const [busy, setBusy] = useState(false)
   const q = ansi == null ? null : parseScreen(ansi)
   const still = useStill(q ? markOf(q) : '')
-  const load = useCallback(() => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/screen?lines=60`).then((d) => setAnsi(d.ansi || ''), () => setAnsi('')), [it.machine, it.paneId])
+  const load = useCallback(() => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/screen?lines=60&ask=1`).then((d) => setAnsi(d.ansi || ''), () => setAnsi('')), [it.machine, it.paneId])
   useEffect(() => { load(); const id = setInterval(load, 1200); return () => clearInterval(id) }, [load])
   if (ansi == null) return <div className="ny-live muted small">{t('Loading…')}</div>
   // (One that lets something happen is answered here only under all of what it's about.)

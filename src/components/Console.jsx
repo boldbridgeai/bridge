@@ -952,7 +952,7 @@ const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null) // why the last answer wasn't given
-  const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`, 900)
+  const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900)
   const q = inChat(parseScreen(data?.ansi))
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
@@ -983,7 +983,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
       if (r?.changed) {
         // Not typed: it moved on. Said here, over what it asks now, or under the chat if it asks nothing.
         const words = t("It isn't asking that any more.")
-        const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`).catch(() => null)
+        const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`).catch(() => null)
         if (now && !parseScreen(now.ansi)) onNote?.(words)
         else setSaid(words)
         refresh?.()

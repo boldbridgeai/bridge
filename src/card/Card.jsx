@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon, { Gi, StatusDot } from '../components/Icon.jsx'
 import { AgentIcon } from '../components/settings/ProviderIcon.jsx'
 import { t, locale } from '../i18n/index.js'
 import { needWords } from '../needs.js'
 import { howTo, isNo, near } from './cardof.js'
-import { useFade, useStill, Whole } from '../components/AllOf.jsx'
+import { SETTLE, useFade, useStill, Whole } from '../components/AllOf.jsx'
 import '../components/settings/providers.css'
 import './card.css'
 
@@ -289,15 +289,19 @@ function Pop({ items, label, className = '', children, button = 'gc-round quiet'
 }
 // menu: what one opens rather than does at once (Pass It's devices).
 // Each keeps its place whatever is going on. on: the recording it stops; a click meant for Start, just as it
-// turned to Stop, stops nothing.
+// turned to Stop, stops nothing, and one meant for Stop, just as the recording ended, starts nothing.
 function Quick({ list }) {
-  const { ref, hold } = useStill(list.find((q) => q.on)?.on || '')
+  const on = list.find((q) => q.on)?.on || ''
+  const { ref, hold } = useStill(on)
+  const turned = useRef({ on, at: -SETTLE })
+  useLayoutEffect(() => { if (turned.current.on !== on) turned.current = { on, at: performance.now() } }, [on])
+  const start = (fn) => () => { if (performance.now() - turned.current.at >= SETTLE) fn() }
   return (
     <div className="gc-quick" role="group" aria-label={t('Quick Actions')} ref={ref}>
       {list.map((q) => {
         const face = <><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></>
         return q.menu ? <Pop key={q.id} items={q.menu} label={q.label} button="" className="gc-q">{face}</Pop>
-          : <button key={q.id} type="button" className={q.id === 'record' ? 'gc-q-rec' : undefined} onClick={q.on ? hold(q.run) : q.run}>{face}</button>
+          : <button key={q.id} type="button" className={q.id === 'record' ? 'gc-q-rec' : undefined} onClick={q.on ? hold(q.run) : q.id === 'record' ? start(q.run) : q.run}>{face}</button>
       })}
     </div>
   )

@@ -252,11 +252,14 @@ try {
   }
   // A change longer than what the inbox is given of it: read whole there, and Approve waits for its end.
   await part('a long change', async () => {
-    const words = `First words ${'and so on '.repeat(560)}THE LAST WORDS`
-    await slack.ask({ user: 'U0DANA', text: `${M} Rewrite the notes [edit README.md ${words}] [answer Rewritten.]` })
+    // (A message is read to 4,000 characters: many small files, so their diff is longer than it.)
+    const files = Array.from({ length: 16 }, (_, i) => `[edit n${String(i + 1).padStart(2, '0')}.md Note ${i + 1} ${'and so on '.repeat(13)}${i === 15 ? 'THE LAST WORDS' : ''}]`).join(' ')
+    await slack.ask({ user: 'U0DANA', text: `${M} Rewrite the notes ${files} [answer Rewritten.]` })
     const d = await draftOf('Rewrite the notes')
     const whole = await kit.api(`/bots/questions/${d.id}/change`).catch((e) => ({ error: e.message }))
     ok(d.change.diffCut === true && !d.change.diff.includes('THE LAST WORDS') && /THE LAST WORDS/.test(whole.diff || ''), 'its draft says its diff is only the start, and the whole of it is there to read', { cut: d.change.diffCut, had: d.change.diff.length, whole: whole.diff?.length ?? whole.error })
+    const dm = await until(async () => (await posted()).map((x) => (x.channel === 'D0OWNER' ? JSON.stringify(x.blocks || []) : '')).find((x) => x.includes('Rewrite the notes') && x.includes('bb_approve')), 10000)
+    ok(/Only the start of the diff fits here: Needs You in Bridge AI has all of it/.test(dm || ''), 'your direct message in Slack says it has only the start, by its Approve', dm?.slice(-600))
     for (const [name, size] of [['computer', {}], ['phone, 390 px', { phone: true, width: 390, height: 700 }], ['phone, 320 px', { phone: true, width: 320, height: 568 }]]) {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky', ...size })
       await openNeeds(p)

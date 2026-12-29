@@ -199,40 +199,80 @@ function rolesOf(options) {
   const no = options.find((o) => /^no\b/i.test(o.label) && !ALWAYS.test(`${o.label} ${o.desc || ''}`))
   return { approve: yes?.n || null, deny: no?.n || null }
 }
+// A question is read from the last 60 lines of an agent's screen. Antigravity CLI's own prompt has no edge
+// to go by over a command's lines, and a command can have a line in it that looks like another prompt's
+// start: with those 60 lines full, more of it may be over them, so nothing in them is certain. The
+// computer that has the screen looks further back then (server/askread.js), and gives fewer than 60 only
+// when no other start is over them.
+export const ASK_ROWS = 60
+const AGY_HEAD = /^Requesting permission for:?\s*$/
+const AGY_EDIT = /^(?:Edit|Create|Write|Overwrite) \S/
+const AGY_BOX = /^[─━]{20,}\s*$/
+const AGY_FIELD = /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/
+const AGY_RUN = /^Run this command\?/i
+// Where a prompt of its could start in these lines. A command's always starts at its "Requesting
+// permission for:"; any other's there too, at an edit's first line, or at a box with what it's for in it.
+function agyStarts(lines, command) {
+  const at = []
+  for (let i = 0; i < lines.length; i++) {
+    if (AGY_HEAD.test(lines[i]) || (!command && AGY_EDIT.test(lines[i]))) at.push(i)
+    else if (!command && AGY_BOX.test(lines[i])) {
+      let k = i + 1
+      while (k < lines.length && !lines[k].trim()) k++
+      if (k < lines.length && AGY_FIELD.test(lines[k])) at.push(i)
+    }
+  }
+  return at
+}
+// read: those last lines; all: every line its terminal still has (whole: back to its very first); q: what
+// was read from the last ones. The lines to read its question from.
+export function agyRead(read, all, whole, q) {
+  const rows = String(read || '').split(/\r?\n/), every = String(all || '').split(/\r?\n/)
+  if (rows.length < ASK_ROWS && every.length <= rows.length) return read
+  const kept = rows.slice(-(ASK_ROWS - 1))
+  const starts = (ls) => agyStarts(ls.map(strip), AGY_RUN.test(q?.ask?.at(-1) || '')).length
+  if (whole && starts(every) === starts(kept)) return kept.join('\r\n')
+  return [...Array(Math.max(0, ASK_ROWS - rows.length)).fill(''), ...rows].join('\r\n')
+}
 const blankEnds = (ls) => { let a = 0, b = ls.length; while (a < b && !ls[a].trim()) a++; while (b > a && !ls[b - 1].trim()) b--; return ls.slice(a, b) }
 const atStart = (l) => /^\S/.test(l)
 // What its prompt is about, and whether it's certain (see above). lines: the screen's; at: its
 // question's line. from: the prompt's own first line, where that's certain too (a command's is always
 // its "Requesting permission for:").
 function agyAbout(lines, at) {
-  const heads = []
-  for (let i = 0; i < at; i++) if (/^Requesting permission for:?\s*$/.test(lines[i])) heads.push(i)
+  const unsure = () => ({ text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null })
+  // (As many lines as are read: more of it may be over them. ASK_ROWS.)
+  if (lines.length >= ASK_ROWS) return unsure()
+  const over = lines.slice(0, at)
+  const run = AGY_RUN.test(lines[at])
+  const only = agyStarts(over, run).length === 1
+  const heads = over.flatMap((l, i) => (AGY_HEAD.test(l) ? [i] : []))
   if (heads.length) {
-    const body = blankEnds(lines.slice(heads.at(-1) + 1, at))
-    const certain = heads.length === 1 && body.length > 0
+    const body = blankEnds(over.slice(heads.at(-1) + 1))
+    const certain = only && body.length > 0
     return { text: body.join('\n'), certain, from: certain ? heads[0] : null }
   }
   // (A command always has that line. With none in what's read, its start is out of sight, whatever a line
   // of its own looks like: shown, and never as certain.)
-  if (/^Run this command\?/i.test(lines[at])) return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
+  if (run) return unsure()
+  // A file edit's: "Edit src/date.js" and its changes under it.
+  const edit = over.findIndex((l) => AGY_EDIT.test(l))
+  if (edit >= 0 && only) return { text: blankEnds(lines.slice(edit, at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true, from: edit }
   for (let i = at - 1; i >= Math.max(0, at - 40); i--) {
     // Its own box: a rule across the line, its title over it.
-    if (/^[─━]{20,}\s*$/.test(lines[i])) {
+    if (AGY_BOX.test(lines[i])) {
       const body = blankEnds(lines.slice(i + 1, at)).filter((l) => !/shift\+tab to/i.test(l))
-      const certain = body.some((l) => /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/.test(l))
+      const certain = only && body.some((l) => AGY_FIELD.test(l))
       return { text: body.map((l) => l.trim()).join('\n'), certain, from: certain ? i : null }
     }
   }
-  // A file edit's: "Edit src/date.js" and its changes under it.
-  const edits = []
-  for (let i = Math.max(0, at - 40); i < at; i++) if (/^(?:Edit|Create|Write|Overwrite) \S/.test(lines[i])) edits.push(i)
-  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true, from: edits[0] }
+  if (edit >= 0) return unsure()
   // A tool's name alone on its line just over the question ("tool:search_web", "github/create_issue",
   // "search_threads (server: gmail)").
   let k = at - 1
   while (k >= 0 && !lines[k].trim()) k--
   if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true, from: k }
-  return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
+  return unsure()
 }
 
 // Whether a question is up at the foot of the screen (Antigravity CLI's prompts, its own questions):

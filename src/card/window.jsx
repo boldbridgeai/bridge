@@ -7,7 +7,7 @@ import { moreOf, recordOf } from './more.js'
 import { useNeedsYou } from '../components/NeedsYou.jsx'
 import { usageOf } from '../components/StatusMenu.jsx'
 import { asItem } from '../../shared/focus.js'
-import { t } from '../i18n/index.js'
+import { t, tx } from '../i18n/index.js'
 import './window.css'
 
 // The one card in its window, under the menu bar's icon (?card=1; desktop/card.js opens, places and
@@ -40,11 +40,17 @@ function move(e, box) {
   all[to].focus()
 }
 
-// What was passed, and where to or from: "Contract.pdf (to My phone)".
+// What was passed, and where to or from: "Contract.pdf (to My phone)"; and, for one that hasn't gone, that
+// it waits or wasn't passed (a tick is only for one that has).
+const NOT_GONE = { waiting: tx('Waiting'), sending: tx('Sending'), failed: tx('Not passed'), expired: tx('Not passed') }
+const faceOf = (state) => (!NOT_GONE[state] ? 'check' : state === 'waiting' || state === 'sending' ? 'clock' : 'alert')
 function passedWords(i) {
   const what = (i.kind === 'file' || i.kind === 'image' ? i.name : i.preview) || t('Something')
-  return i.fromYou ? t('{what} (to {name})', { what, name: i.to?.name || '' }) : t('{what} (from {name})', { what, name: i.from?.name || '' })
+  const said = i.fromYou ? t('{what} (to {name})', { what, name: i.to?.name || '' }) : t('{what} (from {name})', { what, name: i.from?.name || '' })
+  return NOT_GONE[i.state] ? `${said} · ${t(NOT_GONE[i.state])}` : said
 }
+// The last three from today, as the menu has them (desktop/menubar.js passOf).
+const passedOf = (items) => items.filter((i) => i.at == null || new Date(i.at).toDateString() === new Date().toDateString()).slice(0, 3).map((i) => ({ id: i.id, state: i.state, label: passedWords(i) }))
 
 // Which agent, as the desktop app is told it (menubar.js agentAt).
 const whose = (it) => ({ paneId: it.paneId, machine: it.machine || null, name: it.agent?.title || '', device: it.device || '', kind: it.agent?.kind || null })
@@ -112,10 +118,10 @@ function Live({ open }) {
   }
   const can = s.can || {}
   const p = pass?.targets?.length ? { can: !!pass.clipboard?.read, targets: pass.targets } : pass ? null : s.pass
-  // Passed Today, as the menu has it: the last three, each opening Pass It.
-  const passed = (pass?.items ? pass.items.slice(0, 3).map((i) => ({ id: i.id, label: passedWords(i) })) : s.pass?.recent || [])
+  // Passed Today, as the menu has it, each opening Pass It.
+  const passed = pass?.items ? passedOf(pass.items) : s.pass?.recent || []
   const to = (p?.targets || []).slice(0, 6).map((x) => ({ icon: x.kind === 'phone' ? 'phone' : 'laptop', label: p.can ? t('Send What I Copied to {name}', { name: x.name }) : t('Pass to {name}…', { name: x.name }), run: () => act.go('pass', { id: x.id }) }))
-  if (to.length && passed.length) to.push('-', { head: t('Passed Today') }, ...passed.map((x) => ({ id: x.id, icon: 'check', label: x.label, run: () => act.go('pass') })))
+  if (to.length && passed.length) to.push('-', { head: t('Passed Today') }, ...passed.map((x) => ({ id: x.id, icon: faceOf(x.state), label: x.label, run: () => act.go('pass') })))
   d.quick = [
     ...(d.first ? [] : [{ id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: () => act.go('newAgent') }]),
     recordOf(d, act),

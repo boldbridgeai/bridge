@@ -370,6 +370,19 @@ await part('what each part does', async () => {
   ok(did.map((x) => x[0]).join() === 'join,takeNotes,agent,newAgent,record,shot,talk,ask,pass,focus,showApp', `${which}: each asks the app for one thing, by name`, did)
   ok(did[0][1].id === ON.id && !did[0][1].join && did[2][1].paneId === 'w1' && did[7][1].text === 'What is left before the release?' && did[8][1].id === 'd1' && did[9][1].on === true, `${which}: with what it's about (a meeting by its id, never a link)`, did)
   ok(await p.getByRole('switch').getAttribute('aria-checked') === 'true', `${which}: Focus shows as switched at once`)
+  // What was passed today: a tick for what has gone, and each that hasn't says so, as the menu has them.
+  {
+    const it = (id, state, name, at = Date.now()) => ({ id, state, kind: 'file', name, fromYou: true, to: { name: 'My phone' }, at })
+    const items = [it('p1', 'failed', 'Contract.pdf'), it('p2', 'waiting', 'Photo.png'), it('p3', 'delivered', 'Notes.txt'), it('p4', 'delivered', 'Old.txt', Date.now() - 2 * 864e5)]
+    const v = await cardPage('quiet')
+    v.state({ ...STATES.quiet, passit: { ...STATES.quiet.passit, items } })
+    await v.p.getByRole('button', { name: 'Pass It' }).click()
+    await v.p.getByRole('menuitem', { name: /Contract/ }).waitFor({ timeout: 8000 }).catch(() => {})
+    const rows = async () => v.p.getByRole('menuitem').evaluateAll((l) => l.filter((e) => /\.(pdf|png|txt)/.test(e.innerText)).map((e) => [e.innerText.trim(), e.querySelector('svg')?.innerHTML]))
+    const got = await rows(), tick = got.find(([l]) => /Notes/.test(l))?.[1]
+    ok(got.map(([l]) => l).join('; ') === 'Contract.pdf (to My phone) · Not passed; Photo.png (to My phone) · Waiting; Notes.txt (to My phone)' && tick && got.filter(([, i]) => i === tick).length === 1, `${which}: Passed Today: one that wasn't passed and one that waits say so, without a tick, and nothing from another day`, got.map(([l]) => l))
+    await v.ctx.close()
+  }
   ok(!posts(c.asked).length, `${which}: and nothing goes to the server from the card itself`, posts(c.asked))
   await c.ctx.close()
 
@@ -418,6 +431,14 @@ await part('what each part does', async () => {
     const stop = await at('Stop Recording')
     const label = await v.p.locator('.gc-q-rec > span:last-child').evaluate((e) => e.scrollWidth <= e.clientWidth)
     ok(early && start && JSON.stringify(start) === JSON.stringify(stop) && label && !(await v.did()).length, `${which}: ${s}: Stop Recording comes in Start Recording's place, all its words shown, and a click meant for Start stops nothing`, { early, start, stop, label, did: await v.did() })
+    // And the other way: it ends just as Stop is pressed.
+    v.state(STATES[s])
+    const late = await v.p.evaluate(async () => { for (let i = 0; i < 1500; i++) { const e = [...document.querySelectorAll('.gc-quick button')].find((x) => /Start Recording/.test(x.innerText)); if (e) { e.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true } await new Promise((go) => setTimeout(go, 5)) } return false })
+    await sleep(300)
+    const none = await v.did()
+    await sleep(400)
+    await v.p.getByRole('button', { name: 'Start Recording' }).click()
+    ok(late && !none.length && (await v.did()).length === 1, `${which}: ${s}: a click meant for Stop, just as the recording ended, starts nothing; one after it does`, { late, none, did: await v.did() })
     await v.ctx.close()
   }
 })
@@ -470,7 +491,7 @@ const PHONE = [[/^(Show the card|Open Bridge AI|Show in Dock|Hide from the menu 
   ['All meetings', (c) => c.page().locator('.tabbar button', { hasText: 'Meetings' })], [/^(Send What I Copied|Pass) to |^Passed Today$/, btn('Pass It')], ['passed', btn('Pass It')]]
 const onPhone = (x) => PHONE.find(([l]) => (typeof l === 'string' ? l === (x.kind || x.label) : !x.kind && l.test(x.label)))
 const placeOf = (label, kind) => PLACES.find(([l]) => (typeof l === 'string' ? l === (kind || label) : !kind && l.test(label)))
-const RECENT = [{ id: 'i1', kind: 'file', name: 'Contract.pdf', fromYou: true, to: { name: 'My phone' } }, { id: 'i2', kind: 'text', preview: 'The room is 4B', from: { name: 'Office mini' } }]
+const RECENT = [{ id: 'i1', kind: 'file', name: 'Contract.pdf', fromYou: true, to: { name: 'My phone' } }, { id: 'i2', kind: 'text', preview: 'The room is 4B', from: { name: 'Office mini' } }, { id: 'i3', kind: 'image', name: 'Photo.png', state: 'failed', at: Date.now(), fromYou: true, to: { name: 'My phone' } }]
 const MENUS = (() => {
   const of = (S, o = {}) => ({ S: { ...S, passit: { ...S.passit, items: RECENT } }, ...o })
   const calls = (S, c) => ({ ...S, calls: { ...S.calls, ...c } })

