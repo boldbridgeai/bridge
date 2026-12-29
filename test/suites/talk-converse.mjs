@@ -1198,6 +1198,22 @@ try {
     ok(still === 'talk' && !!heard, 'the answer is read aloud', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), (await kit.api('/fleet')).listening])
     await T.hush(); await T.close()
   })
+  // The microphone still open, and nothing coming from it (its headphones gone, another app's now).
+  const sounds = (ctx) => ctx.addInitScript(() => { const A = window.AudioContext; window.__acs = []; window.AudioContext = class extends A { constructor(...x) { super(...x); window.__acs.push(this) } } })
+  const silent = (T) => T.p.evaluate(() => { for (const c of window.__acs) if (c.sampleRate === 16000 && c.state === 'running') c.suspend() })
+  await part('the microphone goes silent', async () => {
+    const T = await open({ name: 'the microphone goes silent', also: sounds })
+    await T.tap(); await sleep(600); await silent(T)
+    ok(!!(await until(async () => /The microphone has stopped sending any sound/.test(await T.line()), 20000, 100)) && await T.state() === 'lost' && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'it says so, and lets go of it', [await T.state(), await T.line()])
+    await T.close()
+    // Whatever goes wrong as it looks at that, it still ends once nobody's talking, its microphone off.
+    const E = await open({ name: 'a part of its look goes wrong', also: sounds })
+    await E.tap(); await sleep(600)
+    await E.p.evaluate(() => { window.__threw = 0; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => { window.__threw++; throw new Error('looked at') } }) })
+    await silent(E)
+    ok(!!(await until(async () => await E.p.evaluate(() => window.__talk.micsOn()) === 0, 40000, 200)) && await E.p.evaluate(() => window.__threw) > 5, 'one part of its look failing: the quiet minute still ends it, the microphone off', [await E.state(), await E.p.evaluate(() => window.__threw)])
+    await E.p.context().close()
+  })
   await part('Esc, and Send now refused', async () => {
     const T = await open({ name: 'Esc, and Send now refused', also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => (r.request().postDataJSON().do === 'now' ? r.fulfill({ status: 403, json: { error: 'Send now works in the Bridge AI app, or on a phone it already keeps. Not from a browser tab.' } }) : r.continue())) })
     await T.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), pay); await sleep(1500)
