@@ -292,7 +292,7 @@ function Identity({ d, save, onDelete, fields = true }) {
       {sure
         ? (
           <div className="st-row sb-sure" role="alert">
-            <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days; its tokens go now, so once it\'s restored you connect it again. Its activity stays here, to look at and export, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
+            <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days. If it has an app of its own, its tokens go now, and you connect it again once it\'s restored. Its activity stays, to look at and export here, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
             <label className="st-check sb-full"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span className="small">{t('Also delete its activity history')}</span></label>
             <button type="button" className="btn small danger" onClick={() => onDelete(history)}><Icon name="trash" size={12} /> {t('Delete {bot}', { bot: d.name })}</button>
             <button type="button" className="ghost-btn" onClick={() => { setSure(false); setHistory(false) }}>{t('Cancel')}</button>
@@ -1769,7 +1769,8 @@ function eventLine(e) {
     case 'trace.deleted': return e.all ? (e.device ? t('Its activity history was deleted, on {device}', { device: e.device }) : t('Its activity history was deleted')) : t('Months deleted for their age: {months}', { months: (e.months || []).join(', ') })
     // (The test message at the end of setting it up: its own words, in a channel it's in.)
     case 'hello': return e.device ? t('{name} had it say hello in {where}, from {device}', { name: by, where: e.channel?.name ? (e.platform === 'teams' ? e.channel.name : `#${e.channel.name}`) : t('a channel'), device: e.device }) : t('{name} had it say hello in {where}', { name: by, where: e.channel?.name ? (e.platform === 'teams' ? e.channel.name : `#${e.channel.name}`) : t('a channel') })
-    case 'settings.changed': return e.device ? t('{name} changed {setting} on {device}: {before} → {after}', { name: by, setting: e.setting, device: e.device, before: valueOf(e.old), after: valueOf(e.new) }) : t('{name} changed {setting}: {before} → {after}', { name: by, setting: e.setting, before: valueOf(e.old), after: valueOf(e.new) })
+    case 'settings.changed': if (e.setting === 'deleted') return e.new === 'no' ? t('{name} restored it from Recently Deleted', { name: by }) : t('{name} deleted it', { name: by })
+      return e.device ? t('{name} changed {setting} on {device}: {before} → {after}', { name: by, setting: e.setting, device: e.device, before: valueOf(e.old), after: valueOf(e.new) }) : t('{name} changed {setting}: {before} → {after}', { name: by, setting: e.setting, before: valueOf(e.old), after: valueOf(e.new) })
     default: return e.type
   }
 }

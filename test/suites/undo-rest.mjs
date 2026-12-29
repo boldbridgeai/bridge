@@ -176,6 +176,8 @@ try {
     ok(back?.bot === id && now.name === 'Helpdesk' && read(`bots/${id}/instructions.md`) === was.ins && read(`bots/${id}/memory.json`) === was.mem && !fs.existsSync(path.join(D, 'bots', id, 'deleted.json')), 'restored: its name, instructions and what it remembers', [back, now])
     ok(!now.paused && !back.connect, 'and not paused, as it had no app of its own to connect again', back)
     ok((await app('/bots')).bots?.some((y) => y.id === id) && !(await app('/bots')).deleted?.some((y) => y.id === id) && (await app(`/bots/${id}/memory`)).items.length === 1, 'and it is among your bots again')
+    const lines = fs.readdirSync(path.join(D, 'bots', id, 'trace')).filter((n) => n.endsWith('.jsonl')).flatMap((n) => read(`bots/${id}/trace/${n}`).split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((e) => e.setting === 'deleted')
+    ok(lines.length === 2 && lines[1].new === 'no' && (await app(`/bots/${id}/activity`)).integrity.ok, 'its record says it was deleted and restored, and still holds', lines)
     // With its history: what people said to it isn't kept either.
     fs.writeFileSync(path.join(D, 'bots', id, 'people.json'), '{"people":{"U1":{"kept":"Quillfeather"}}}')
     const h = await del(`/bots/${id}?history=1`)
