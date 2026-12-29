@@ -276,6 +276,12 @@ try {
     await idea.waitFor({ timeout: 6000 }).catch(() => {})
     const ideaPx = await idea.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)).catch(() => 0)
     ok(ideaPx >= 16, "Today's Ideas field is 16 px on a phone, so iOS doesn't zoom into it", ideaPx)
+    // Deleted in the demo, and undone there (kept in this tab).
+    const ideas = p.locator('.idea'), had = await ideas.count()
+    await ideas.first().locator('button[aria-label="Delete"]').tap().catch(() => {})
+    const wentAway = await until(async () => await ideas.count() === had - 1, 4000, 50)
+    await p.locator('.undo-note button').tap().catch(() => {})
+    ok(had > 0 && !!wentAway && !!(await until(async () => await ideas.count() === had && /is back/.test(await p.locator('.undo-note').innerText().catch(() => '')), 4000, 50)), 'an idea deleted in the demo, and back with Undo', [had, await ideas.count()])
     await tapPlace(p, 'tools')
     const tl = p.locator('.tl-page')
     ok(!!(await until(async () => /Merge PDFs/.test(await tl.innerText().catch(() => '')), 6000)), 'More\'s Tools lists the tools', await tl.innerText().catch(() => ''))

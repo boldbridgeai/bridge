@@ -71,7 +71,7 @@ export default function Dictations() {
     const show = () => setHidden((h) => { const n = new Set(h); n.delete(r.id); return n })
     const words = r.text.trim().replace(/\s+/g, ' ')
     const name = Array.from(words).length > 60 ? `${Array.from(words).slice(0, 59).join('')}…` : words
-    try { await removeKept(`/dictations/${encodeURIComponent(r.id)}`, name, { changed: (back) => { if (back) show(); else setHidden((h) => new Set(h).add(r.id)); changed() } }) } catch (e) {
+    try { await removeKept(`/dictations/${encodeURIComponent(r.id)}`, name, { changed: (back) => { if (back) show(); else setHidden((h) => new Set(h).add(r.id)); changed() }, older: (x) => x?.deleted && (() => api('/dictations', { method: 'POST', body: { restore: x.deleted } })) }) } catch (e) {
       show()
       setMsg({ text: e.message, error: true })
     }

@@ -27,8 +27,8 @@ export const botBack = (r) => (r?.connect ? t('{title} is back, paused. Connect 
 // (undo.js). The key it came with (undo) puts back that one, where it was deleted. changed: what to look
 // at again, each time. pathOf(r): where it is once it's back, when that can differ (a routine's id, a
 // whiteboard's name). back(r): what's said once it is, when there's more to it. A Bridge AI from before
-// this one deletes it for good: said, with nothing to undo.
-export async function removeKept(path, name, { changed = () => {}, pathOf = () => path, back = () => null } = {}) {
+// this one deletes it for good: said, with nothing to undo, or what it could put back (older(r)).
+export async function removeKept(path, name, { changed = () => {}, pathOf = () => path, back = () => null, older = () => null } = {}) {
   let last = await api(path, { method: 'DELETE' })
   let at = path
   refetch('/trash')
@@ -39,7 +39,7 @@ export async function removeKept(path, name, { changed = () => {}, pathOf = () =
     ...(last?.kept && last.undo ? {
       undo: async () => { const r = await restoreKept([last.kept], { [last.kept]: last.undo }); at = pathOf(r.done[0]); await changed(r.done[0]); return back(r.done[0]) || undefined },
       redo: async () => { last = await api(at, { method: 'DELETE' }); refetch('/trash'); await changed() },
-    } : {}),
+    } : older(last) ? { undo: async () => { await older(last)(); await changed(last) } } : {}),
   })
   return last
 }
