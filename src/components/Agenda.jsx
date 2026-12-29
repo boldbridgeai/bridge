@@ -254,25 +254,27 @@ export function NextMeetingRow({ onClick, recording = null }) {
 export function TodayButton({ open, onClick, recording = null, nowOnly = false }) {
   const { now, cur, next, title, soon } = useNextMeeting({ recording, nowOnly })
   const [moved, setMoved] = useState(todayMoved)
-  // (It's over a tab in a narrow window: away after half a minute in view, and there when Bridge AI is next opened.)
+  // Said in the button itself, so it covers nothing (under the button it lay over the tabs there, which
+  // couldn't be clicked for half a minute). A meeting that's on, or about to start, is said instead.
+  const noted = moved && !open && !cur && !soon
   useEffect(() => {
-    if (!moved || open) return undefined
+    if (!noted) return undefined
     let left = 30
     const id = setInterval(() => { if (!document.hidden && --left <= 0) setMoved(false) }, 1000)
     return () => clearInterval(id)
-  }, [moved, open])
+  }, [noted])
   const press = () => { if (moved) { todayMovedSeen(); setMoved(false) } onClick() }
   const what = t('Today: your schedule, mail, routines, usage and more')
   return (
     <span className="today-btn">
-      <button type="button" className={`top-chip meet-chip ${cur ? 'live' : soon ? 'soon' : ''}`} data-tour="today" onClick={press} aria-expanded={!!open} aria-controls={open ? 'today' : undefined}
-        aria-label={title ? `${t('Today')}: ${title}` : t('Today')} title={title ? `${title}\n${what}` : what}>
+      <button type="button" className={`top-chip meet-chip ${cur ? 'live' : soon ? 'soon' : noted ? 'noted' : ''}`} data-tour="today" onClick={press} aria-expanded={!!open} aria-controls={open ? 'today' : undefined}
+        aria-label={noted ? t('Today has moved here') : title ? `${t('Today')}: ${title}` : t('Today')} title={noted ? `${t('Today has moved here')}\n${what}` : title ? `${title}\n${what}` : what}>
         <Icon name={cur ? 'video' : 'today'} size={14} />
         {cur ? <span><b>{t('Now')}</b> <span className="meet-title">{shortTitle(cur.title)}</span> <small>{t('{time} left', { time: dur(new Date(cur.end) - now) })}</small></span>
+          : noted ? <span><b className="today-moved">{t('Today has moved here')}</b><b className="today-plain">{t('Today')}</b></span>
           : next ? <span><b>{fmt(next.start)}</b> <span className="meet-title">{shortTitle(next.title)}</span> <small>{t('in {time}', { time: dur(new Date(next.start) - now) })}</small></span>
             : <span><b>{t('Today')}</b></span>}
       </button>
-      {moved && !open && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today has moved here')}</button></span>}
     </span>
   )
 }
