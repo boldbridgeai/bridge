@@ -18,7 +18,7 @@ const dayStart = (t0) => { const d = new Date(t0); d.setHours(0, 0, 0, 0); retur
 // The days along the foot, a date every ten.
 function Axis({ x, y, days = 30, now = Date.now() }) {
   const at = [days - 1, Math.round((days * 2) / 3), Math.round(days / 3), 0]
-  return at.map((d) => { const t0 = dayStart(now) - d * DAY; return <text key={d} x={x(t0)} y={y} className="fx-axis" textAnchor={d === days - 1 ? 'start' : d === 0 ? 'end' : 'middle'}>{d === 0 ? t('today') : shortDay(new Date(t0).toISOString())}</text> })
+  return at.map((d) => { const t0 = dayStart(now) - d * DAY; return <text key={d} x={x(t0)} y={y} className="evi-axis" textAnchor={d === days - 1 ? 'start' : d === 0 ? 'end' : 'middle'}>{d === 0 ? t('today') : shortDay(new Date(t0).toISOString())}</text> })
 }
 // A dot a conversation, one over another on a day with several. line: a day it changed at, and what it was.
 export function Strip({ rows, onOpen, line = null, split = null, days = 30 }) {
@@ -34,19 +34,19 @@ export function Strip({ rows, onOpen, line = null, split = null, days = 30 }) {
   const base = tall * GAP + (split ? 22 : 4)
   const say = hot ? `${shortDay(hot.at)} · ${hot.name}` : line
   return (
-    <figure className="fx" ref={ref}>
+    <figure className="evi" ref={ref}>
       {w > 0 && <svg width={w} height={base + 22} role="img" aria-label={line}>
-        <line x1="0" x2={w} y1={base + 3.5} y2={base + 3.5} className="fx-base" />
-        {split && <><line x1={x(split.at) - GAP / 2} x2={x(split.at) - GAP / 2} y1="0" y2={base + 3} className="fx-mark" /><text x={x(split.at) - GAP / 2 + (x(split.at) > w * 0.6 ? -7 : 7)} y="11" textAnchor={x(split.at) > w * 0.6 ? 'end' : 'start'} className="fx-label">{split.label}</text></>}
+        <line x1="0" x2={w} y1={base + 3.5} y2={base + 3.5} className="evi-base" />
+        {split && <><line x1={x(split.at) - GAP / 2} x2={x(split.at) - GAP / 2} y1="0" y2={base + 3} className="evi-mark" /><text x={x(split.at) - GAP / 2 + (x(split.at) > w * 0.6 ? -7 : 7)} y="11" textAnchor={x(split.at) > w * 0.6 ? 'end' : 'start'} className="evi-label">{split.label}</text></>}
         {dots.map(({ r, i, x: cx, k }) => (
-          <g key={i} className={`fx-dot${hot === r ? ' hot' : ''}`} onPointerEnter={() => setHot(r)} onPointerLeave={() => setHot(null)} onClick={() => onOpen(r)}>
+          <g key={i} className={`evi-dot${hot === r ? ' hot' : ''}`} onPointerEnter={() => setHot(r)} onPointerLeave={() => setHot(null)} onClick={() => onOpen(r)}>
             <rect x={cx - GAP / 2} y={base - k * GAP + 1} width={GAP} height={GAP} fill="transparent" />
             <circle cx={cx} cy={base - k * GAP + GAP / 2 + 1} r={R} />
           </g>
         ))}
         <Axis x={x} y={base + 18} days={days} />
       </svg>}
-      {say && <figcaption className="fx-note">{say}</figcaption>}
+      {say && <figcaption className="evi-note">{say}</figcaption>}
     </figure>
   )
 }
@@ -57,8 +57,8 @@ export function Asks({ waits, a }) {
   const shown = list.slice(0, 7)
   const top = Math.max(...shown.map((x) => x[1]), 1)
   return (
-    <table className="fx fx-asks">
-      <thead className="fx-axis"><tr><th scope="col">{t('Asked')}</th><th scope="col">{t('Waited for you')}</th><th scope="col">{t('You said')}</th></tr></thead>
+    <table className="evi evi-asks">
+      <thead className="evi-axis"><tr><th scope="col">{t('Asked')}</th><th scope="col">{t('Waited for you')}</th><th scope="col">{t('You said')}</th></tr></thead>
       <tbody>{shown.map(([at, ms, same]) => (
         <tr key={at}><th scope="row">{shortDay(new Date(at).toISOString())}</th><td><div><i style={{ '--w': Math.max(0.03, ms / top) }} /><span>{time(ms)}</span></div></td><td>{same ? a : t('something else')}</td></tr>
       ))}</tbody>
@@ -74,17 +74,17 @@ export function Files({ files }) {
   const x0 = now - 30 * DAY
   const x = (t0) => 4 + Math.max(0, Math.min(1, (t0 - x0) / (30 * DAY))) * Math.max(0, w - 8)
   return (
-    <figure className="fx fx-files">
+    <figure className="evi evi-files">
       {files.map((f, i) => (
         <div key={f.file} className={i ? '' : 'top'}>
-          <span className="fx-file" title={f.file}><code>{f.file}</code><b className="num">{num(f.n)}</b></span>
-          <span ref={i ? undefined : ref} className="fx-lane">{w > 0 && <svg width={w} height={i ? 14 : 26} aria-hidden="true">
-            <line x1="0" x2={w} y1={i ? 7 : 13} y2={i ? 7 : 13} className="fx-base" />
-            {f.marks.map((m, k) => <rect key={k} x={x(m) - 1.5} y={i ? 2 : 1} width="3" height={i ? 10 : 24} rx="1.5" className={i ? 'fx-tick rest' : 'fx-tick'} />)}
+          <span className="evi-file" title={f.file}><code>{f.file}</code><b className="num">{num(f.n)}</b></span>
+          <span ref={i ? undefined : ref} className="evi-lane">{w > 0 && <svg width={w} height={i ? 14 : 26} aria-hidden="true">
+            <line x1="0" x2={w} y1={i ? 7 : 13} y2={i ? 7 : 13} className="evi-base" />
+            {f.marks.map((m, k) => <rect key={k} x={x(m) - 1.5} y={i ? 2 : 1} width="3" height={i ? 10 : 24} rx="1.5" className={i ? 'evi-tick rest' : 'evi-tick'} />)}
           </svg>}</span>
         </div>
       ))}
-      {w > 0 && <svg width={w} height="14" className="fx-foot" aria-hidden="true"><Axis x={x} y={11} /></svg>}
+      {w > 0 && <svg width={w} height="14" className="evi-foot" aria-hidden="true"><Axis x={x} y={11} /></svg>}
     </figure>
   )
 }
@@ -104,19 +104,19 @@ export function Saw({ line, one, other }) {
   const pick = (e) => { const r = ((e.clientX - e.currentTarget.getBoundingClientRect().left) / Math.max(1, w - RIGHT)) * n; setAt(line.reduce((b, p) => (Math.abs(p[0] - r) < Math.abs(b[0] - r) ? p : b))) }
   const read = at ? t('Reply {n} read {tokens} tokens', { n: num(at[0]), tokens: fmtTokens(at[1]) }) : t('Tokens read for each reply, in the longest of them: {n} replies', { n: num(one.replies) })
   return (
-    <figure className="fx" ref={ref}>
-      <figcaption className="fx-note top">{read}</figcaption>
+    <figure className="evi" ref={ref}>
+      <figcaption className="evi-note top">{read}</figcaption>
       {w > 0 && <svg width={w} height={H + 24} role="img" aria-label={read} onPointerMove={pick} onPointerLeave={() => setAt(null)}>
-        {Array.from({ length: Math.round(top / step) }, (_, i) => (i + 1) * step).map((v) => <g key={v}><line x1="0" x2={w} y1={y(v)} y2={y(v)} className="fx-grid" /><text x={w} y={y(v) + 13} textAnchor="end" className="fx-axis">{fmtTokens(v).replace(/\.0+(?=[KMB])/, '')}</text></g>)}
-        <path d={`${d}L${x(n)} ${y(0)}L${x(line[0][0])} ${y(0)}Z`} className="fx-area" />
-        <path d={d} className="fx-line" />
-        <line x1="0" x2={w - RIGHT} y1={y(other)} y2={y(other)} className="fx-level" />
-        <line x1="0" x2={w} y1={y(0)} y2={y(0)} className="fx-base" />
-        {at && <g><line x1={x(at[0])} x2={x(at[0])} y1={TOP} y2={y(0)} className="fx-cross" /><circle cx={x(at[0])} cy={y(at[1])} r="4.5" className="fx-at" /></g>}
-        <text x="0" y={H + 18} className="fx-axis">{t('first reply')}</text>
-        <text x={w - RIGHT} y={H + 18} textAnchor="end" className="fx-axis">{t('latest')}</text>
+        {Array.from({ length: Math.round(top / step) }, (_, i) => (i + 1) * step).map((v) => <g key={v}><line x1="0" x2={w} y1={y(v)} y2={y(v)} className="evi-grid" /><text x={w} y={y(v) + 13} textAnchor="end" className="evi-axis">{fmtTokens(v).replace(/\.0+(?=[KMB])/, '')}</text></g>)}
+        <path d={`${d}L${x(n)} ${y(0)}L${x(line[0][0])} ${y(0)}Z`} className="evi-area" />
+        <path d={d} className="evi-line" />
+        <line x1="0" x2={w - RIGHT} y1={y(other)} y2={y(other)} className="evi-level" />
+        <line x1="0" x2={w} y1={y(0)} y2={y(0)} className="evi-base" />
+        {at && <g><line x1={x(at[0])} x2={x(at[0])} y1={TOP} y2={y(0)} className="evi-cross" /><circle cx={x(at[0])} cy={y(at[1])} r="4.5" className="evi-at" /></g>}
+        <text x="0" y={H + 18} className="evi-axis">{t('first reply')}</text>
+        <text x={w - RIGHT} y={H + 18} textAnchor="end" className="evi-axis">{t('latest')}</text>
       </svg>}
-      <p className="fx-note"><span className="fx-key"><i className="level" />{t('Your other conversations: {n} a reply', { n: fmtTokens(other).replace(/\.\d(?=K)/, '') })}</span></p>
+      <p className="evi-note"><span className="evi-key"><i className="level" />{t('Your other conversations: {n} a reply', { n: fmtTokens(other).replace(/\.\d(?=K)/, '') })}</span></p>
     </figure>
   )
 }
@@ -130,25 +130,25 @@ export function Lanes({ out, free, span }) {
   const H = 46
   const lane = (l, y0, stops) => (
     <g>
-      {stops?.map(([p, q], i) => <rect key={i} x={x(p)} y={y0} width={Math.max(2, x(q) - x(p))} height={H} className="fx-stop" />)}
-      {l.bins.map((v, i) => { const h = v > 0 ? Math.max(1.5, (v / top) * (H - 4)) : 0; const bw = w / l.bins.length; return h > 0 && <rect key={i} x={i * bw + 0.75} y={y0 + H - h} width={Math.max(1, bw - 1.5)} height={h} rx={Math.min(1.5, h / 2)} className="fx-bar" /> })}
-      <line x1="0" x2={w} y1={y0 + H + 0.5} y2={y0 + H + 0.5} className="fx-base" />
+      {stops?.map(([p, q], i) => <rect key={i} x={x(p)} y={y0} width={Math.max(2, x(q) - x(p))} height={H} className="evi-stop" />)}
+      {l.bins.map((v, i) => { const h = v > 0 ? Math.max(1.5, (v / top) * (H - 4)) : 0; const bw = w / l.bins.length; return h > 0 && <rect key={i} x={i * bw + 0.75} y={y0 + H - h} width={Math.max(1, bw - 1.5)} height={h} rx={Math.min(1.5, h / 2)} className="evi-bar" /> })}
+      <line x1="0" x2={w} y1={y0 + H + 0.5} y2={y0 + H + 0.5} className="evi-base" />
     </g>
   )
   const wide = [...out.stops].sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0]
   // The word goes in the widest of them; on a phone, where none has room for it, in the line under the chart.
   const fits = x(wide[1]) - x(wide[0]) >= 62
   return (
-    <figure className="fx fx-lanes" ref={ref}>
+    <figure className="evi evi-lanes" ref={ref}>
       {w > 0 && <svg width={w} height={2 * H + 86} role="img" aria-label={t('{out} and {free} over the last 30 days, and when {out} was stopped', { out: out.name, free: free.name })}>
-        <text x="0" y="12" className="fx-label strong">{out.name}</text>
+        <text x="0" y="12" className="evi-label strong">{out.name}</text>
         <g>{lane(out, 20, out.stops)}</g>
-        {fits && <text x={x(wide[0]) + 5} y="33" className="fx-label stop">{t('stopped')}</text>}
-        <text x="0" y={H + 42} className="fx-label strong">{free.name}</text>
-        <g>{out.stops.map(([p, q], i) => <rect key={i} x={x(p)} y={H + 50} width={Math.max(2, x(q) - x(p))} height={H} className="fx-room" />)}{lane(free, H + 50)}</g>
+        {fits && <text x={x(wide[0]) + 5} y="33" className="evi-label stop">{t('stopped')}</text>}
+        <text x="0" y={H + 42} className="evi-label strong">{free.name}</text>
+        <g>{out.stops.map(([p, q], i) => <rect key={i} x={x(p)} y={H + 50} width={Math.max(2, x(q) - x(p))} height={H} className="evi-room" />)}{lane(free, H + 50)}</g>
         <Axis x={(t0) => x(t0 < a + DAY ? a : t0 + DAY > b ? b : t0 + DAY / 2)} y={2 * H + 68} now={b} />
       </svg>}
-      <figcaption className="fx-note">{t('Hours of work, over the last 30 days')}{w > 0 && !fits && <span className="fx-key"><i className="stop" />{t('stopped')}</span>}</figcaption>
+      <figcaption className="evi-note">{t('Hours of work, over the last 30 days')}{w > 0 && !fits && <span className="evi-key"><i className="stop" />{t('stopped')}</span>}</figcaption>
     </figure>
   )
 }
@@ -157,12 +157,12 @@ export function Lanes({ out, free, span }) {
 export function Carried({ projects }) {
   const top = Math.max(...projects.map((p) => Math.max(p.each, p.start)))
   return (
-    <figure className="fx fx-carried">
-      <figcaption className="fx-note top"><span className="fx-key"><i className="a" />{t('Loaded before you type')}</span><span className="fx-key"><i className="b" />{t('The rest of what an average reply reads')}</span></figcaption>
+    <figure className="evi evi-carried">
+      <figcaption className="evi-note top"><span className="evi-key"><i className="a" />{t('Loaded before you type')}</span><span className="evi-key"><i className="b" />{t('The rest of what an average reply reads')}</span></figcaption>
       {projects.map((p, i) => (
         <div key={p.name} className={i ? '' : 'top'}>
-          <span className="fx-name">{p.name}</span>
-          <span className="fx-two"><i className="a" style={{ width: `${(p.start / top) * 100}%` }} /><i className="b" style={{ width: `${(Math.max(0, p.each - p.start) / top) * 100}%` }} /></span>
+          <span className="evi-name">{p.name}</span>
+          <span className="evi-two"><i className="a" style={{ width: `${(p.start / top) * 100}%` }} /><i className="b" style={{ width: `${(Math.max(0, p.each - p.start) / top) * 100}%` }} /></span>
           <b className="num">{fmtTokens(p.start).replace(/\.\d(?=K)/, '')}</b>
         </div>
       ))}
@@ -182,24 +182,24 @@ export function Nights({ nights }) {
   const cw = (w - LEFT) / Math.max(1, nights.length)
   const say = hot ? (hot.over ? `${shortDay(hot.day)}: ${t('you stopped at {a}, the last agent at {b}', { a: clock(hot.last), b: clock(hot.end) })}${hot.pr ? `. ${t('A pull request by morning.')}` : ''}` : `${shortDay(hot.day)}: ${t('all stopped by {b}', { b: clock(hot.end) })}`) : t('Each line is a night: from your last message to when the last agent stopped')
   return (
-    <figure className="fx" ref={ref}>
+    <figure className="evi" ref={ref}>
       {w > 0 && <svg width={w} height={H + 20} role="img" aria-label={say} onPointerLeave={() => setHot(null)}>
-        {[16, 20, 0, 4, 8].map((h, i) => { const yy = 6 + ((i * 4) / hours) * (H - 12); return <g key={h}><line x1={LEFT} x2={w} y1={yy} y2={yy} className="fx-grid" /><text x="0" y={yy + 4} className="fx-axis">{new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' })}</text></g> })}
+        {[16, 20, 0, 4, 8].map((h, i) => { const yy = 6 + ((i * 4) / hours) * (H - 12); return <g key={h}><line x1={LEFT} x2={w} y1={yy} y2={yy} className="evi-grid" /><text x="0" y={yy + 4} className="evi-axis">{new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' })}</text></g> })}
         {nights.map((n, i) => {
           const long = n.over
           const x = LEFT + (i + 0.5) * cw
           return (
-            <g key={n.day} onPointerEnter={() => setHot(n)} className={`fx-night${long ? ' long' : ''}${hot === n ? ' hot' : ''}`}>
+            <g key={n.day} onPointerEnter={() => setHot(n)} className={`evi-night${long ? ' long' : ''}${hot === n ? ' hot' : ''}`}>
               <rect x={x - cw / 2} y="0" width={cw} height={H} fill="transparent" />
               <rect x={x - (long ? 4 : 2.5)} y={y(n, n.last)} width={long ? 8 : 5} height={Math.max(5, y(n, n.end) - y(n, n.last))} rx={long ? 4 : 2.5} />
-              {n.pr && long && <path d={`M${x - 4} ${y(n, n.end) + 11}l3 3 5.5-6`} className="fx-check" />}
+              {n.pr && long && <path d={`M${x - 4} ${y(n, n.end) + 11}l3 3 5.5-6`} className="evi-check" />}
             </g>
           )
         })}
-        <text x={LEFT} y={H + 16} className="fx-axis">{shortDay(nights[0].day)}</text>
-        <text x={w} y={H + 16} textAnchor="end" className="fx-axis">{shortDay(nights.at(-1).day)}</text>
+        <text x={LEFT} y={H + 16} className="evi-axis">{shortDay(nights[0].day)}</text>
+        <text x={w} y={H + 16} textAnchor="end" className="evi-axis">{shortDay(nights.at(-1).day)}</text>
       </svg>}
-      <figcaption className="fx-note">{say}</figcaption>
+      <figcaption className="evi-note">{say}</figcaption>
     </figure>
   )
 }
@@ -207,7 +207,7 @@ export function Nights({ nights }) {
 // ---------- One meeting after another ----------
 export function Chain({ run }) {
   return (
-    <ol className="fx fx-chain">
+    <ol className="evi evi-chain">
       {run.slice(-5).map((m) => (
         <li key={m.id}><button type="button" onClick={() => openMeeting(m.id)} title={t('Open the meeting')}><time>{new Date(m.at).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })}</time><span>{m.text}</span></button></li>
       ))}
@@ -225,27 +225,27 @@ export function Dots({ rows }) {
   const R = 5, ROW = 72
   const say = hot ? `${hot.text} · ${hot.done ? (hot.days < 1 ? t('done the same day') : t('done after {n} days', { n: Math.round(hot.days) })) : t('open for {n} days', { n: Math.round(hot.days) })}` : null
   return (
-    <figure className="fx" ref={ref}>
+    <figure className="evi" ref={ref}>
       {w > 0 && <svg width={w} height={rows.length * ROW + 22} role="img" aria-label={t('Days until each was done')}>
         {rows.map((r, i) => {
           const base = i * ROW + ROW - 8
           const seen = {}
           return (
             <g key={r.label}>
-              <text x="0" y={i * ROW + (i ? 22 : 13)} className="fx-label strong">{r.label}</text>
-              <line x1="0" x2={w} y1={base + 7.5} y2={base + 7.5} className="fx-base" />
+              <text x="0" y={i * ROW + (i ? 22 : 13)} className="evi-label strong">{r.label}</text>
+              <line x1="0" x2={w} y1={base + 7.5} y2={base + 7.5} className="evi-base" />
               {r.dots.map((d, k) => {
                 const b = Math.round(x(d.days) / 12)
                 const up = seen[b] = (seen[b] || 0) + 1
-                return <circle key={k} cx={b * 12} cy={base - (up - 1) * 12} r={d.done ? R : R - 1} className={`fx-item${d.done ? ' done' : ''}${hot === d ? ' hot' : ''}`} onPointerEnter={() => setHot(d)} onPointerLeave={() => setHot(null)} onClick={() => openMeeting(d.meeting.id)} />
+                return <circle key={k} cx={b * 12} cy={base - (up - 1) * 12} r={d.done ? R : R - 1} className={`evi-item${d.done ? ' done' : ''}${hot === d ? ' hot' : ''}`} onPointerEnter={() => setHot(d)} onPointerLeave={() => setHot(null)} onClick={() => openMeeting(d.meeting.id)} />
               })}
             </g>
           )
         })}
-        <text x="0" y={rows.length * ROW + 17} className="fx-axis">{t('the same day')}</text>
-        <text x={w} y={rows.length * ROW + 17} textAnchor="end" className="fx-axis">{t('{n} days', { n: Math.round(top) })}</text>
+        <text x="0" y={rows.length * ROW + 17} className="evi-axis">{t('the same day')}</text>
+        <text x={w} y={rows.length * ROW + 17} textAnchor="end" className="evi-axis">{t('{n} days', { n: Math.round(top) })}</text>
       </svg>}
-      <figcaption className="fx-note">{say || <><span className="fx-key"><i className="dot" />{t('Done')}</span><span className="fx-key"><i className="dot open" />{t('Still open')}</span></>}</figcaption>
+      <figcaption className="evi-note">{say || <><span className="evi-key"><i className="dot" />{t('Done')}</span><span className="evi-key"><i className="dot open" />{t('Still open')}</span></>}</figcaption>
     </figure>
   )
 }
@@ -253,12 +253,12 @@ export function Dots({ rows }) {
 // ---------- What was said, and the meetings since ----------
 export function Since({ items }) {
   return (
-    <ul className="fx fx-since">
+    <ul className="evi evi-since">
       {items.map((x) => (
         <li key={x.key}>
           <button type="button" onClick={() => openMeeting(x.meeting.id)} title={t('Open the meeting')}>
-            {items.length > 1 && <span className="fx-said">{x.text}</span>}
-            <span className="fx-met"><time>{shortDay(x.meeting.at)}</time><i className="said" />{(x.since || []).slice(-30).map((m) => <i key={m.id} />)}</span>
+            {items.length > 1 && <span className="evi-said">{x.text}</span>}
+            <span className="evi-met"><time>{shortDay(x.meeting.at)}</time><i className="said" />{(x.since || []).slice(-30).map((m) => <i key={m.id} />)}</span>
             {x.since && <small>{t('{meeting}, then {n} meetings together without it', { meeting: x.meeting.title, n: x.since.length })}</small>}
             {!x.since && <small>{x.meeting.title}</small>}
           </button>
