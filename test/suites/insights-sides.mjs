@@ -366,5 +366,83 @@ await part('new agents on another account, and back', async () => {
   } finally { await kit.stop?.(); await model.close() }
 })
 
+// A report held back, for your spaces moved about since: what isn't on its side is kept and not shown, and a
+// rule that is shown is saved where it says, as itself.
+const held = async (name, { seed, write, spaces: at }, go) => {
+  const model = await reportModel({ write })
+  let spaces = at
+  const acc = { claude: { id: WORK, label: 'Work' } }, since = new Date().toISOString()
+  const put = (data) => fs.writeFileSync(path.join(data, 'space-accounts.json'), JSON.stringify({ spaces: spaces.map(([key, n]) => ({ key, name: n, accounts: acc, at: since })) }))
+  const kit = await startKit(name, { window: true, env: ({ home, data }) => {
+    fs.writeFileSync(path.join(data, 'activity.json'), JSON.stringify({ runs: [], where: seed(home) }))
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' }, names: { claude: 'Personal' } }))
+    put(data)
+    return { ...model.env, BRIDGE_MYTIME_WEEKS_MS: '1500' }
+  } })
+  try {
+    await kit.api('/setup', { name: 'Tester' })
+    const me = asPerson(kit, { testHeader: true }), story = (side = 'main') => me(`/insights/story?side=${side}`)
+    const disk = (side = 'main') => { const d = path.join(kit.data, 'insights', ...(side === 'main' ? [] : ['sides', side])); return { report: read(path.join(d, 'story.json')), notes: Object.keys(read(path.join(d, 'notes.json'))?.notes || {}).length } }
+    const wrote = async (side, n) => { await until(async () => (await story(side)).reads >= n, 60000, 300); await me(`/insights/story?side=${side}`, { who: 'anthropic:claude-opus-4-5-20251101' }); await until(async () => !(await story(side)).job, 60000, 200) }
+    // (The hourly look, every 1.5 s here, goes by too.)
+    const move = async (list) => { spaces = list; await kit.restart(() => put(kit.data)); await until(async () => !!(await story()).words, 20000, 300); await new Promise((r) => setTimeout(r, 5000)) }
+    await go({ kit, me, story, disk, wrote, move })
+  } finally { await kit.stop?.(); await model.close() }
+}
+const RULES = { garden: 'Always keep the garden list in a table.', shed: 'Always write the shed notes in short lines.' }
+const plainly = (g) => ({ areas: g.talks.map((c) => ({ name: c.goal.split(' ').slice(0, 4).join(' '), text: `${c.goal}.`, ids: [c.id] })), well: [], wrong: [], tries: [], prompts: [], glance: {},
+  rules: g.talks.filter((c) => /tulip|kelp/i.test(c.goal)).sort((x, y) => /tulip/i.test(y.goal) - /tulip/i.test(x.goal)).map((c) => ({ text: /tulip/i.test(c.goal) ? RULES.garden : RULES.shed, why: 'You said so.', quotes: [`${c.id}.u2`] })) })
+await part('a rule of a report that\'s held back', async () => {
+  await held('insights-sides-rule', { spaces: [['w1', 'Office']], write: plainly, seed: (home) => {
+    const g = talk(home, path.join(home, 'code', 'garden'), 3, [['Plan the tulip beds'], [RULES.garden], ['Good']]), from = Date.now() - 3 * DAY - 3 * 36e5
+    const d = talk(home, path.join(home, 'code', 'shed'), 2, [['Sort the kelp shelf'], [RULES.shed], ['Good']])
+    // (The account's own folder has a note of what ran on it, as Claude Code leaves one.)
+    for (const [sid, ago] of [[g, 3], [d, 2]]) { const f = path.join(home, '.claude', 'session-env', sid), on = new Date(Date.now() - ago * DAY - 3 * 36e5); fs.mkdirSync(f, { recursive: true }); fs.utimesSync(f, on, on) }
+    return { [`claude:${g}`]: { from, at: from + 20 * 60000, s: [['w2', 'Garden', '~claude-default']], out: [] } }
+  } }, async ({ kit, me, story, disk, wrote, move }) => {
+    await wrote('main', 2)
+    ok(disk().report?.rules.map((x) => x.text).join() === [RULES.garden, RULES.shed].join(), 'a report with a rule for each of two projects', disk().report?.rules.map((x) => x.text))
+    await move([['w1', 'Office'], ['w2', 'Garden']])
+    const v = await story()
+    ok(v.turned && v.report?.rules.length === 1 && v.report.rules[0].text === RULES.shed && disk().report?.rules.length === 2, 'the space of one goes on Work\'s account: only the other is shown, and both are kept', { shown: v.report?.rules.map((x) => x.text), kept: disk().report?.rules.length })
+    const w = await open(kit)
+    await w.go()
+    const row = w.p.locator('[data-rule="own"]').filter({ hasText: 'shed notes' })
+    await w.press(row.locator('[data-does="rule"]')); await w.press(row.getByRole('button', { name: 'Save Rule' }))
+    const saved = await visible(w.p.locator('[data-rule="own"][data-saved]').filter({ hasText: 'shed notes' }))
+    await w.p.context().close()
+    const inMemory = async (dir) => { const { project } = await me('/memory/projects/at', { paths: [path.join(kit.home, 'code', dir)] }).catch(() => ({})); return project ? JSON.stringify(await me(`/memory/projects/${project.id}`)) : '' }
+    const [shed, garden] = [await inMemory('shed'), await inMemory('garden')]
+    ok(saved && shed.includes(RULES.shed) && !garden.includes(RULES.shed), 'saved from the page, it\'s in its own project\'s memory and not in the other\'s', { saved, shed: shed.includes(RULES.shed), garden: garden.includes(RULES.shed) })
+    ok(disk().report?.rules.filter((x) => x.saved).map((x) => x.text).join() === RULES.shed, 'and it\'s the one that says so', disk().report?.rules.filter((x) => x.saved).map((x) => x.text))
+    const wrong = await me('/insights/story/rule?side=main', { i: 0, at: v.report.at, was: RULES.shed, text: RULES.shed }).catch((e) => e.status)
+    ok(wrong === 404, 'a place in the list that\'s another rule\'s now saves nothing', wrong)
+  })
+})
+await part('a space with another name, and its own again', async () => {
+  let n = 0
+  const codex = (home, ago, first) => {
+    const sid = `0c0c0c0c-0000-4000-a000-${String(++n).padStart(12, '0')}`, from = Date.now() - ago * DAY - 3 * 36e5, dir = path.join(home, 'code', 'dock')
+    let at = from
+    const line = (type, payload) => JSON.stringify({ timestamp: new Date(at += 40000).toISOString(), type, payload }), msg = (role, text) => line('response_item', { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
+    const d = new Date(from).toISOString(), f = path.join(home, '.codex', 'sessions', d.slice(0, 4), d.slice(5, 7), d.slice(8, 10), `rollout-${d.slice(0, 19).replace(/:/g, '-')}-${sid}.jsonl`)
+    fs.mkdirSync(path.dirname(f), { recursive: true }); fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(f, `${[line('session_meta', { id: sid, cwd: dir }), line('turn_context', { model: 'gpt-5.2-codex' }), ...[first, 'No, only the first', 'Good'].flatMap((x) => [msg('user', x), msg('assistant', 'Done.')])].join('\n')}\n`)
+    return [`codex:${sid}`, { from, at, s: [['w1', 'Office', WORK]], out: [] }]
+  }
+  await held('insights-sides-name', { spaces: [['w1', 'Office']], write: plainly, seed: (home) => Object.fromEntries([1, 2, 3].map((i) => codex(home, 1 + i, `Fix the crane list ${i}`))) }, async ({ story, disk, wrote, move }) => {
+    await wrote(WORK, 3)
+    const was = disk(WORK)
+    ok(was.report?.areas.length === 3 && was.notes === 3, 'Work\'s report, from Codex in its space', [was.report?.areas.length, was.notes])
+    await move([['w1', 'Dock']])
+    const v = await story(WORK), now = disk(WORK)
+    ok(now.report?.areas.length === 3 && now.notes === 3, 'the space has another name: the report and its notes stay on the disk', [now.report?.areas.length, now.notes])
+    ok(v.report || /isn't shown\. It's kept/.test(v.turned || ''), 'and when nothing of it is shown, the page says it\'s kept', { report: !!v.report, turned: v.turned })
+    await move([['w1', 'Office']])
+    const z = await story(WORK)
+    ok(z.report?.areas.length === 3 && !z.turned && z.report.at === was.report.at, 'its own name again: the same report', { areas: z.report?.areas.length, turned: z.turned })
+  })
+})
+
 await b.close()
 done()

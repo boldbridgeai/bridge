@@ -135,7 +135,7 @@ export function fromModel(s, { data, you }) {
   const r = linked(withIds({
     areas, well: each(s.well, wellOf),
     wrong: each(s.wrong, (f, x) => ({ ...wrongOf(f), more: x.text || null, examples: x.examples?.length ? x.examples : [] }), (x) => ({ ...x, examples: x.examples || [] })),
-    rules: (s.rules || []).flatMap((x, i) => { const y = { i, saved: x.saved || null }; if (!x.finding) return [{ ...x, ...y }]; const f = of(x); return f ? [{ ...ruleFrom(f), ...y }] : [] }),
+    rules: (s.rules || []).flatMap((x, i) => { const y = { i: x.k ?? i, saved: x.saved || null }; if (!x.finding) return [{ ...x, ...y }]; const f = of(x); return f ? [{ ...ruleFrom(f), ...y }] : [] }),
     tries: each(s.tries, (f) => tryOf(f)), prompts: each(s.prompts, (f, x) => (x.text ? { ...x, f } : promptOf(f))),
     meets: meetsOf(data), cites: { ...(s.areas.length ? {} : citesOf(data)), ...s.cites },
   }))

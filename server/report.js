@@ -423,21 +423,21 @@ export function without(r, { meetings, sids, other = null, now = Date.now(), the
   return ['areas', 'well', 'wrong', 'rules', 'tries', 'prompts'].some((k) => out[k].length) ? out : null
 }
 // Looked at before it's shown and before it's brought up to date, and saved as it's left.
-async function prune(side, scan, talks) {
+async function prune(side, scan) {
   if (scan.moved || insights.words().unread) return kept(side.id)
   const r = kept(side.id), all = sides.sides()
-  // (Your spaces, or new agents, are on other accounts than when it was written: that can be put back, so what's
-  // kept stays as it is, and only what's shown goes by it.)
-  const turned = r && turnedFrom(r.sides, agreedOn(all, scan.sessions))
-  const have = notes(side.id), fits = tidyNotes(have, talks)
-  if (!turned && !jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
+  // (Off the disk goes only what's gone: its conversation, its meeting. What isn't on this side today may be again,
+  // as a space or an account is put back or has its name again: it stays, and isn't shown.)
+  const have = notes(side.id), fits = tidyNotes(have, readable(scan.sessions))
+  if (!jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
   if (!r) return null
   const list = o.met() ? await o.meetings() : []
   const at = all.length > 1 ? insights.whose() : null, meetings = list && new Set(list.map((m) => m.id))
-  const other = at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId))
-  const now = without(r, { meetings, sids: new Set(), other: turned ? null : other })
+  const now = without(r, { meetings, sids: new Set() })
   if (now !== r) { if (now) save(side.id, now); else drop(['story.json'], side.id) }
-  return turned && now ? without(now, { meetings, sids: new Set(), other }) : now
+  if (!now || !at) return now
+  // (k: which of the kept ones a rule is, as some may not be shown: ruleAt.)
+  return without({ ...now, rules: (now.rules || []).map((x, k) => ({ ...x, k })) }, { meetings, sids: new Set(), other: new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId)) })
 }
 
 // ---------- For the page ----------
@@ -450,9 +450,10 @@ export async function view({ side: at = null, acted = [] } = {}) {
   if (s.going && !jobs.has(side.id)) set(side.id, { going: null, error: { code: 'closed', at: s.going } })
   const scan = await insights.scan({ last: true })
   const mine = talksOf(scan.sessions, side)
-  const kept_ = await prune(side, scan, mine)
+  const kept_ = await prune(side, scan)
   // (Said before anything is asked for: what goes in it isn't what it was, so nothing goes till you've looked.)
-  const was = kept(side.id), turned = was && insights.words().on ? turnedFrom(was.sides, agreedOn(all, scan.sessions)) : null
+  const was = kept(side.id), turned = !was || !insights.words().on ? null : turnedFrom(was.sides, agreedOn(all, scan.sessions))
+    || (kept_ ? null : 'None of what this report was made from counts here now, so it isn\'t shown. It\'s kept, and is back if that changes back.')
   const r = kept_ && noFiles({ ...kept_, sides: undefined })
   const before = old()
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
@@ -478,7 +479,7 @@ export function choice({ side = null, weekly, asked } = {}) {
 }
 // A rule of the report's, saved: said on it from then on.
 export const ruleAt = (i, side) => { const r = kept(sideOf(side).id); const x = r?.rules?.[Number(i)]; return x && !x.finding ? { at: r.at, x } : null }
-export function ruleSaved(i, at, saved, side) { const { id } = sideOf(side); const r = kept(id); if (r?.at !== at || !r.rules?.[Number(i)]) return; r.rules[Number(i)].saved = saved; save(id, r) }
+export function ruleSaved(text, at, saved, side) { const { id } = sideOf(side); const r = kept(id), x = r?.at === at && r.rules?.find((y) => !y.finding && y.text === text); if (!x) return; x.saved = saved; save(id, r) }
 
 // Every hour (index.js): each side's brought up to date by itself, a week after the last, when you've said
 // so and there's something new. One that fails is tried again after a day, three and a week, and then not
@@ -495,9 +496,11 @@ export async function weekly(now = Date.now()) {
   if (!scan) return false
   for (const x of [...all, ...keptSides().filter((id) => !all.some((y) => y.id === id)).map((id) => ({ id }))]) {
     const talks = talksOf(scan.sessions, x)
-    await prune(x, scan, talks).catch(() => {})
+    await prune(x, scan).catch(() => {})
     const r = kept(x.id)
-    if (!x.name) { if (!talks.length && (!r || now - Date.parse(r.at) > 30 * DAY)) forgetSide(x.id); continue }
+    const { left } = SET(x.id)
+    if (!x.name) { if (!left) set(x.id, { left: now }); if (!talks.length && (!r || (left && now - left > 30 * DAY))) forgetSide(x.id); continue }
+    if (left) set(x.id, { left: null })
     const s = SET(x.id), tried = s.tries?.n || 0
     if (s.weekly !== true || !r || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
     if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue
