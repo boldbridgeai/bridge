@@ -33,6 +33,7 @@
     "files": [
       "main.js",
       "card.js",
+      "talkcard.js",
       "crashes.js",
       "preload.js",
       "tile.js",
