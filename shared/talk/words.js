@@ -133,6 +133,19 @@ bitte das es mal doch jetzt ab brich lass schick senden schicken abschicken lo l
 non lo la questo inviare mandare stare perdere lascia não isso manda envia envie mande um por het maar niet doen den det å at skicka send ikke ei sitä tego to wysyłaj`.split(/\s+/))
 const isNo = (w, i, all) => NO.has(w) || NO_AT.some((x) => w.startsWith(x)) || (NO_ALONE.has(w) && (i === 0 || (i === all.length - 1 && w !== 'nu')))
 export const saysNo = (s) => { const w = plain(s); return !!w && (saysStop(w) || NO_IN.test(w) || NO_SAID.test(w) || w.split(' ').some(isNo)) }
+// Whether there's a no (or a stop) in it that isn't in what was just read aloud, with the word after it: then
+// it's theirs, however many of the other words were read ("don't run the refund test" over "run the refund test").
+export function noOfTheirs(heard, said) {
+  const w = plain(heard)
+  const read = ` ${plain(said)} `
+  if (!w) return false
+  if (saysStop(w)) return true
+  if ([...w.matchAll(new RegExp(NO_IN, 'g'))].some((m) => !read.includes(w.slice(m.index, m.index + m[0].length + 1).trim()))) return true
+  // With the word after it (the last one heard may be only its beginning); with none, only where the reading stopped.
+  const inIt = (no, i, all) => (all[i + 1] ? read.includes(` ${no} ${all[i + 1]}${all[i + 2] ? ' ' : ''}`) : read.endsWith(` ${no} `))
+  if ([...w.matchAll(new RegExp(NO_SAID, 'g'))].some((m) => !inIt(m[0].trim(), 0, [null, ...w.slice(m.index + m[0].length).split(' ').filter(Boolean)]))) return true
+  return w.split(' ').some((x, i, all) => isNo(x, i, all) && !inIt(x, i, all))
+}
 // Whether that's all it says (to: who it was going to, by name); else there's more to it, for the Chief of Staff.
 export function onlyNo(s, to = '') {
   const w = plain(s)

@@ -43,6 +43,16 @@ await part('words', async () => {
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
+await part('a no over its own words', async () => {
+  const READ = 'Sending to payments: Run the refund test on staging.'
+  const theirs = ["Don't run the refund test on staging", 'Do not run the refund test', 'run the refund test, no', 'stop', 'Not on staging, no', 'No, run the refund test', 'wait, the refund test on staging', 'cancel the refund test on staging']
+  ok(theirs.every((x) => W.noOfTheirs(x, READ)), 'a no it didn\'t read is yours, whatever else matches', theirs.filter((x) => !W.noOfTheirs(x, READ)))
+  const NOS = "Sending to payments: Don't touch staging, no ui, do not deploy, then run the refund test."
+  const its = ["Don't touch staging", 'no ui', 'touch staging no ui do not deploy', 'Run the refund test', 'do not dep']
+  ok(!its.some((x) => W.noOfTheirs(x, NOS)) && !W.noOfTheirs('run the refund test on staging', READ), 'one it did read, come back, isn\'t', its.filter((x) => W.noOfTheirs(x, NOS)))
+  ok(["No, touch staging", "don't run the refund test", 'touch staging, no', 'do not touch staging'].every((x) => W.noOfTheirs(x, NOS)), 'nor does the same word somewhere else in it make yours its own', ["No, touch staging", "don't run the refund test", 'touch staging, no', 'do not touch staging'].filter((x) => !W.noOfTheirs(x, NOS)))
+  ok(W.noOfTheirs('不要运行退款测试', '发送给支付：运行退款测试') && !W.noOfTheirs('不要碰', '发送给支付：不要碰测试环境'), 'where words have no spaces between them too')
+})
 await part('what a quick answer may say', async () => {
   const say = (raw, d = true) => Q.sayable(raw, d)
   ok(say('PASS').pass && !say('PASS').text && say('Two agents are blocked. PASS').pass, 'PASS is never said', say('Two agents are blocked. PASS'))
@@ -740,7 +750,8 @@ try {
     await T.hush(c.to, 25000)
     const read = T.voice.asked.slice(from)
     ok(read.length === 5 && new Set(read).size === 5, 'each sentence made once', read)
-    ok(await T.state() === 'listening', 'and then it listens', await T.state())
+    // (On a busy computer there can be a second's gap before its last sentence.)
+    ok(!!(await T.is('listening', 15000)), 'and then it listens', await T.state())
     await T.close(); road.close()
   })
   await part('gone silent', async () => {
@@ -1101,6 +1112,43 @@ try {
     ok(!!(await until(() => standIn.heard.slice(h0).some((x) => /no ui/i.test(x.text || '')), 5000, 25)), '(the microphone has its own words, "no" among them)', standIn.heard.slice(h0).map((x) => x.text))
     ok(!!(await until(() => how, 25000, 50)) && /Queued for|Sent to/.test(how.out), 'its own voice, back in the microphone, doesn\'t stop it', [how, T.voice.asked.slice(-2), (await kit.api('/fleet')).talkSends])
     for (const s of (await kit.api('/fleet')).talkSends || []) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+    await T.close()
+  })
+  // "Don't", with the very words it's reading, whenever it's said; and an answer made of its question's words.
+  await part('its own words, said back', async () => {
+    const SAY = 'Should it run the refund test, or would you rather it ran the whole suite?'
+    const T = await open({ name: 'its own words, said back' })
+    quick({ answers: [['which tests', SAY]] })
+    await T.tap(); await warm(); await sleep(500)
+    const got = []
+    for (const at of [600, 2000, 2600]) {
+      const k = T.voice.asked?.length || 0
+      let how = null
+      const sent = bridge('send', pay, 'Run the refund test on staging.').then((r) => { how = r })
+      const on = await T.now()
+      await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 12000, 10)
+      const a = await T.sound(true, on - 50, 4000)
+      await sleep(Math.max(0, at - (await T.now() - (a || on))))
+      await T.say("Don't run the refund test on staging")
+      await until(() => how, 15000, 50)
+      got.push([at, /stop/i.test(how?.out || '') && !/^Queued|^Sent/.test(how?.out || ''), how?.out?.slice(0, 60), (T.voice.asked || []).slice(k).includes('Stopped.')])
+      for (const s of (await kit.api('/fleet')).talkSends || []) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+      await sent; await T.hush(); await until(async () => await T.state() === 'listening', 15000, 50)
+    }
+    ok(got.every((x) => x[1]), '"Don\'t…" over a send, early, in the middle and late: never sent', got)
+    const c0 = chiefGot().length
+    const went = []
+    for (const at of [500, 2000, 3000]) {
+      const n0 = asks().length, c1 = chiefGot().length
+      const q = await T.say('which tests should it run'); await T.sound(true, q.to, 9000)
+      const a = (await T.out()).findLast((e) => e.on)?.at
+      await sleep(Math.max(0, at - (await T.now() - a)))
+      await T.say('the whole suite')
+      went.push([at, !!(await until(() => asks().slice(n0).some((x) => /whole suite/i.test(JSON.stringify(x))) || chiefGot().slice(c1).some((x) => /whole suite/i.test(x.text)), 9000, 50))])
+      await T.hush(); await until(async () => await T.state() === 'listening', 20000, 50)
+    }
+    ok(went.every((x) => x[1]), 'an answer in its question\'s words, early, in the middle and late: it goes', [went, chiefGot().slice(c0).map((x) => x.text.slice(0, 60))])
+    quick()
     await T.close()
   })
   // The connection gone as a send is heard, then End: "heard", asked again till it's there, comes after the End.
