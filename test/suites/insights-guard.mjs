@@ -529,6 +529,13 @@ await part('whose side', async () => {
   CASES.splice(0, CASES.length, ['on Work\'s own', { kind: 'codex', accounts: [['codex-lab', 9]], space: 'w1', spaceName: 'Office' }, W], ['on the other one, in Work\'s space', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Office' }, N], ['on the other one, in yours', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden' }, M], ['on Work\'s own, in yours', { kind: 'codex', accounts: [['codex-lab', 9]], space: 'w2', spaceName: 'Garden' }, N])
   const off = run().map((got, i) => [CASES[i][0], got, CASES[i][2]]).filter(([, got, want]) => got !== want)
   ok(!off.length, 'with an account of Codex kept for that space too, its account has to agree', off)
+  // New agents starting on Work: what's in no space of its own is there, and what ran on yours isn't.
+  put('accounts.json', { accounts: [{ id: 'claude-work', kind: 'claude', label: 'Work', createdAt: at }], active: { claude: 'claude-work' } })
+  put('space-accounts.json', { spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: 'claude-work', label: 'Work' } }, at }] })
+  CASES.splice(0, CASES.length, ['Claude Code on yours, in a space of no account', { kind: 'claude', accounts: HOME, space: 'w2', spaceName: 'Garden' }, N], ['on Work there', { kind: 'claude', accounts: WORK, space: 'w2', spaceName: 'Garden' }, W], ['Codex there', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden' }, W],
+    ['Claude Code on yours, where no space is known', { kind: 'claude', accounts: HOME, cwd: nowhere }, M], ['Codex, where no space is known', { kind: 'codex', accounts: CODEX, cwd: nowhere }, N], ['Codex, in Work\'s space', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Office' }, W])
+  const swapped = run().map((got, i) => [CASES[i][0], got, CASES[i][2]]).filter(([, got, want]) => got !== want)
+  ok(!swapped.length, 'and with new agents starting on Work', swapped)
   fs.rmSync(dir, { recursive: true, force: true })
 })
 

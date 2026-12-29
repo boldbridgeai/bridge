@@ -59,28 +59,31 @@ export function sorter(all = sides()) {
   const usually = usual(all)
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
   const spaces = own.flatMap((g) => g.spaces.map((s) => ({ side: g.id, s })))
-  // The side a space is on, and which agents have an account of their own in it: { side, has }. By its name
-  // (its number can change, and one that's closed has none). One with the number and another name was
-  // renamed, or is another space with a closed one's number: side null, as it can't be told.
+  const anyHas = (kind) => spaces.some((x) => !!x.s.accounts[kind])
+  // The side a space is on, and which agents' accounts tell anything in it: { side, has }. In one kept on an
+  // account, those it has one of; in any other, those any space has one of (the rest are all on one login).
+  // Found by its name (its number can change, and one that's closed has none). Two of one name on two sides,
+  // or one with the number and another name (renamed, or a new space with a closed one's number), can't be
+  // told: side null.
   const spaceOf = (id, name) => {
-    const hit = name ? spaces.find((x) => same(x.s.name, name)) : spaces.find((x) => id != null && x.s.ids.includes(String(id)))
+    const numbered = (x) => id != null && x.s.ids.includes(String(id)), of = name ? spaces.filter((x) => same(x.s.name, name)) : spaces
+    const hit = of.find(numbered) || (name && new Set(of.map((x) => x.side)).size === 1 ? of[0] : null)
     if (hit) return { side: hit.side, has: (kind) => !!hit.s.accounts[kind] }
     if (!name) return null
-    return { side: id != null && spaces.some((x) => x.s.ids.includes(String(id))) ? null : usually, has: () => false }
+    return { side: of.length || spaces.some(numbered) ? null : usually, has: anyHas }
   }
   // (A folder that was open in several: theirs, when it's one side. has: all of those that are on a side.)
   const folders = new Map()
   const folderOf = (dir) => {
     if (!dir) return null
     if (!folders.has(dir)) {
-      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(w.id, w.label) || { side: usually, has: () => false })
+      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(w.id, w.label) || { side: usually, has: anyHas })
       const on = new Set(at.map((x) => x.side))
       const kept = at.filter((x) => x.side !== MAIN)
       folders.set(dir, at.length ? { side: on.size === 1 ? at[0].side : null, has: (kind) => kept.length > 0 && kept.every((x) => x.has(kind)) } : null)
     }
     return folders.get(dir)
   }
-  const anyHas = (kind) => spaces.some((x) => !!x.s.accounts[kind])
   return (s) => {
     const accs = s.accounts || []
     const ran = accs.filter(([id, ms]) => real(id) && (ms > 0 || accs.length === 1)).map(([id]) => id)
@@ -89,7 +92,7 @@ export function sorter(all = sides()) {
     const kept = (s.space || s.spaceName ? spaceOf(s.space, s.spaceName) : null) || folderOf(s.cwd)
     if (!on.size) return kept?.side ?? null
     const [one] = on
-    // (An account that's on no side tells whose it is only by what the sides have of that agent's.)
+    // (Its account is on no side: that tells something only where that agent has accounts to tell apart.)
     if (!kept) return one !== MAIN || usually === MAIN || anyHas(s.kind) ? one : null
     if (kept.side === one) return one
     if (one === MAIN && !kept.has(s.kind)) return kept.side
