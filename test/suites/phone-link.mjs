@@ -30,7 +30,7 @@
 // word, sealed, unpairs the app.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, sleep, shot } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, sleep, shot, withoutLinkDrop } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-link')
 const NET = { ms: 60, host: 15, kbps: 8000 }
@@ -256,8 +256,9 @@ try {
   ok(backOn != null && backOn < 12000, `back on the network: answering again in ${s(backOn)} (limit 12 s; it waited up to a minute between tries)`, backOn)
   ok(!!(await until(async () => !(await banner()), 5000, 100)), 'and the banner is gone', await banner())
 
-  // (WebKit reports an answer the dropped link cut short, which the app is told of, as a page error.)
-  const errs = errors.filter((e) => !(which === 'webkit' && /^Error: (Reconnecting to your computer|Connection lost|Your computer)/.test(e)))
+  // (WebKit reports an answer the dropped link cut short, which the app is told of, as a page error, and
+  // a file of the app's it was fetching ahead, which it fetches again: withoutLinkDrop.)
+  const errs = which === 'webkit' ? withoutLinkDrop(errors) : errors
   ok(errs.length === 0, 'no page errors', errs)
 
   // ---------- what the relay can do changes nothing kept ----------
