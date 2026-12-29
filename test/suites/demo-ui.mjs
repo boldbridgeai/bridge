@@ -291,7 +291,7 @@ try {
     const ideaPx = await idea.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)).catch(() => 0)
     ok(ideaPx >= 16, "Today's Ideas field is 16 px on a phone, so iOS doesn't zoom into it", ideaPx)
     // Deleted in the demo, and undone there (kept in this tab).
-    const ideas = p.locator('.idea'), had = await ideas.count()
+    const ideas = p.locator('.idea'), had = await until(() => ideas.count(), 6000) || 0
     await ideas.first().locator('button[aria-label="Delete"]').tap().catch(() => {})
     const wentAway = await until(async () => await ideas.count() === had - 1, 4000, 50)
     await p.locator('.undo-note button').tap().catch(() => {})

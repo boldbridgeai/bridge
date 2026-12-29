@@ -286,7 +286,7 @@ export default function Markets({ Card, Updated }) {
             {wl.map((q, i) => (
               <QuoteRow key={q.symbol} q={q} open={open === q.symbol} onToggle={() => setOpen(open === q.symbol ? null : q.symbol)}
                 edit={edit} first={i === 0} last={i === wl.length - 1}
-                onRemove={() => mutate(() => undoable(() => api(`/market/watchlist/${enc(q.symbol)}`, { method: 'DELETE' }), { text: t('Removed {name}.', { name: q.symbol }), back: t('{title} is back.', { title: q.symbol }), changed: () => refresh() }))}
+                onRemove={() => undoable(() => api(`/market/watchlist/${enc(q.symbol)}`, { method: 'DELETE' }), { text: t('Removed {name}.', { name: q.symbol }), back: t('{title} is back.', { title: q.symbol }), changed: () => refresh() })}
                 onMove={(dir) => mutate(() => api(`/market/watchlist/${enc(q.symbol)}/move`, { method: 'POST', body: { dir } }))} />
             ))}
           </ul>
