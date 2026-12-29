@@ -20,7 +20,7 @@
 // Everything goes through the computer's API as dictation's and the message box's do, so it works
 // the same on a phone through the relay.
 import { useSyncExternalStore } from 'react'
-import { api } from '../api.js'
+import { api, onThisComputer } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend, micId } from '../dictation/controller.js'
 import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, plain, offer, download, usePlain, askWith } from './speak.js'
 import { desktopApp } from '../permissions.js'
@@ -53,7 +53,7 @@ const START_MS = 90_000 // the same, for one started by what you said: it takes 
 // card only), offer (the only voice here is a basic one, or none, till the natural one is downloaded: { mb,
 // downloading, error, plain }, speak.js), lone (the card shows a report after the conversation ended: no follow-up after it).
 // full: a phone's conversation, on a screen of its own (PhoneTalk.jsx); small: that screen swiped down to a bar.
-let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], missed: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null, full: false, small: false }
+let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], missed: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null, full: false, small: false, call: null, anyway: false }
 const subs = new Set()
 const set = (p) => { st = { ...st, ...p }; for (const f of subs) f() }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -62,8 +62,8 @@ export const talkState = () => st
 
 // Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, clash, background,
 // follow, reports }.
-// (Till the computer has said, a page through the relay, a phone's, asks one thing at a time: server/index.js mayConverse.)
-let cfg = { follow: typeof window === 'undefined' || window.parent === window, reports: true }
+// (Till the computer has said, a page anywhere but at it, a phone's, asks one thing at a time: server/index.js mayConverse.)
+let cfg = { follow: typeof window === 'undefined' || onThisComputer(), reports: true }
 export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
 // The main Chief of Staff, as the fleet says (App.jsx), until the computer says which it talked to.
 export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
@@ -148,6 +148,7 @@ export function talkPress(at = Date.now(), { away = false } = {}) {
   clearTimeout(closing)
   if (conv && !conv.paused()) { pressed = at; conv.press(); return }
   // (A conversation that's paused: held, one question goes all the same; tapped, it's over.)
+  myAt = 0
   if (conv) { unlock(); listen({ kind: 'talk', id: st.chief, onFree: (pcm) => { pcm.cancel(); endTalk() } }, at); return }
   if (!st.open) openCard()
   // (Listening by itself for "stop": that gives way to this, held or tapped as any press is.)
@@ -201,20 +202,34 @@ if (typeof window !== 'undefined') window.addEventListener('focus', () => { if (
 // on with nothing on the screen that says so.
 function pauses() {
   const m = micState().phase
-  conv?.pause(inMeeting() ? 'meeting' : elsewhere === 'talk' ? 'talk' : elsewhere || m === 'opening' || m === 'listening' || m === 'working' ? 'dictation' : unseen || locked ? 'unseen' : null)
+  const other = talkWas ? null : elsewhere
+  conv?.pause(inMeeting() ? 'meeting' : other === 'talk' || other === 'call' ? other : other || m === 'opening' || m === 'listening' || m === 'working' ? 'dictation' : unseen || locked ? 'unseen' : null)
 }
 // Whether a tap starts a conversation: not with that off in Settings, nor while a meeting's recorded (what the
 // others say there isn't said to the Chief of Staff). Then it listens until it's pressed again, for one question.
 let meeting = false
 // Something else has a microphone open, in any window or on a phone ('meeting', 'dictation', 'talk': Talk held there;
-// server/listening.js): a conversation pauses, it never listens by itself, nothing's read into it, and what it had
+// server/listening.js), or a call app has ('call': which, in st.call; the others' voices aren't yours): a conversation pauses, it never listens by itself, nothing's read into it, and what it had
 // begun to hear goes nowhere. Holding Talk is still yours to do.
 let elsewhere = null
-export function setListening(what = null, by = null) {
-  const now = by === micId ? null : what // (this page's own: known here already)
+// The apps on a call here, and those Talk Anyway was pressed for: till the conversation ends, however it does.
+let onCalls = []
+const callOk = new Set()
+const callNow = () => onCalls.find((x) => !callOk.has(x)) || null
+let talkWas = false // ('talk' there from before the conversation here)
+export function setListening(what = null, by = null, call = null, at = 0) {
+  if (by === micId) myAt = at
+  talkAt = what === 'talk' && by !== micId ? at : 0
+  newest()
+  // (A browser with a microphone open may be this very page, so there only an app's call counts.)
+  onCalls = onThisComputer() ? (call || []).filter((x) => desktopApp() || !x.browser).map((x) => x.app) : []
+  const app = callNow()
+  const now = (by === micId ? null : what) || (app ? 'call' : null) // (this page's own: known here already)
+  if (st.call !== app) set({ call: app })
   if (now === elsewhere) return
   elsewhere = now
-  if (now === 'meeting') stopVoice()
+  talkWas = false
+  if (now === 'meeting' || now === 'call') stopVoice()
   if (now) { dropFollow(); saidNow() }
   pauses()
 }
@@ -225,17 +240,34 @@ const inMeeting = () => meeting || elsewhere === 'meeting'
 // Nor is anything read aloud here, or listened for, while one is open somewhere else: its microphone would have it as
 // your words.
 let others = false
+let theirs = 0 // since when that one's been open, by the computer's clock,
+let talkAt = 0 // since when one question's been listened for on another device,
+let myAt = 0 // and on this one
+// The last device you pressed Talk on has it, for a conversation or for one question: any other stops, its microphone
+// off, and what's asked and sent from then on is that one's to read out, and to hear a "stop" to.
+function newest() {
+  if (conv) { if (conv.order() && talkAt > conv.order()) conv.taken(); return }
+  if (!asksHere() || !myAt || Math.max(theirs, talkAt) <= myAt) return
+  dropMic()
+  ended('taken')
+}
+// One question being listened for, held or tapped.
+function asksHere() { const m = micState(); return m.target?.kind === 'talk' && !m.target.auto && (m.phase === 'opening' || m.phase === 'listening') }
 let own = null // this page's last one, which the computer may not know is over yet
 export function setTalking(x) {
   if (conv && x && x.id !== conv.id && conv.order() && x.n > conv.order()) conv.taken()
   const was = others
   others = !!x && x.id !== conv?.id && x.id !== own
+  theirs = others ? x.n : 0
+  newest()
   if (others && !was && !conv) { hush(); dropFollow() }
 }
-const quiet = () => others && !conv
+const quiet = () => (others && !conv) || st.ended === 'taken'
 // Ended by itself, and only its card still there to say so.
 const isOver = () => !!st.ended && st.ended !== 'working'
 const talksOn = () => cfg.follow !== false
+// An answer still to come.
+const working = () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0
 export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); pauses() }
 function startTalking(pcm) {
   if (!st.open) openCard()
@@ -247,7 +279,7 @@ function startTalking(pcm) {
     ask, chief: () => st.chief,
     asking: () => (st.voice ? askWith(talkingVoice()) : null),
     asks: () => /[?？]\s*$/.test(st.answer) && Date.now() - quietAt < 8000,
-    working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
+    working,
     sends: () => going(),
     noTo,
     waitSends: () => waitFor(st.sends),
@@ -259,6 +291,8 @@ function startTalking(pcm) {
   })
   conv = c
   own = c.id
+  talkWas = elsewhere === 'talk' // (it gives way to this one: newest)
+  if (st.anyway && !working() && !going().length) set({ anyway: false })
   const v = talkingVoice()
   unlock(v)
   ready(shortWords(), v)
@@ -291,19 +325,57 @@ export const foldTalk = (on) => set({ small: !!on })
 // It ended by itself, or by what was said: with nothing going on, the card says why and goes; with an answer
 // still to come, it stays for it, the microphone off.
 function ended(why) {
-  if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(); return }
+  // (The computer opens none for this device, whatever this page took it for: one question at a time, then.)
+  if (why === 'one') {
+    cfg = { ...cfg, follow: false }
+    endTalk()
+    set({ open: true, phase: 'error', error: t('Conversations are on your computer. Here, tap Talk, say one thing, and tap it again.') })
+    return
+  }
+  if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(why); return }
   conv?.stop()
   conv = null
+  askAgain()
   set({ conv: null, ended: why })
   // (What was about to go doesn't, by itself: nothing hears a "stop" now. Taken over, it's the other device's to say,
   // and the rest isn't read into its microphone.)
   if (why === 'taken') hush()
   else if (why !== 'working') unsure()
   // (With an answer still to come, the card stays for it.)
-  if (why !== 'working') { clearTimeout(closing); closing = setTimeout(() => { if (st.ended === why && !conv) endTalk() }, why === 'quiet' ? ENDED_MS : 30_000) }
+  // (Nor does it go before an answer that's still to come when nobody said they were there, or for a while after.)
+  let due = false
+  const close = () => {
+    clearTimeout(closing)
+    closing = setTimeout(() => {
+      if (st.ended !== why || conv) return
+      const now = working()
+      if (why === 'still' && (now || due)) { due = now; close() } else endTalk()
+    }, why === 'quiet' ? ENDED_MS : 30_000)
+  }
+  if (why !== 'working') close()
 }
 export const muteTalk = (on) => conv?.mute(on)
-export const stayTalking = () => conv?.stay()
+// Keep going; or, paused for a call, Talk Anyway: it listens and speaks as ever, whatever that app has a microphone for.
+// (From then on, what the microphone hears of the others on the call counts as yours, as anybody's near it does, and
+// they may hear the answers. So no send goes by itself then: each waits for Send now.)
+export function stayTalking() {
+  if (conv?.paused() !== 'call') { conv?.stay(); return }
+  callOk.add(st.call)
+  const app = callNow()
+  set({ call: app, anyway: true })
+  if (app) return // (another one: that's asked too)
+  elsewhere = null
+  pauses()
+}
+// (The conversation over, so is that: the next one asks again. st.anyway stays till the card goes, for a send that's
+// still to come of what was heard.)
+function askAgain() {
+  if (!callOk.size) return
+  callOk.clear()
+  const app = callNow()
+  if (app && !elsewhere) elsewhere = 'call'
+  set({ call: app })
+}
 export const micAgain = () => conv?.again()
 function dropFollow() {
   const m = micState()
@@ -332,25 +404,35 @@ function openCard() {
 }
 // End: the voice and the listening stopped, the card closed, the next conversation a new one.
 // Reports go aloud a while yet.
-export function endTalk() {
+// why: 'bye', they said so ("thanks", "that's all"). What they'd heard was about to go then goes, as it would have:
+// that isn't a no. Any other end holds it.
+export function endTalk(why = null) {
+  const bye = why === 'bye'
   // (Something said that may never have got to the computer: not let go of without a word.)
   const lost = unsent ?? conv?.unheard() ?? null
   const how = unsent != null ? 'unsure' : 'unsent'
   unsent = null
   run++
   clearTimeout(closing)
+  // (Worked out with the conversation still here: without it, another one, even one that's only just over, has Talk.)
+  const elses = quiet()
   conv?.stop()
   conv = null
+  askAgain()
   pressed = 0
   later = []
+  const goes = (s) => bye && announced.has(s.id) && !askedToWait.has(s.id)
+  if (bye) saidNow()
+  // (Whatever becomes of the connection, a "heard" still on its way isn't said of the others any more.)
+  for (const s of st.sends) if (!goes(s)) askedToWait.add(s.id)
   voice.stop()
   heardOut.clear()
   // (What was about to go doesn't, by itself: it's in every window, with Send now and Stop.)
-  if (st.open) { if (!isOver() && !quiet()) for (const s of st.sends) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
+  if (st.open) { if (!isOver() && !elses) for (const s of st.sends) if (!goes(s)) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
-  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null, full: false, small: false, ...(lost != null ? { open: true, ended: how, heard: lost, full: st.full } : {}) })
+  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null, full: false, small: false, anyway: false, ...(lost != null ? { open: true, ended: how, heard: lost, full: st.full } : {}) })
   clearTimeout(looking)
   restSound()
   if (cfg.reports !== false && since) { reportsUntil = Date.now() + REPORTS_MS; loop() }
@@ -382,7 +464,7 @@ async function heard(text, said) {
   // instead"), the rest is for the Chief of Staff.
   voice.stop()
   if (noTo(text) === 'only') return
-  if (saysEnd(text)) { endTalk(); return }
+  if (saysEnd(text)) { endTalk('bye'); return }
   run++
   turn = null
   await ask(text, { onGone: (r) => { if (r.queued && said) amend(said, { how: 'queued' }) } })
@@ -511,7 +593,7 @@ function sayPart(list) {
     out.push(x)
   }
   // (You're talking: it's in the card, as an answer you talk over is.)
-  if (out.length && !aloud(out)) { turn.muted = true; if (inMeeting()) set({ note: t('A meeting is being recorded, so the answer is shown here, not read aloud.') }); else if (quiet()) set({ note: t('You\'re talking on another device, so the answer is shown here, not read aloud.') }); else if (elsewhere) set({ note: t('You\'re dictating, so the answer is shown here, not read aloud.') }) }
+  if (out.length && !aloud(out)) { turn.muted = true; if (inMeeting()) set({ note: t('A meeting is being recorded, so the answer is shown here, not read aloud.') }); else if (quiet()) set({ note: t('You\'re talking on another device, so the answer is shown here, not read aloud.') }); else if (elsewhere === 'call') set({ note: t('{app} is using a microphone, as on a call, so the answer is shown here, not read aloud.', { app: st.call }) }); else if (elsewhere) set({ note: t('You\'re dictating, so the answer is shown here, not read aloud.') }) }
 }
 
 // Once all of it has been heard, after one question: a send waiting, listened for "stop" till it goes; else
@@ -571,12 +653,14 @@ function announce(s) {
   if (quiet()) return
   const unheard = () => { if (quiet()) return; announced.add(s.id); talkSend(s.id, 'ask') }
   if (!st.voice || isOver()) { unheard(); return }
-  const ok = aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, {
+  // (Others may have been heard, on a call that's allowed, and asked for it: it waits for a press.)
+  const words = st.anyway ? t('Press Send now to send this to {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })
+  const ok = aloud(earWords(words, lang()).text, {
     first: true,
     ended: (how) => {
       saying.delete(s.id)
       if (how === 'stopped' || !st.sends.some((x) => x.id === s.id)) return
-      if (how !== 'heard') { unheard(); return }
+      if (how !== 'heard' || st.anyway) { unheard(); return }
       announced.add(s.id)
       heardOut.add(s.id)
       if (conv && !conv.half()) saidNow() // (it hears you while it goes on speaking)
@@ -585,7 +669,7 @@ function announce(s) {
     },
   })
   if (ok) saying.add(s.id)
-  else if (inMeeting() || elsewhere === 'meeting') unheard() // (nothing's read into a meeting)
+  else if (inMeeting() || elsewhere === 'call') unheard() // (nothing's read into a meeting, or a call)
 }
 // They've been heard, and it's listening, or won't be.
 function saidNow() { for (const id of heardOut) if (!askedToWait.has(id)) talkSend(id, 'said'); heardOut.clear() }
@@ -665,7 +749,7 @@ function reports(list, chief) {
     if (quiet()) { reported.add(r.id); continue }
     // (You're talking, or it's being turned into text, or its answer is still to come: at the next look.)
     const m = micState()
-    if (!inMeeting() && (!canSay() || (m.target?.kind === 'talk' && m.phase === 'working') || conv?.talking() || st.phase === 'asking')) return
+    if (!inMeeting() && elsewhere !== 'call' && (!canSay() || (m.target?.kind === 'talk' && m.phase === 'working') || conv?.talking() || st.phase === 'asking')) return
     reported.add(r.id)
     const first = String(r.texts[0]).split(/\n\s*\n/)[0]
     const short = forEar(first, '', { lang: lang(), max: 320 }).trim()

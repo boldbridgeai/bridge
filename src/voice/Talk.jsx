@@ -67,7 +67,7 @@ export function TalkBar() {
   return (
     <div className="ask-bar talk-bar" role="group" aria-label={t('Talk')}>
       <TalkButton className="ask-btn" />
-      <span className="ask-line">{key ? t('Tap Talk, or {key} anywhere, and just talk. It answers out loud. Hold it to ask one thing.', { key }) : t('Tap Talk and just talk. It answers out loud. Hold it to ask one thing.')}</span>
+      <span className="ask-line">{conf?.talk?.follow === false ? t('Tap Talk, say what you need, and tap it again. It answers out loud.') : key ? t('Tap Talk, or {key} anywhere, and just talk. It answers out loud. Hold it to ask one thing.', { key }) : t('Tap Talk and just talk. It answers out loud. Hold it to ask one thing.')}</span>
     </div>
   )
 }
@@ -139,7 +139,7 @@ export function doingLine(d) {
 
 // A send held a moment: who to and a few words of it, the time left, Stop and Send now.
 export function Sends({ sends }) {
-  const { refused } = useTalk()
+  const { refused, anyway } = useTalk()
   return (
     <ul className="talk-sends" aria-label={t('Waiting to send')}>
       {sends.map((s) => (
@@ -147,7 +147,7 @@ export function Sends({ sends }) {
           <Icon name="send" size={13} />
           <span className="talk-send-what">
             {s.waits || s.missed ? t('For {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}
-            {s.waits && <span className="talk-send-why">{t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
+            {s.waits && <span className="talk-send-why">{anyway ? t('Not sent yet. Others on the call may be heard too, so press Send now to send it.') : t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
             {refused?.id === s.id && <span className="talk-send-why" role="alert">{refused.why}</span>}
             {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
           </span>
@@ -224,6 +224,7 @@ export const labelOf = (s) => (s.conv?.asking && !s.ended ? t('Still talking?') 
 // The line under the state: what it's doing, or what you can do, never both.
 export function convLine(s, c, phone = false) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
+  if (s.ended === 'still' && (s.phase === 'asking' || s.phase === 'answering')) return t('It wasn\'t sure you were still there, so the microphone is off. The answer is shown here once it comes.')
   if (s.ended === 'still') return t('It wasn\'t sure you were still there, so the microphone is off.')
   if (s.ended === 'taken') return t('You started talking somewhere else, so this one has stopped listening.')
   if (s.ended === 'unsent') return t('The last thing you said didn\'t get to your computer, so nothing was done with it.')
@@ -233,6 +234,7 @@ export function convLine(s, c, phone = false) {
   if (c.state === 'away' && c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and sent once it can be.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
   if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
+  if (c.paused === 'call') return t('{app} is using a microphone, as on a call, so it isn\'t listening or reading aloud.', { app: s.call })
   if (c.paused === 'unseen') return t('It couldn\'t show that it was listening over your other apps, so it paused.')
   if (c.paused === 'talk') return t('Talk is held on another device. It goes on after.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
@@ -299,6 +301,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
       {!s.ended && (
         <div className="tk-acts">
           {c.lost ? <button type="button" className="btn" onClick={micAgain}><Icon name="repeat" size={14} /> {t('Try again')}</button>
+            : c.paused === 'call' ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Talk Anyway')}</button>
             : c.asking || c.leaving != null ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Keep going')}</button>
               : <button type="button" className={`btn tk-mute${c.muted ? ' on' : ''}`} aria-pressed={!!c.muted} disabled={!!c.paused} onClick={() => muteTalk(!c.muted)}><Icon name={c.muted ? 'mic' : 'mic-off'} size={14} /> {c.muted ? t('Unmute') : t('Mute')}</button>}
           {c.half && c.state === 'speaking' && !s.sends.length && <button type="button" className="btn talk-stop" onClick={stopVoice}><Icon name="stop" size={12} /> {t('Stop')}</button>}
@@ -312,8 +315,8 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
 // meeting: one is being recorded in this window, whose voices aren't yours. elsewhere: what else has a microphone
-// open (server/listening.js), and by which page. talking: the newest conversation, on whichever device.
-export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
+// open (server/listening.js), and by which page, since when. call: the apps on a call on this computer ([{ app, browser }]). talking: the newest conversation, on whichever device.
+export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, at = 0, call = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
   const talk = useTalk()
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
@@ -323,17 +326,17 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
   // (In the desktop app: the same, small, over other apps while its microphone is on, or lost. Not while a dictation or a
-  // meeting has it.)
+  // meeting has it; paused for a call, it's there to say so, with Talk Anyway.)
   const c = s.conv
-  const over = !phone && (c ? !c.paused : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
+  const over = !phone && (c ? !c.paused || c.paused === 'call' : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
   const overState = c ? stateOf(s) : 'listening'
   const overLabel = c ? labelOf(s) : t('Listening')
   const overLine = over ? (c ? convLine(s, c) : s.sends.some((x) => !x.waits) ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
   useEffect(() => {
-    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
+    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), anyway: c?.paused === 'call', sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
-  useEffect(() => { setListening(elsewhere, by) }, [elsewhere, by])
+  useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.map((x) => x.app).join()])
   useEffect(() => { setTalking(talking) }, [talking])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {
@@ -367,7 +370,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
           : s.queued ? t('It\'s finishing something first; yours is next.')
             : s.speaking ? (s.report ? t('Reading an update aloud…') : t('Reading the answer aloud…'))
               : s.phase === 'answering' ? (s.ended ? t('Still working on it. The microphone is off, and the answer is read out when it comes.') : doingLine(s.doing) || t('The Chief of Staff is working on it…'))
-                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
+                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : keys?.follow === false ? t('Tap Talk to ask one more thing.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
                   : t('Tap Talk and just talk, or hold it to ask one thing.')
   const you = listening || writing ? mic.live || '' : s.heard
   const busy = !waits && (s.phase === 'asking' || (s.phase === 'answering' && !s.speaking))

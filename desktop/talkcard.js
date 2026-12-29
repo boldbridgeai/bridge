@@ -16,7 +16,7 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
   let ready = null // a promise: whether its page loaded
   let drawn = null // and whether it has drawn: it says how tall it is as it does
   let drew = () => {}
-  let now = null // what the page last said: { state, label, line, keep, sends, hidden }, or null with nothing to show
+  let now = null // what the page last said: { state, label, line, keep, anyway, sends, hidden }, or null with nothing to show
   let tall = H
 
   // At the top in the middle of the screen you're on, under the menu bar, where dictation's is: one of the two
@@ -78,10 +78,10 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
     front,
     // From the main window's page: what to show (null: nothing any more). { seen }.
     async show(s) {
-      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
+      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, anyway: s.anyway === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
       return { seen: await look() }
     },
-    // From the card's own page: End, Stop or Keep going pressed, or how tall it is.
+    // From the card's own page: End, Stop, Keep going or Talk Anyway pressed, or how tall it is.
     pressed(what) {
       if (['end', 'stop', 'stay'].includes(what?.do)) tellPage({ type: what.do, id: text(what.id, 40) || null })
       const h = Math.round(Number(what?.height))
