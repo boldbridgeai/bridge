@@ -153,13 +153,15 @@ const inFile = (t) => (looks(t) || certain(t) ? HOLDS : null)
 // A big file a piece at a time, each begun a little before the last one ended (at a space or a line's start,
 // when there's one), with whatever else Bridge AI has to do let in between.
 const PIECE = 512 * 1024, OVER = 8 * 1024
+let since = 0
+const breathe = async () => { if (performance.now() - since > 30) { await new Promise(setImmediate); since = performance.now() } }
 async function inPieces(t) {
   if (t.length <= PIECE) return inFile(t)
   for (const [text, is] of [[t, looks], [without(t), certain]]) {
     for (let at = 0; at < text.length; at += PIECE) {
       const back = at ? text.slice(at - OVER, at) : ''
       if (is(back.slice(Math.max(0, back.search(/\s/))) + text.slice(at, at + PIECE))) return HOLDS
-      await new Promise(setImmediate)
+      await breathe()
     }
   }
   return null
@@ -171,7 +173,7 @@ const tooPacked = () => Object.assign(new Error('it\'s packed too tightly to be 
 function inflate(data, raw, left) {
   try { return (raw ? zlib.inflateRawSync : zlib.inflateSync)(data, { maxOutputLength: Math.max(1, left), finishFlush: zlib.constants.Z_SYNC_FLUSH }) } catch (e) { if (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) throw tooPacked(); return null }
 }
-// A PDF's compressed streams (FlateDecode), each inflated: where a key pasted into a document is.
+// A PDF's compressed streams (FlateDecode), each inflated (null: one that can't be): where a key pasted into a document is.
 function* pdfStreams(buf) {
   let left = INFLATED
   for (let at = buf.indexOf('stream', 0, 'latin1'); at >= 0; at = buf.indexOf('stream', at + 6, 'latin1')) {
@@ -184,7 +186,7 @@ function* pdfStreams(buf) {
     const end = buf.indexOf('endstream', start, 'latin1')
     if (end < 0) break
     const out = inflate(buf.subarray(start, end), false, left)
-    if (!out) continue
+    if (!out) { yield null; continue }
     left -= out.length
     yield out
   }
@@ -216,9 +218,10 @@ export async function secretIn(buf, name) {
   if (['csv', 'tsv'].includes(ext) && PASSWORD_COLUMN.test(text.slice(0, text.indexOf('\n') >= 0 ? text.indexOf('\n') + 1 : 4096))) return 'it\'s a table with a column of passwords'
   const said = await inPieces(text)
   if (said) return said
-  if (ext === 'pdf') for (const s of pdfStreams(buf)) { const w = await inPieces(textOf(s)); if (w) return w }
+  if (ext === 'pdf') for (const s of pdfStreams(buf)) { await breathe(); const w = s && await inPieces(textOf(s)); if (w) return w }
   if (['docx', 'xlsx', 'pptx'].includes(ext)) {
     for (const part of officeParts(buf)) {
+      await breathe()
       if (ext === 'xlsx' && PASSWORD_CELL.test(part.text)) return 'it\'s a table with a column of passwords'
       const words = part.text.replace(/<[^<>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&')
       const w = await inPieces(part.text) || await inPieces(words) || await inPieces(words.replace(/\s+/g, ''))
