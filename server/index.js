@@ -431,7 +431,7 @@ const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.
 // loud, shown in every window (the fleet's talkSends), and its reports said aloud while you talk.
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // What else listens now (listening.js): Talk doesn't, meanwhile.
-const listening = makeListening({ meeting: () => meetings.recording(), changed: () => pushFleet() })
+const listening = makeListening({ meeting: () => meetings.recordingNow().find((m) => m.status === 'recording'), changed: () => pushFleet() })
 setInterval(() => listening.look(), 1000).unref?.()
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
@@ -761,9 +761,13 @@ app.use(async (req, res, next) => {
     const b = req.body || {}
     const pane = /^\/api\/agents\/([^/]+)\/(prompt|queue)$/.exec(req.path)?.[1]
     const to = pane ? talkJs.nameOf(f.agents.find((a) => a.paneId === decodeURIComponent(pane))) : req.path === '/api/chief/delegate' ? `a ${String(b.role || 'new').slice(0, 24)} helper` : String(b.label || '').trim() || (b.newSpace ? `a new agent in ${String(b.newSpace).slice(0, 40)}` : 'a new agent')
-    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '' })
+    const gone = () => req.socket.destroyed
+    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
+    if (how === 'again') return
+    // (Its command gave up waiting, as an agent's can: told what became of it as a message.)
+    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${how === 'stopped' ? talk.stopped() : talk.unheard()}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread }).catch(() => {})
   } catch { return next() }
-  if (how === 'stopped') return res.status(409).json({ error: talk.stopped(), code: 'stopped' })
+  if (how !== 'sent') return res.status(409).json({ error: how === 'stopped' ? talk.stopped() : talk.unheard(), code: how })
   next()
 })
 
@@ -2809,7 +2813,7 @@ app.post('/api/talk', wrap(async (req) => {
     let tasks = []
     try { tasks = chiefTasks.list().items || [] } catch { tasks = [] }
     const text = talkJs.compose(words, talkJs.snapshot({ agents: shownFleet(f).agents, queue: f.queue, tasks, screen, words: talkWords }))
-    talk.open()
+    talk.open(String(req.body?.page || '').slice(0, 40))
     const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
     const paneId = mate?.paneId || r.paneId
     if (isPhone(req)) counts.add('phone.messages')
@@ -2822,7 +2826,8 @@ app.post('/api/talk', wrap(async (req) => {
 // on this device, so reports go aloud for a while yet.
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
-  if (req.query.open === '1') talk.open(); else if (req.query.open === '0') talk.shut()
+  const page = String(req.query.page || '').slice(0, 40)
+  if (req.query.open === '1') talk.open(page); else if (req.query.open === '0') talk.shut(page)
   const f = await fleetView()
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
@@ -2836,11 +2841,15 @@ app.get('/api/talk', wrap(async (req) => {
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))
-// A held send: stopped, sent now, waited for while you're talking, or heard to the end of what it is.
+// A held send: stopped, sent now, waited for while you're talking, heard to the end of what it is, or not (ask: it
+// waits for Send now or Stop). It goes by Send now and by having been heard, so those are yours alone, in the app or on
+// a phone it keeps (deviceYours): what a tab says it heard, with an app here, waits for you.
 app.post('/api/talk/sends/:id', wrap(async (req) => {
   talkPage(req)
-  const what = String(req.body?.do || '')
-  if (!['stop', 'now', 'wait', 'said'].includes(what)) throw Object.assign(new Error('Say stop, now, wait or said'), { status: 400 })
+  let what = String(req.body?.do || '')
+  if (!['stop', 'now', 'wait', 'said', 'ask'].includes(what)) throw Object.assign(new Error('Say stop, now, wait, said or ask'), { status: 400 })
+  if (what === 'now' && !(await deviceYours(req))) throw notYours('Press Send now')
+  if (what === 'said' && !(await deviceYours(req).catch(() => false))) what = 'ask'
   if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
   return { ok: true, sends: talk.sends() }
 }))

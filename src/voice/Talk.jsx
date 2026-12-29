@@ -122,10 +122,16 @@ function Sends({ sends }) {
       {sends.map((s) => (
         <li key={s.id} className="talk-send">
           <Icon name="send" size={13} />
-          <span className="talk-send-what">{t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}</span>
+          <span className="talk-send-what">
+            {s.waits || s.missed ? t('For {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}
+            {s.waits && <span className="talk-send-why">{t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
+            {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
+          </span>
           <span className="talk-send-acts">
-            <button type="button" className="btn small" onClick={() => stopSends(s.id)}><Icon name="stop" size={11} /> {t('Stop')}</button>
-            <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+            {s.missed ? <button type="button" className="btn small" onClick={() => talkSend(s.id, 'stop')}>{t('Close')}</button> : <>
+              <button type="button" className="btn small" onClick={() => stopSends(s)}><Icon name="stop" size={11} /> {t('Stop')}</button>
+              <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+            </>}
           </span>
         </li>
       ))}
@@ -174,8 +180,10 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, onOpen
   }
   const listening = mic.phase === 'opening' || mic.phase === 'listening'
   const writing = mic.phase === 'working'
-  const held = s.sends.length > 0 && !writing && (!listening || s.follow)
+  const held = s.sends.some((x) => !x.waits) && !writing && (!listening || s.follow)
+  const waits = !held && s.sends.length > 0 && !writing && !listening && !s.speaking
   const line = held ? (listening ? t('About to send. Say "stop" to cancel it.') : t('About to send. Press Stop to cancel it.'))
+    : waits ? t('Waiting for you.')
     : listening ? (s.follow ? t('Listening for a follow-up…') : mic.mode === 'free' ? t('Listening… press Talk again when you\'re done') : t('Listening… let go when you\'re done'))
     : writing ? (mic.early ? t('Still writing out the last one…') : t('Turning it into text…'))
       : s.phase === 'asking' ? t('Asking…')
@@ -186,7 +194,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, onOpen
                 : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : t('Hold Talk to say more, or End.'))
                   : t('Hold Talk and say what you need.')
   const you = listening || writing ? mic.live || '' : s.heard
-  const busy = s.phase === 'asking' || (s.phase === 'answering' && !s.speaking)
+  const busy = !waits && (s.phase === 'asking' || (s.phase === 'answering' && !s.speaking))
   const shown = s.report || s.answer
   return (
     <div className={`talk-card${phone ? ' phone' : ''}${listening ? ' on' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase} data-esc>
@@ -206,7 +214,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, onOpen
       {!s.voice && !s.offer && shown && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
       {s.note && <p className="muted small talk-note">{s.note}</p>}
       {!phone && keyLost(keys, status) && <p className="muted small talk-note talk-key-lost">{t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) })} <button type="button" className="link-btn" onClick={() => keyStatus('retry')}>{t('Try again')}</button></p>}
-      {s.sends.length > 0 && <Sends sends={s.sends} />}
+      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
       <div className="talk-acts">
         <TalkButton className="talk-main" />
         {/* (With a send held, its own Stop is the only one: it stops the send and the voice.) */}

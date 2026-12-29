@@ -16,7 +16,8 @@ export function makeListening({ meeting = () => null, changed = () => {}, now = 
     look, // (asked every second: a meeting started or stopped, a page gone)
     dictating(id, on) {
       if (!/^[\w-]{6,64}$/.test(String(id || ''))) throw Object.assign(new Error('Which page?'), { status: 400 })
-      if (on) { pages.set(id, now()); if (pages.size > 50) pages.delete(pages.keys().next().value) } else pages.delete(id)
+      look()
+      if (!on) pages.delete(id); else if (pages.has(id) || pages.size < 50) pages.set(id, now()) // (never one forgotten for another)
       return look()
     },
   }
