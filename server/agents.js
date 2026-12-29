@@ -39,6 +39,9 @@
 //   status      'osc7501': it says itself whether it works, waits on you or is done, in OSC 7501
 //               (runtime/builtin.js), which then goes before what its screen says
 //   env         variables it's started with, besides yours (Antigravity CLI's, to say its status)
+//   waits       its own line right over its box that says it waits on you (asking.js)
+//   dialog      the keys under a permission of its drawn over its chat, with its box still up under it
+//   banner      what a check of its that waits beside its box says: its keys, not words of its reply
 //   drawn       text on its screen once its box is up, for one whose box Bridge AI can't read: a message
 //               sent before then is held, not typed where nothing takes it (runtime/builtin.js agentUp)
 //   busyFromOutput  no such text: treat steady output you didn't type as working (built-in runtime)
@@ -433,7 +436,7 @@ export const AGENTS = [
   //     from 1.5.29 plans not stopped for review (that flag no longer covers them: changelog 1.3.2).
   //   Ask first: nothing, so its own default mode, as each agent's Ask first is (Auto since 1.5.7,
   //     where it's offered; Default elsewhere, or as your /config says).
-  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, prompt: 'screen', status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: agyAccess, versioned: true, login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true, carryOn: true }, submit: { bracketed: true, enterAfter: 300 } },
+  { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, banner: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)/i, prompt: 'screen', status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: agyAccess, versioned: true, login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true, carryOn: true }, submit: { bracketed: true, enterAfter: 300 } },
   // Grok Build, xAI's own (docs.x.ai/build; its source, github.com/xai-org/grok-build). Its installer
   // needs nothing else here. It links grok and agent into ~/.local/bin or /usr/local/bin over whatever
   // has those names, and puts its folder first in your shell's PATH: so where something of yours
@@ -463,6 +466,7 @@ export const AGENTS = [
     access: (lvl) => (lvl === 'edits' ? ['--permission-mode', 'acceptEdits'] : lvl === 'full' ? ['--always-approve'] : []),
     busy: /^\s*[⠋⠙⠹⠸⠼⠴⠦⠧]\s+\S.*…|^\s*[^\s◆♦]\s+\S.*\[stop\]\s*$/m,
     asks: /^\s*[◆♦]\s.*\[stop\]\s*$|No, reject \(type to add feedback\)|\bnext (?:answer|option)\b|\bNo, quit\s+n\s*$|\bQuit\s+q\s*$|^\s*Waiting for (?:login to complete|approval)\.\.\.\s*$/m,
+    waits: /^\s*[◆♦]\s.*\[stop\]\s*$/,
     stop: ['ctrl+c'], login: ['login'],
     caps: { chat: true, commands: true, typeAhead: true, fork: true },
   },
@@ -508,7 +512,7 @@ export const AGENTS = [
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
   // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
   // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
-  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  { kind: 'crush', label: 'Crush', dialog: /←\/→\s+choose\s+enter confirm/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.

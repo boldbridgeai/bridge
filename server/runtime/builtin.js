@@ -36,7 +36,7 @@ import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
 import { boxUp, readsBox, typeIn } from '../promptsafe.js'
-import { asking } from '../asking.js'
+import { asking, boxFree } from '../asking.js'
 import { rawIn } from '../../shared/failures.js'
 
 const { Terminal } = headless
@@ -794,8 +794,10 @@ function statusOf(p) {
   // (One whose box Bridge AI reads, or that's read as its card is, as before; any other as asking.js
   // reads it, which is also what a message about to be typed in goes by: promptsafe.js.)
   const read = readsBox(p.kind) || a.prompt === 'screen'
+  // (Antigravity CLI's box up with nothing asked: words over it are its reply's, but for a banner's keys.)
+  const free = a.prompt === 'screen' && !!p.term && !prompt && boxFree(p.kind, screenRows(p).join('\n'))
   const waits = !read && !!p.term && asking(p.kind, tail)
-  const asks = prompt || (!read ? waits && !!a.asks : !!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
+  const asks = prompt || (!read ? waits && !!a.asks : !!(free ? a.banner : a.asks)?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
   // (With a message in its conversation already: it has worked, though nobody looked while it did. In
@@ -817,7 +819,9 @@ function statusOf(p) {
   // stop for a plan's review, it never is: done, unless its screen asks something.)
   // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
   if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
-  if (setup || asks || (said ? said === 'blocked' : read ? ASKING.test(tail) && !boxUp(p.kind, screenAnsi(p)) : waits)) s = 'blocked'
+  // (Otherwise it's shown as it says, and takes a message meanwhile: promptsafe.js atQuestion.)
+  p.takes = said === 'blocked' && !!p.said.plan && !asks && free
+  if (setup || asks || (said ? said === 'blocked' : read ? ASKING.test(tail) && !free && !boxUp(p.kind, screenAnsi(p)) : waits)) s = 'blocked'
   else if (said ? said === 'working' : busy) { s = 'working'; if (!p.pastSetup) { p.pastSetup = true; past = true } }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
@@ -873,6 +877,7 @@ export async function fleet() {
       // (Its terminal too small to show whether it's at work, and nothing but its screen says: a phone's
       // with its keyboard up, say. Not over by that, agentmemory.js.)
       ...((p.term.rows < SHOWS_ROWS || p.term.cols < SHOWS_COLS) && !p.said ? { short: true } : {}),
+      ...(p.takes ? { takes: true } : {}),
       setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
     }
   })
