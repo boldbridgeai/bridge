@@ -1161,9 +1161,10 @@ try {
     const h = await T.say('tell the payments agent to add a note'); await sleep(h.to - await T.now() + 200); await key('up')
     ok(!!(await until(() => chiefGot()[c0], 8000, 50)), 'held: one question, as ever', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
     await until(async () => await mics() === 0, 3000, 50)
-    // With the card there.
+    // With the card there. (Esc stops its voice, if it's reading the answer; the next one closes the card.)
     await T.p.evaluate(() => { window.__seen = true })
-    await T.p.keyboard.press('Escape'); await sleep(1500)
+    ok(await until(async () => { if (!(await T.p.locator('.talk-card').count())) return true; await T.p.keyboard.press('Escape'); return false }, 6000, 700), 'Esc: the card goes')
+    await sleep(800)
     await key('down'); await sleep(80); await key('up')
     ok(!!(await T.is('listening')) && !!(await until(() => T.p.evaluate(() => { const c = window.__cards.filter(Boolean); return c[0]?.state && c.at(-1)?.state === 'listening' && /talk/i.test(c.at(-1).line) }), 3000, 50)), 'tapped, with its card there: a conversation, shown on it', await T.p.evaluate(() => window.__cards.slice(-3)))
     await warm(); await sleep(400)
