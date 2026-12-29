@@ -374,8 +374,9 @@ await part('what each part does', async () => {
   {
     const it = (id, state, name, at = Date.now()) => ({ id, state, kind: 'file', name, fromYou: true, to: { name: 'My phone' }, at })
     const items = [it('p1', 'failed', 'Contract.pdf'), it('p2', 'waiting', 'Photo.png'), it('p3', 'delivered', 'Notes.txt'), it('p4', 'delivered', 'Old.txt', Date.now() - 2 * 864e5)]
-    const v = await cardPage('quiet')
+    const v = await cardPage('quiet', { closed: true })
     v.state({ ...STATES.quiet, passit: { ...STATES.quiet.passit, items } })
+    await v.open()
     await v.p.getByRole('button', { name: 'Pass It' }).click()
     await v.p.getByRole('menuitem', { name: /Contract/ }).waitFor({ timeout: 8000 }).catch(() => {})
     const rows = async () => v.p.getByRole('menuitem').evaluateAll((l) => l.filter((e) => /\.(pdf|png|txt)/.test(e.innerText)).map((e) => [e.innerText.trim(), e.querySelector('svg')?.innerHTML]))
