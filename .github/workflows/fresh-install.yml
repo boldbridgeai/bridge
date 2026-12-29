@@ -46,6 +46,9 @@ on:
       run:
         description: Or the build from this Release run (the number in its address)
         default: ''
+      artifact:
+        description: Its Mac app's name in that run
+        default: bridge-ai-mac
       build:
         description: Or build the Windows app from the branch this runs on, and install that (Windows only)
         type: boolean
@@ -120,8 +123,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            name: 15 (Apple Silicon)
           - os: macos-15-intel
             name: 15 (Intel)
           # On a standard account (not an administrator's), named with a space and accents.
@@ -147,7 +148,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.FROM_RUN
         with:
-          name: bridge-ai-mac
+          name: ${{ inputs.artifact || 'bridge-ai-mac' }}
           path: ${{ runner.temp }}/build
           run-id: ${{ env.FROM_RUN }}
           github-token: ${{ github.token }}
@@ -410,7 +411,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             arch: arm64
           - os: macos-15-intel
             arch: x64
@@ -424,7 +425,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.FROM_RUN
         with:
-          name: bridge-ai-mac
+          name: ${{ inputs.artifact || 'bridge-ai-mac' }}
           path: ${{ runner.temp }}/build
           run-id: ${{ env.FROM_RUN }}
           github-token: ${{ github.token }}
