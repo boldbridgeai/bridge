@@ -206,7 +206,7 @@ const ask = (s, text, ts, raw = text) => {
   if (Number.isFinite(at)) more(s, 'wrote', Math.floor(at / STEP_MS), 1)
   found.said(s.found, at, raw)
   // (One with a key or a password in it isn't kept, here on your computer either.)
-  const t = found.plain(text) === null ? '' : clip(text, 220)
+  const t = found.ours(text) || found.plain(text) === null ? '' : clip(text, 220)
   if (!t) return
   if (s.prompts.length < 3) s.prompts.push(t)
   else s.prompts[3] = t // the first three and the latest

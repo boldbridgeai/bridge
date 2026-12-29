@@ -60,10 +60,12 @@ export const packed = (f, t, before, after) => { if (Number.isFinite(t)) put(f.p
 // Sentences of a short message of yours that read as a rule to keep to, not a thing to do now.
 // (English words only, for now: in another language none is found, rather than a wrong one.)
 const RULE = /\b(?:never|always|don['’]?t|do not|must(?:n['’]t)?|make sure|remember to|instead of|rather than|without|no more|only use|before you|after you|every time|each time|from now on|stop (?:using|adding|writing|doing)|^no )\b/i
+// (What an agent is told as it takes over from another is Bridge AI's own, in your place: handoff.js.)
+export const ours = (text) => /^\s*\[Bridge AI handover from /.test(String(text || '').slice(0, 200))
 const TASK = /\?$|^(?:ok|okay|thanks|yes|no)[.!,]?$/i
 export function said(f, t, text) {
   const words = String(text).split(/\s+/).length
-  if (!Number.isFinite(t) || words > 120 || /```|^\s*[[{<]/.test(text)) return
+  if (!Number.isFinite(t) || words > 120 || ours(text) || /```|^\s*[[{<]/.test(text)) return
   const mark = markOf(text)
   for (const raw of ownWords(text).replace(/\r?\n/g, '\n').replace(INVISIBLE, '').split(/(?<=[.!?])\s+|\n+/)) {
     const s = raw.replace(/^[-*•\d.)\s]+/, '').trim()
@@ -93,7 +95,7 @@ export const markOf = (text) => crypto.createHash('sha1').update(unpaste(text).r
 // else wrote does too. It's read as yours, and no rule is made of it: reportcheck.js.)
 const ALL_PASTED = /^\s*<pasted_content\b[^<>\n]{0,200}>[\s\S]*<\/pasted_content\b[^<>\n]{0,200}>\s*$/
 export function heard(h, t, text, before) {
-  if (!Number.isFinite(t)) return
+  if (!Number.isFinite(t) || ours(text)) return
   const x = [t, text, before]
   if (!h.first) h.first = x
   else if ((h.stopped || FIX.test(String(text).slice(0, 400))) && h.fixes.length < FIXES) h.fixes.push(x)

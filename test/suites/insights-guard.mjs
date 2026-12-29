@@ -77,6 +77,8 @@ await part('keys and passwords', async () => {
   const h = listen(); heard(h, 1, 'La contraseña es Puerto2024!x, entra en staging', ''); heard(h, 2, 'Fix the harbour page', 'I read .env:\nDATABASE_DSN=Qu4yHarb0r77xz'); heard(h, 3, `Now the quay${'\u{e0061}\u{e0062}'}`, 'Done.')
   const kept = talkOf(h)
   ok(eq(kept.map((x) => [x[1], x[2]]), [['Fix the harbour page', ''], ['Now the quay', 'Done.']]), 'kept: neither that message nor what an agent said with one in it, and nothing that can\'t be seen', kept)
+  const over = listen(); heard(over, 1, '[Bridge AI handover from Codex]\nYou\'re taking over from Codex, another coding agent. Always use the harbour table.', ''); heard(over, 2, 'Go on with the quay', '')
+  ok(eq(talkOf(over).map((x) => x[1]), ['Go on with the quay']), 'nor what Bridge AI tells an agent as it takes over from another', talkOf(over))
   // Long runs of one thing, as a log can have: looked at as quickly.
   const slow = Object.entries({ 'a-': 10000, 'a.': 10000, 'aB3+': 5000, 'password ': 2200, 'curl ': 4000, ' -api': 4000, '密码': 9000, '?key=': 4000, 'abcdefgh\n': 2200 }).map(([x, n]) => { const t = performance.now(); plain(x.repeat(n)); return [x, Math.round(performance.now() - t)] }).filter(([, ms]) => ms > 250)
   ok(!slow.length, 'a long run of anything is looked at in a moment', slow)
