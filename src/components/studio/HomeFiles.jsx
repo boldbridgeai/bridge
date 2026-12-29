@@ -11,6 +11,7 @@ import { FileIcon } from '../files/art.jsx'
 import { usePick } from '../files/pick.js'
 import { MidName, holdName } from '../files/names.jsx'
 import { useTools, offerTools, toolsFor, shareSelection, dropSelection } from '../tools/toolsapi.js'
+import { undoable } from '../../undoable.js'
 
 // Studio's lists of your files, beside your folders on its home (Studio.jsx): what you opened here,
 // the documents, sheets, decks and PDFs on this computer (server/studiofound.js: Spotlight on a Mac,
@@ -112,7 +113,7 @@ export function YourFiles({ files, group, q = '', refreshRecent, describe, onOpe
   const needle = q.trim().normalize('NFC').toLocaleLowerCase()
   const kind = String(group).startsWith('kind:') ? KINDS.find(([k]) => `kind:${k}` === group) : null
   const shown = needle ? rows.filter((f) => f.name.normalize('NFC').toLocaleLowerCase().includes(needle)) : kind ? rows.filter((f) => f.kind === kind[0]) : recentRows
-  const forget = (f) => api(`/studio/recent?root=${encodeURIComponent(f.root)}&path=${encodeURIComponent(f.path)}`, { method: 'DELETE' }).then(refreshRecent)
+  const forget = (f) => undoable(() => api(`/studio/recent?root=${encodeURIComponent(f.root)}&path=${encodeURIComponent(f.path)}`, { method: 'DELETE' }), { text: t('Took {name} off the list. The file is as it was.', { name: f.name }), back: t('{title} is back.', { title: f.name }), changed: () => refreshRecent() })
   const sources = [...(found?.sources || []), ...(boards.data ? ['boards'] : [])].map((s) => t(SOURCE[s] || s))
   const capped = Object.entries(found?.capped || {})
   const title = needle ? t('Matching “{q}”', { q: q.trim() }) : kind ? t(kind[1]) : t('Recent')

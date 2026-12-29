@@ -119,6 +119,15 @@ export async function sawAgent(paneId) {
   saveRead()
   fresh()
 }
+// And not read after all (Undo): Done again, if it's done nothing since (seq: that finish).
+export async function unsawAgent(paneId, seq) {
+  const k = paneKey(paneId)
+  if (isOwn(paneId)) {
+    const st = ownSeen.get(k)
+    if (st?.seen && st.status === 'idle' && st.seq === seq) Object.assign(st, { seen: false, status: 'done' })
+  } else if (readHere[k]?.startsWith(`${seq || 0}|`)) { delete readHere[k]; saveRead() }
+  fresh()
+}
 
 // The panes Bridge AI started kept to their folders (a bot's answer or session: agents.js access
 // 'read' or 'change'), by pane, kept across Bridge AI starting again: herdr runs them, so what they

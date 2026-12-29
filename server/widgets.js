@@ -72,6 +72,14 @@ export function keep(raw, { id = null, routine = undefined } = {}) {
   if (was && JSON.stringify(was.reads) !== JSON.stringify(w.reads)) drop(wid)
   return { id: wid, ...rec }
 }
+// Put back as it was (one deleted: index.js, trash.js), its time with it.
+export function putBack(w, routine = null) {
+  if (list().length >= MAX && !get(w.id)) throw Object.assign(new Error(`You have ${MAX} widgets: delete one first`), { status: 409 })
+  const { id, routine: was, ...raw } = w
+  if (!ID.test(String(id || '')) || !clean(raw)) throw Object.assign(new Error("That isn't a widget Bridge AI can draw"), { status: 400 })
+  fs.mkdirSync(DIR, { recursive: true })
+  writeFileAtomic(fileOf(id), `${JSON.stringify({ ...raw, routine }, null, 2)}\n`)
+}
 export function remove(id) {
   if (!ID.test(String(id || ''))) throw Object.assign(new Error('No such widget'), { status: 404 })
   const w = get(id)

@@ -345,6 +345,8 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
     return { ok: true }
   }
   const seen = (t) => { if (!t.seen) { t.seen = true; save(); onChange() } return { ok: true } }
+  // (And not after all: Undo.)
+  const unseen = (t) => { if (t.seen) { t.seen = false; save(); onChange() } }
   const dropHeld = (t, id) => { t.held = (t.held || []).filter((x) => x.id !== id); save(); onChange(); return { ok: true } }
   // No longer followed here. The agent itself stays with the provider.
   function remove(t) {
@@ -444,6 +446,6 @@ export function follow({ tasks: initial = [], client, saved, save = () => {}, pl
     // One look at every agent due one now, without planning the next (the phone's background check).
     async once() { for (const id of Object.keys(ADAPTERS)) if (has(id)) await tick(id, { once: true }).catch((e) => noteError(id, e)) },
     soon, find, need, has, fleetAgents, space, previews, search, open, providerView, providers, check, reset, forget,
-    send, stop, approve, seen, dropHeld, remove, launch, repos, branches, models, agentRoute, noteError,
+    send, stop, approve, seen, unseen, dropHeld, remove, launch, repos, branches, models, agentRoute, noteError,
   }
 }

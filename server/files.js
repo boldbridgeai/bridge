@@ -33,13 +33,13 @@ export const typeOf = (name) => { const ext = path.extname(String(name)).toLower
 // Asked of the disk, so no other way to spell one gets in (holding.js).
 // And what you deleted (Recently Deleted, trash.js), from any root at all: only you see that, there.
 const keepsOut = (message) => Object.assign(new Error(message), { code: 'keptOut' })
-const isDeleted = async (p) => (await holding(p, [DELETED])).length > 0
+const isDeleted = async (p) => (await holding(p, DELETED)).length > 0
 // A file asked for by its path alone, with no folder it's in (one linked to a meeting): refused in any
 // of them, whether it's there or not.
 export async function refuseKept(p) {
-  const kept = await holding(p, [DELETED, ...KEPT_OUT])
+  const kept = await holding(p, [...DELETED, ...KEPT_OUT])
   if (!kept.length) return
-  throw Object.assign(keepsOut(kept.includes(DELETED) ? 'That\'s in Recently Deleted: restore it first.'
+  throw Object.assign(keepsOut(kept.some((d) => DELETED.includes(d)) ? 'That\'s in Recently Deleted: restore it first.'
     : kept.includes(DATA) ? 'That\'s in Bridge AI\'s own folder, which holds your keys and your meetings, so it can\'t be linked or opened from here.'
       : 'That\'s in a folder that holds your keys, so it can\'t be linked or opened from here.'), { status: 403 })
 }
@@ -53,8 +53,8 @@ export async function safePath(root, rel = '') {
   try { real = await fsp.realpath(target) } catch (e) { throw e.code === 'EPERM' || e.code === 'EACCES' ? e : new Error('Not found') }
   // A drive's root (/, C:\) already ends in its separator.
   if (!within(real, realRoot)) throw new Error('Outside the agent folder')
-  const kept = await holding(real, [DELETED, ...KEPT_OUT])
-  if (kept.includes(DELETED)) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
+  const kept = await holding(real, [...DELETED, ...KEPT_OUT])
+  if (kept.some((d) => DELETED.includes(d))) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
   if (kept.length) {
     const own = await holding(realRoot, kept)
     if (kept.some((k) => !own.includes(k))) throw keepsOut('Bridge AI keeps out of this folder: it holds keys')
@@ -522,7 +522,7 @@ const IS_WIN = process.platform === 'win32'
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 30000, windowsHide: true }, (err, _o, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().split('\n')[0])) : resolve())))
 // A folder with Recently Deleted in it isn't renamed, moved or copied: that would take it out of there.
 async function holdsDeleted(real) {
-  if ((await holding(DELETED, [real])).length) throw keepsOut('This folder holds what you deleted (Recently Deleted), so Bridge AI leaves it as it is.')
+  for (const d of DELETED) if (fs.existsSync(d) && (await holding(d, [real])).length) throw keepsOut('This folder holds what you deleted (Recently Deleted), so Bridge AI leaves it as it is.')
 }
 async function inside(root, rel) {
   const r = await safePath(root, rel)

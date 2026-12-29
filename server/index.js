@@ -149,6 +149,7 @@ import * as meetPrep from './meetprep.js'
 import * as meetNotes from './meetnotes.js'
 import * as meetSmart from './meetsmart.js'
 import * as trash from './trash.js'
+import { undoable, undo as undoOnce } from './undoonce.js'
 import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
@@ -1984,7 +1985,7 @@ app.post('/api/studio/new', wrap(async (req) => {
 }))
 app.get('/api/studio/packs', wrap(async () => ({ packs: await studio.packs() })))
 app.post('/api/studio/packs', express.json({ limit: '1mb' }), wrap((req) => studio.savePack(req.body || {})))
-app.delete('/api/studio/packs/:id', wrap((req) => studio.removePack(req.params.id)))
+app.delete('/api/studio/packs/:id', wrap(async (req) => withUndo(await studio.removePack(req.params.id))))
 app.post('/api/studio/ask', wrap(async (req) => {
   const q = sq(req)
   const root = await rootOf(q.root)
@@ -3250,7 +3251,29 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   pushFleet()
   return it
 }))
-app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
+app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => {
+  const pane = req.params.pane
+  const was = queue.remove(pane, req.params.id)
+  screenUse.forget(req.params.id)
+  pushFleet()
+  // (One that asked to use this screen isn't put back: it's asked for as it's sent. Nor a model change:
+  // its menu says it wasn't sent, and is where to pick it again.)
+  if ('asks' in was.it || was.it.pick) return { ok: true }
+  // (Nor one for an agent that isn't there. A pane's name may go to another agent once this one is closed:
+  // it's put back only for the one it was for, by its kind and its folder.)
+  const there = async () => (await fleetView().catch(() => null))?.agents.find((a) => a.paneId === pane)
+  const whose = await there()
+  if (!whose) return { ok: true }
+  return undoable({ ok: true }, async () => {
+    if (queue.lineOf(pane) === was.k) {
+      const now = await there()
+      if (!now) throw new Error('That agent is closed.')
+      if (now.kind !== whose.kind || now.cwd !== whose.cwd) throw new Error('That agent is closed, and another one is in its place.')
+    }
+    queue.putBack(pane, was)
+    pushFleet()
+  })
+}))
 // The message box's model menu: what the agent is on, and switching it (models.js).
 // (A pick from its model menu goes in as a message does: in the agent's typing lock, held as a
 // message is, and checked as typing that could answer it is.)
@@ -3597,7 +3620,7 @@ app.get('/api/prompts', wrap(() => ({ prompts: savedPrompts.all() })))
 app.post('/api/prompts', wrap((req) => savedPrompts.add(req.body || {})))
 app.patch('/api/prompts/:id', wrap((req) => savedPrompts.update(req.params.id, req.body || {})))
 app.post('/api/prompts/:id/used', wrap((req) => { savedPrompts.used(req.params.id); return { ok: true } }))
-app.delete('/api/prompts/:id', wrap((req) => { savedPrompts.remove(req.params.id); return { ok: true } }))
+app.delete('/api/prompts/:id', wrap(async (req) => withUndo({ ok: true, ...(await savedPrompts.remove(req.params.id)) })))
 
 // ---------- History: search every conversation, closed agents, resume and fork ----------
 const liveBySession = async () => Object.fromEntries(((await rt.fleet()).agents || []).filter((a) => a.sessionId).map((a) => [a.sessionId, a.paneId]))
@@ -3646,7 +3669,7 @@ app.get('/api/archive', wrap(async () => {
   const live = await liveBySession()
   return { items: archive.all().map((x) => ({ ...x, paneId: live[x.sessionId] || null, cwd: x.cwd?.replace(os.homedir(), '~'), fullCwd: x.cwd, ...(!live[x.sessionId] && written(x) === false ? { never: true } : {}) })) }
 }))
-app.delete('/api/archive/:id', wrap((req) => { archive.remove(req.params.id); return { ok: true } }))
+app.delete('/api/archive/:id', wrap((req) => archive.remove(req.params.id)))
 // Open a past conversation again, with its history: in its old space if that's still open. One
 // that never got as far as a conversation has none to resume (an agent closed before its first
 // message): it starts fresh under its name, and says so (fresh).
@@ -3842,7 +3865,7 @@ app.patch('/api/routines/:id', wrap((req) => {
   if ((botPost(req.params.id) || x.to === 'bot') && Object.entries(x).some(([k, v]) => !((k === 'paused' && v === true) || (k === 'auto' && v === false)))) botsSaid(req, 'change what a bot posts, or when')
   return routines.update(req.params.id, x)
 }))
-app.delete('/api/routines/:id', wrap((req) => { routines.remove(req.params.id); return { ok: true } }))
+app.delete('/api/routines/:id', wrap(async (req) => withUndo({ ok: true, ...(await routines.remove(req.params.id)) })))
 app.post('/api/routines/:id/done', wrap((req) => { routines.markDone(req.params.id); return { ok: true } }))
 app.post('/api/routines/:id/run', wrap(async (req) => {
   const def = routines.readDefs().find((d) => d.id === req.params.id)
@@ -4085,7 +4108,7 @@ app.patch('/api/ideas/:id', wrap((req) => {
   if (was) agentMemory.youWrote(req, `idea ${it.id}`, ideaSaid(it), ideaSaid(was))
   return it
 }))
-app.delete('/api/ideas/:id', wrap((req) => { ideas.remove(req.params.id); return { ok: true } }))
+app.delete('/api/ideas/:id', wrap(async (req) => withUndo({ ok: true, ...(await ideas.remove(req.params.id)) })))
 app.post('/api/ideas/:id/send', wrap(async (req) => {
   const it = ideas.list().items.find((x) => x.id === req.params.id)
   if (!it) throw new Error('No such idea')
@@ -4641,7 +4664,7 @@ const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
 const toMemory = (r) => { if (r?.kept && r.id) dictations.get(r.id).then((d) => memoryView.said(d)).catch(() => {}); return r }
-app.post('/api/dictations', said(async (req) => toMemory(await (req.body?.restore ? dictations.add(req.body.restore, { restore: true }) : (counts.add('dictations.saved'), counts.dictated(req.body?.text), counts.first('dictation'), dictations.add(req.body || {}))))))
+app.post('/api/dictations', said(async (req) => toMemory(await (req.body?.restore ? dictations.putBack(req.body.restore) : (counts.add('dictations.saved'), counts.dictated(req.body?.text), counts.first('dictation'), dictations.add(req.body || {}))))))
 app.delete('/api/dictations', said(() => dictations.clear()))
 app.get('/api/dictations/icons/:bundle', async (req, res) => {
   const f = dictations.iconFile(req.params.bundle)
@@ -4654,7 +4677,8 @@ app.get('/api/dictations/notes', said(() => dictNotes.status()))
 app.post('/api/dictations/notes/save', said(() => dictNotes.saveAll({ force: true })))
 app.get('/api/dictations/:id', said((req) => dictations.get(req.params.id)))
 app.patch('/api/dictations/:id', said((req) => dictations.update(req.params.id, req.body || {})))
-app.delete('/api/dictations/:id', said(async (req) => { const r = await dictations.remove(req.params.id); meetMemory.forgetDictations([r.deleted?.id]); return r }))
+// (now=1: kept nowhere, not in Recently Deleted either.)
+app.delete('/api/dictations/:id', said(async (req) => { const r = await dictations.remove(req.params.id, { now: req.query.now === '1' }); meetMemory.forgetDictations([r.deleted?.id]); return withUndo(r) }))
 app.post('/api/dictations/:id/audio', express.raw({ type: () => true, limit: '60mb' }), said((req) => dictations.saveAudio(req.params.id, req.body)))
 app.get('/api/dictations/:id/audio', async (req, res) => {
   try { res.type('audio/wav').sendFile(await dictations.audioFile(req.params.id), { dotfiles: 'allow' }) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
@@ -5156,18 +5180,12 @@ const eachTrashed = async (ids, fn) => {
   return out
 }
 const trashIds = (req) => [...new Set([].concat(req.body?.ids || []).map(String))].slice(0, 500)
-// What any page may take out of a meeting (a picture, a file) comes with a key to put it back: Undo
-// works where it was done, a browser tab too, for that one and nothing else that's there.
-const undoKeys = new Map() // its id there -> its key, the last 200
-const withUndo = (r) => {
-  if (!r?.kept) return r
-  const key = randomUUID()
-  undoKeys.set(r.kept, key)
-  if (undoKeys.size > 200) undoKeys.delete(undoKeys.keys().next().value)
-  return { ...r, undo: key }
-}
-const byUndo = (req) => { const ids = trashIds(req); return ids.length > 0 && ids.every((id) => undoKeys.has(id) && undoKeys.get(id) === req.body?.keys?.[id]) }
-app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), (id) => trash.restore(id)) }))
+// (Undo where it was deleted, a browser tab too: trash.js withUndo.)
+const { withUndo } = trash
+const byUndo = (req) => trash.hasKeys(trashIds(req), req.body?.keys)
+app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id, changedBy(req)); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
+// What isn't deleted, put back by the key its answer had (undoonce.js): whoever did it, that one thing.
+app.post('/api/undo', wrap((req) => undoOnce(req.body?.key)))
 app.post('/api/trash/delete', wrap(async (req) => {
   trashPerson(req)
   const went = new Set() // (with one before it: a picture of a meeting deleted for good just now)
@@ -6127,9 +6145,6 @@ app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ 
 meetShrink.tidy().catch(() => {})
 meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir), manyPurged: (ids, dirs) => meetSmart.purged(ids, dirs),
   unread: () => { meetInsights.forget().catch((e) => console.log(`Insights kept what it read of a deleted meeting until its next look (${e.code || 'no code'}).`)) } })
-// What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
-// Recently Deleted its 30 days goes.
-trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {
@@ -8003,16 +8018,22 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
-// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either.
+// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either; undone,
+// it's on the list and Done again, unless it has done something since.
 app.post('/api/needs-you/clear', wrap(async (req) => {
   const id = String(req.body?.id || '')
-  const r = waiting.clear(id)
+  const back = waiting.clear(id)
+  let unread = () => {}
   const at = id.lastIndexOf('@')
   if (at > 0 && !id.startsWith('signin:')) {
     const a = (await fleetView().catch(() => null))?.agents.find((x) => x.paneId === id.slice(0, at) && String(x.seq ?? 0) === id.slice(at + 1))
-    if (a?.status === 'done') { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); pushFleet() }
+    if (a?.status === 'done') {
+      await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId))
+      unread = () => (a.cloud ? cloud.unsaw(a.paneId) : rt.unsawAgent(a.paneId, a.seq))
+      pushFleet()
+    }
   }
-  return r
+  return undoable({ ok: true }, async () => { await unread(); back(); pushFleet() })
 }))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------
@@ -8275,16 +8296,30 @@ app.post('/api/home-widgets', featureOff('home'), wrap(async (req) => {
     if (!was) Promise.all([`home.added.kind.${w.kind}`, `home.added.view.${w.view}`].map((n) => counts.add(n))).catch(() => {})
     return { widget: out }
   }
-  if (routine) { try { routines.remove(routine) } catch { /* gone */ } routine = null }
+  if (routine) { await routines.remove(routine, { keeps: false }).catch(() => {}); routine = null }
   const out = widgets.keep(w, { id: was?.id || null, routine: null })
   if (!was) Promise.all([`home.added.kind.${w.kind}`, `home.added.view.${w.view}`].map((n) => counts.add(n))).catch(() => {})
   return { widget: out }
 }))
-app.delete('/api/home-widgets/:id', featureOff('home'), wrap((req) => {
-  const w = widgets.remove(req.params.id)
-  if (w?.routine) { try { routines.remove(w.routine) } catch { /* gone */ } }
-  homeList.dropTile(`w:${req.params.id}`)
-  return { ok: true }
+// Deleted: to Recently Deleted (trash.js) with its routine and where it was on each Home, and back so.
+const keepWidget = trash.records('widget', {
+  out: async ({ widget, routine }) => {
+    widgets.remove(widget.id)
+    if (routine) routines.takeOut(routine)
+    homeList.dropTile(`w:${widget.id}`)
+  },
+  back: ({ widget, routine, tiles }) => {
+    if (!widgets.get(widget.id)) widgets.putBack(widget, routine ? routine.id : null)
+    if (routine) { const id = routines.putBack(routine); if (id !== routine.id) widgets.putBack(widget, id) }
+    homeList.backTile(`w:${widget.id}`, tiles)
+    return {}
+  },
+})
+app.delete('/api/home-widgets/:id', featureOff('home'), wrap(async (req) => {
+  const w = widgets.get(req.params.id)
+  if (!w) throw Object.assign(new Error('No such widget'), { status: 404 })
+  const routine = (w.routine && routines.readDefs().find((d) => d.id === w.routine)) || null
+  return withUndo({ ok: true, kept: await keepWidget(w.title, { widget: w, routine, tiles: homeList.tileAt(`w:${w.id}`) }) })
 }))
 // A widget's button that sends its words to Chief of Staff, pressed (and said yes to, as each such
 // button asks first): started first if it isn't running, as a routine's command is.
@@ -9253,10 +9288,19 @@ app.delete('/api/agents/own/:kind', wrap((req) => {
   const mine = ownAgents().agents
   if (!mine.some((a) => a.kind === kind)) throw new Error('That isn\'t one of your own agents')
   const u = settings.readUser()
+  const n = mine.findIndex((a) => a.kind === kind)
   if (u.defaultAgent === kind) settings.setKey('defaultAgent', null)
   if (u.chief?.kind === kind) settings.patch({ chief: { kind: null } })
   saveOwn(otherOwn(kind))
-  return { ok: true, ...ownAgents() }
+  return undoable({ ok: true, ...ownAgents() }, () => {
+    const now = ownAgents().agents
+    if (now.some((a) => a.kind === kind)) throw new Error('There\'s another of your own agents by that name now.')
+    saveOwn([...now.slice(0, n), mine[n], ...now.slice(n)])
+    // (What started with it does again, unless you picked another since.)
+    const s = settings.readUser()
+    if (u.defaultAgent === kind && !s.defaultAgent) settings.setKey('defaultAgent', kind)
+    if (u.chief?.kind === kind && !s.chief?.kind) settings.patch({ chief: { kind } })
+  })
 }))
 
 // ---------- Recommended Settings ----------
@@ -10291,8 +10335,8 @@ const hubs = makeHubs({ bots: () => botsStore.live(), desk, make: makeConnector,
 const connCheck = makeConnCheck({ hubs, desk, bots: () => botsStore.live(), you: () => botOwnerName(), name: () => cfg.name })
 // A bot's way to Slack, Discord and Teams, as one channel of the desk (connector.js combine): on each,
 // a view of the connection it's on now (connhub.js view), its own or the shared one.
-const connectBot = (id) => {
-  if (desk.has(id)) return desk.channel(id)
+const connectBot = (id, { anew = false } = {}) => { // (anew: one deleted, put back)
+  if (desk.has(id) && !anew) return desk.channel(id)
   const ch = combine({ id, say: (e) => desk.note(id, e), threads: () => desk.threads(id), follows: (channel, thread) => desk.follows(id, channel, thread), listens: (channel) => desk.listens(id, channel) }, {
     slack: () => hubs.view(id, 'slack'),
     discord: () => hubs.view(id, 'discord'),
@@ -10304,11 +10348,11 @@ const connectBot = (id) => {
 // A bot's connection on one platform, through its channel; for the routes that set a bot's own
 // connection's tokens (one is made for it, named as it is, when it has none of its own).
 const partOf = (id, p) => connectBot(id).parts?.[p] || null
-const ownPartOf = (b, p) => {
+const ownPartOf = (b, p, who = { by: botOwnerName() }) => {
   if (!conns.ownOf(b.id, p)) {
     const had = conns.of(b.id, p)
     const c = conns.create({ platform: p, name: b.name, bot: b.id, owner: had?.owner || (p === 'slack' ? b.owner : b.owners?.[p]) || null, teamsPort: p === 'teams' ? freeTeamsPort() : null })
-    desk.record(b.id, 'settings.changed', { setting: 'connection', old: had ? { [p]: had.name } : null, new: { [p]: c.name, own: true }, by: botOwnerName() })
+    desk.record(b.id, 'settings.changed', { setting: 'connection', old: had ? { [p]: had.name } : null, new: { [p]: c.name, own: true }, ...who })
   }
   return partOf(b.id, p)
 }
@@ -11654,23 +11698,60 @@ app.post('/api/bots/:id/hello', botsGuard, wrapBot(async (req) => {
 app.get('/api/bots/:id/people', botsGuard, wrapBot(async (req) => ({ people: await desk.channel(botOr404(req.params.id).id).people({ fresh: req.query.fresh === '1' }) })))
 // Gone: its app disconnected, its tokens, settings and instructions deleted. Its record stays, to
 // look at and export under its name, until the time it's kept for runs out; with history=1, its
-// activity history is deleted too, the record keeping only that it was.
+// activity history is deleted too, the record keeping only that it was. What it was set up as waits in
+// Recently Deleted (trash.js), never a token: put back, one with connections of its own is paused, for
+// you to connect it again: with a connection of its own there still, empty, never on your shared one
+// instead (moving it there is a person's to do: /move).
+function botGone({ id, history, device, files }) {
+  const b = botsStore.get(id)
+  if (b && files && (b.createdAt || null) !== (JSON.parse(files['bot.json']).createdAt || null)) return // (another one, with its id since)
+  if (b) {
+    desk.channel(id)?.forget()
+    desk.remove(id, { history, device })
+    botsStore.remove(id)
+  }
+  // (Its own connections go with it; the shared ones stay, for the other bots.)
+  for (const c of conns.list().filter((x) => x.bot === id)) { hubs.drop(c.id); conns.remove(c.id) }
+  hubs.sync()
+  pushFleet()
+}
+// The connection it's on for each platform (its id and when it was made: an id may be given out again).
+const onNow = (id) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(id, p)]).filter(([, c]) => c).map(([p, c]) => [p, `${c.id} ${c.createdAt}`]))
+const keepBot = trash.records('bot', {
+  out: botGone,
+  // (on: the ones it was on. One it would be on now and wasn't then, a shared one made since or used for
+  // all your bots since, is yours to say: it's paused until you do.)
+  back: ({ id, files, own, on = {} }, e, dir, who = { by: 'Bridge AI' }) => {
+    let onto = []
+    const at = botsStore.putBack(id, files, (as) => {
+      onto = Object.entries(onNow(as)).filter(([p, c]) => !own.includes(p) && on[p] !== c).map(([p]) => conns.of(as, p).name)
+      return own.length || onto.length ? { paused: true } : {}
+    })
+    connectBot(at, { anew: true })
+    desk.record(at, 'settings.changed', { setting: 'deleted', old: 'yes', new: 'no', ...who })
+    for (const p of own) ownPartOf(botsStore.get(at), p, who)
+    hubs.sync()
+    desk.sync()
+    pushFleet()
+    return { bot: at, ...(onto.length ? { onto } : {}), ...(own.length ? { connect: own, ...(e.state === 'going' ? { says: 'It\'s paused now: see to its connection in its Settings, then press Resume.' } : {}) } : {}) }
+  },
+  view: (e) => (e.data.own.length ? { connect: e.data.own } : {}),
+})
 app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id, { draft: true }) // (a draft: gone whole, there's nothing of it to keep)
   const history = req.query.history === '1'
-  desk.channel(b.id)?.forget()
-  desk.remove(b.id, { history, device: deviceOfReq(req) })
-  botsStore.remove(b.id)
-  // (Its own connections go with it; the shared ones stay, for the other bots.)
-  for (const c of conns.list().filter((x) => x.bot === b.id)) { hubs.drop(c.id); conns.remove(c.id) }
-  hubs.sync()
-  pushFleet()
-  return { ok: true, kept: botsStore.deletedOf(b.id) }
+  const gone = { id: b.id, history, device: deviceOfReq(req) }
+  if (b.draft) { botGone(gone); return { ok: true, record: null } }
+  const own = [...new Set(conns.list().filter((x) => x.bot === b.id).map((x) => x.platform))]
+  const kept = await keepBot(b.name, { ...gone, own, on: onNow(b.id), files: botsStore.whole(b.id, { history: !history }) })
+  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id) })
 }))
 // A deleted bot's activity history, deleted now: the record keeps only that it was.
 app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
   const d = botsStore.deletedOf(req.params.id)
   if (!d || !desk.has(d.id)) throw Object.assign(new Error('No such deleted bot'), { status: 404 })
+  // (Each person's running context, which waits with it in Recently Deleted, first: it can't come back.)
+  for (const e of trash.waiting('bot')) if (e.data.id === d.id && e.data.files['people.json']) { const files = { ...e.data.files }; delete files['people.json']; trash.note(e.id, { files }) }
   desk.forget(d.id, { device: deviceOfReq(req) })
   return { ok: true }
 }))
@@ -11879,10 +11960,18 @@ app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
 // (One you kept is deleted by you; one only proposed, by anyone.)
 app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
-  if (desk.memory.list(b.id).find((x) => x.id === req.params.mid)?.state === 'kept') botsSaid(req, `delete what ${b.name} remembers`)
-  desk.memory.remove(b.id, req.params.mid, { device: deviceOfReq(req) })
-  return { ok: true }
+  const all = desk.memory.list(b.id)
+  const item = all.find((x) => x.id === req.params.mid)
+  if (item?.state !== 'kept') { desk.memory.remove(b.id, req.params.mid, { device: deviceOfReq(req) }); return { ok: true } }
+  botsSaid(req, `delete what ${b.name} remembers`)
+  return withUndo({ ok: true, kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), device: deviceOfReq(req) }) })
 }))
+// (One kept: to Recently Deleted, and back in that bot's memory.)
+const keepBotMemory = trash.records('botmemory', {
+  out: ({ bot, item, device }) => { if (botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
+  back: ({ bot, item, n }, e, dir, who = { by: 'Bridge AI' }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n, who); return { bot } },
+  view: (e) => ({ of: e.data.of }),
+})
 // Try It: a question asked here as someone who may ask, answered the whole way but to Slack.
 app.post('/api/bots/:id/try', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return desk.tryIt(b.id, { text: req.body?.text, as: req.body?.as || null, program: !youSaid(req) }) }))
 app.get('/api/bots/:id/try/:q', botsGuard, wrapBot(async (req) => {
@@ -11990,6 +12079,9 @@ const onUpgrade = async (req, socket, head) => {
   hit[1](req, socket, head)
 }
 server.on('upgrade', onUpgrade)
+// What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
+// Recently Deleted its 30 days goes. (Here, once every kind of thing kept there is known.)
+trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
 server.listen(cfg.port, cfg.host, () => {
   console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
+import { removeKept } from '../trash/kept.js'
 import { t } from '../../i18n/index.js'
 
 // Design packs: your look once (colours, fonts, a logo) for every deck Studio draws and every
@@ -49,7 +50,8 @@ export function PacksSection({ packs }) {
     setErr(null)
     try { await api('/studio/packs', { method: 'POST', body: edit }); setEdit(null); packs.refresh(); refetch('/studio/packs') } catch (x) { setErr(x.message) }
   }
-  const remove = async (p) => { if (!window.confirm(t('Delete the design pack "{name}"? Decks that use it go back to your default.', { name: p.name }))) return; await api(`/studio/packs/${p.id}`, { method: 'DELETE' }); packs.refresh() }
+  // (Decks that use it go back to your default, until it's back.)
+  const remove = async (p) => { setErr(null); try { await removeKept(`/studio/packs/${p.id}`, p.name, { changed: () => { packs.refresh(); refetch('/studio/packs') } }) } catch (x) { setErr(x.message) } }
   const logo = (file) => {
     if (!file) return
     if (file.size > 280_000) { setErr(t('A smaller logo, please (under 280 KB).')); return }

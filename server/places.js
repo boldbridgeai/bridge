@@ -11,6 +11,7 @@ import { git, withFiles } from './gitsafe.js'
 import { tally, peak } from './perf.js'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { holding, KEPT_OUT } from './holding.js'
+import { undoable } from './undoonce.js'
 
 // Each agent's folder: its branch and how many files changed, as its Changes lists them (each new
 // file; under that folder), through gitsafe.js (nothing the repository's settings name is run).
@@ -245,7 +246,10 @@ export async function addPlace(p) {
 }
 // Taken out of Files: forgotten here, the folder itself untouched.
 export function removePlace(id) {
-  picked = loadPicked().filter((x) => x.id !== id)
+  const n = loadPicked().findIndex((x) => x.id === id)
+  const x = picked[n]
+  picked = picked.filter((y) => y.id !== id)
   savePicked()
-  return { places: pickedPlaces() }
+  const out = { places: pickedPlaces() }
+  return x ? undoable(out, () => { if (!loadPicked().some((y) => y.path === x.path)) { picked = [...picked]; picked.splice(Math.min(n, picked.length), 0, x); savePicked() } }) : out
 }

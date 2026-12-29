@@ -96,7 +96,7 @@ try {
   const renamed = await api(`/boards/${enc(made.id)}`, { title: 'Roadmap' }, 'PATCH')
   ok(renamed.id === 'Roadmap' && fs.existsSync(file('Roadmap')) && !fs.existsSync(file(made.id)), 'renaming renames the file', renamed)
   await api('/boards/Roadmap', null, 'DELETE')
-  ok(!fs.existsSync(file('Roadmap')) && fs.readdirSync(path.join(BOARDS, '.trash')).some((f) => f.startsWith('Roadmap ')), 'deleting moves it to .trash beside the boards', fs.readdirSync(BOARDS))
+  ok(!fs.existsSync(file('Roadmap')) && fs.readdirSync(path.join(BOARDS, '.trash')).some((f) => JSON.parse(fs.readFileSync(path.join(BOARDS, '.trash', f, 'entry.json'), 'utf8')).title === 'Roadmap'), 'deleting moves it to Recently Deleted, in .trash beside the boards', fs.readdirSync(BOARDS))
 
   ok((await api('/boards')).canOpen === (process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)), 'the boards folder can be shown on a desktop', await api('/boards'))
   if ((await api('/boards')).canOpen) ok((await api('/boards/folder', {})).dry, 'and Show the boards folder opens it (dry run in tests)')
