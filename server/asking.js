@@ -145,6 +145,7 @@ export function asking(kind, screen, mine = null) {
   const a = adapter(kind)
   const { rows, box } = look(kind, screen, mine)
   if (a.prompt === 'screen') { const lines = words(rows.slice(-14)); return promptUp(screen) || (!box && (asks(lines) || worded(lines))) }
+  if (a.dialog?.test(words(rows).join('\n'))) return true
   // (Its own words for it, less those its reply can say too.)
   const own = (lines) => !!a.asks?.test(lines.join('\n').replace(WORDS, ' '))
   if (!box) { const lines = words(rows.slice(-14)); return own(lines.slice(-6)) || asks(lines) || worded(lines) }

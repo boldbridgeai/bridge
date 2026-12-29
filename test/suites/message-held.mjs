@@ -199,6 +199,12 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
     const r = await send(t, kind, 'idle', text, `h-${what}-${kind}-${text}`)
     if (r !== 'not_at_prompt' || t.did.length) bad.push([what, kind, text, r, t.did])
   }))))
+  // (Crush draws its own over its chat, its box still up under it.)
+  for (const n of [2, 16]) {
+    const t = term([...ASKS.crush, ...Array.from({ length: n }, (_, i) => `│ the chat behind it, line ${i} │`), ...boxesAt(92).crush('')])
+    const r = await send(t, 'crush', 'idle', 'go on', `h-crush-${n}`)
+    if (r !== 'not_at_prompt' || t.did.length) bad.push(['over its box', n, r, t.did])
+  }
   ok(!bad.length, 'and a question of a shape Bridge AI knows is typed into by none, though its state doesn\'t say so', bad.slice(0, 8))
 }
 

@@ -40,6 +40,7 @@
 //               (runtime/builtin.js), which then goes before what its screen says
 //   env         variables it's started with, besides yours (Antigravity CLI's, to say its status)
 //   waits       its own line right over its box that says it waits on you (asking.js)
+//   dialog      the keys under a permission of its drawn over its chat, with its box still up under it
 //   banner      what a check of its that waits beside its box says: its keys, not words of its reply
 //   drawn       text on its screen once its box is up, for one whose box Bridge AI can't read: a message
 //               sent before then is held, not typed where nothing takes it (runtime/builtin.js agentUp)
@@ -511,7 +512,7 @@ export const AGENTS = [
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
   // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
   // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
-  { kind: 'crush', label: 'Crush', install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  { kind: 'crush', label: 'Crush', dialog: /←\/→\s+choose\s+enter confirm/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.
