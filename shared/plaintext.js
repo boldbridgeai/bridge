@@ -12,6 +12,11 @@
 export const INVISIBLE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu
 export const plainText = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(INVISIBLE, '')
 // Claude Code puts a long message (about 800 characters or more, typed in by Bridge AI as a paste is)
-// between <pasted_content id="…"> tags in its log. They aren't anyone's words: taken off as its log is
-// read, so a message is known by how it starts (Talk's, a handover's) and shows as it was written.
-export const unpaste = (s) => (String(s ?? '').includes('pasted_content') ? String(s).replace(/<pasted_content\b[^>\n]*>\n?/g, '').replace(/\n?<\/pasted_content\b[^>\n]*>/g, '') : String(s ?? ''))
+// between <pasted_content id="43ee"> and </pasted_content id="43ee"> in its log. They aren't anyone's
+// words: taken off as its log is read, so a message is known by how it starts (Talk's, a handover's) and
+// shows as it was written. Only as Claude Code writes them, with its few hex digits: a tag with anything
+// else in it is words somebody wrote, so it's shown, and is part of the line.
+const PASTED = / id="[0-9a-f]{4,16}">/.source
+const OPENS = new RegExp(`<pasted_content${PASTED}\\n?`, 'g')
+const CLOSES = new RegExp(`\\n?</pasted_content(?:${PASTED}|>)`, 'g')
+export const unpaste = (s) => (String(s ?? '').includes('pasted_content') ? String(s).replace(OPENS, '').replace(CLOSES, '') : String(s ?? ''))

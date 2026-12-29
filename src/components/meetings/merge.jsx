@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
 import { Dialog } from './tools.jsx'
 import { length, openMeeting, clock } from './recording.jsx'
+import { didSeparate } from './undoing.js'
 import { t, locale } from '../../i18n/index.js'
 
 // One meeting recorded as two (Bridge AI closed while it recorded, or Stop was pressed by mistake):
@@ -106,6 +107,7 @@ export function Merged({ data, onDone, onMsg }) {
     try {
       const r = await api(`/meetings/${encodeURIComponent(data.id)}/separate`, { method: 'POST', body: { id: last.id } })
       refetch('/meetings')
+      didSeparate(data.id, r.separated, last.title)
       onMsg({ text: t('Separated: {title} is a meeting of its own again.', { title: last.title }), act: { label: t('Open it'), run: () => openMeeting(r.separated) } })
       onDone?.()
     } catch (e) { onMsg({ error: true, text: e.message }) } finally { setBusy(false) }

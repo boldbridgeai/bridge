@@ -143,6 +143,9 @@ await part('what else is listening', async () => {
   l.dictating('mic-one-page', true)
   at += 9000
   ok(l.now() === 'dictation', 'for as long as it says so')
+  for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, true)
+  for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, false)
+  ok(l.now() === 'dictation', 'sixty others coming and going: it isn\'t forgotten for them')
   meeting = { status: 'recording' }
   ok(l.look() === 'meeting', 'a meeting recording')
   meeting = { status: 'paused' }
@@ -152,17 +155,21 @@ await part('what else is listening', async () => {
 await part('sends held a moment', async () => {
   const told = []
   const t = T.makeTalk({ changed: () => told.push(1), you: () => 'Tester' })
+  t.open('one')
+  const heard = () => t.act(t.sends()[0].id, 'said') // (by a page that has said it to its end)
   const p1 = t.hold({ to: 'payments', brief: 'Run the refund test and tell me what fails.\n\n(Sent by Tester\'s chief of staff.)' })
   const s1 = t.sends()[0]
-  ok(s1?.to === 'payments' && s1.brief === 'Run the refund test and tell me what fails.' && s1.left > 2500 && told.length === 1, 'held, shown with a few words of it (not Bridge AI\'s own line), and every window told', s1)
+  ok(s1?.to === 'payments' && s1.brief === 'Run the refund test and tell me what fails.' && s1.left > 2500 && !s1.waits && told.length === 1, 'held, shown with a few words of it (not Bridge AI\'s own line), and every window told', s1)
   ok(t.act(s1.id, 'stop') && (await p1) === 'stopped' && !t.sends().length && t.act(s1.id, 'stop') && !t.act(s1.id, 'now') && !t.act('nothing', 'stop'), 'Stop: not sent, and gone; asked again (its answer got lost), it has worked')
   const p2 = t.hold({ to: 'billing', brief: 'x' })
   t.act(t.sends()[0].id, 'now')
   ok((await p2) === 'sent', 'Send now: sent at once')
   const at = Date.now()
   const p3 = t.hold({ to: 'docs', brief: 'y' })
+  heard()
   ok((await p3) === 'sent' && Date.now() - at >= T.HOLD_MS - 50, `nothing pressed: sent after ${T.HOLD_MS} ms`, Date.now() - at)
   const p4 = t.hold({ to: 'docs', brief: 'z' })
+  heard()
   await sleep(T.HOLD_MS - 500)
   t.act(t.sends()[0].id, 'wait')
   await sleep(800)
@@ -170,7 +177,7 @@ await part('sends held a moment', async () => {
   t.act(t.sends()[0].id, 'stop')
   await p4
   ok(/^Tester said stop, so it wasn't sent\. Don't send it again unless they ask for it\.$/.test(t.stopped()), 'what the Chief of Staff is told when it\'s stopped')
-  ok(t.report('Report from x') === 'Report from x', 'a report with no conversation open: as it is')
+  ok(T.makeTalk().report('Report from x') === 'Report from x', 'a report with no conversation open: as it is')
   t.open()
   ok(t.report('Report from x') === `${T.REPORT_MARK} Report from x`, 'while one is open: marked to be said aloud')
   // With Talk's card open: said there first, and three seconds from when it's been heard to its end.
@@ -184,11 +191,29 @@ await part('sends held a moment', async () => {
   t.act(s5.id, 'said')
   ok(left > T.HOLD_MS - 100 && t.sends()[0].left < left - 200, 'heard: three seconds from there, once', [left, t.sends()[0]?.left])
   ok((await p5) === 'sent' && !t.act(s5.id, 'stop'), 'then it goes, and a stop after that says it had gone')
-  t.shut()
-  const p6 = t.hold({ to: 'docs', brief: 'z' })
-  ok(t.sends()[0].left <= T.HOLD_MS && !t.sends()[0].unsaid, 'with Talk closed again: three seconds, as ever')
-  t.act(t.sends()[0].id, 'stop')
-  await p6
+  // One nobody heard never goes by itself.
+  const q = T.makeTalk({ you: () => 'Tester', unsaidMs: 300, unheardMs: 900 })
+  q.open('one'); q.open('two'); q.shut('two')
+  const p6 = q.hold({ to: 'docs', brief: 'z' })
+  ok(q.sends()[0].unsaid && !q.sends()[0].waits, 'one window\'s Talk closed, another\'s still open: it\'s said there first', q.sends())
+  await sleep(450)
+  ok(q.sends()[0]?.waits, 'nobody says they heard it: it waits for Send now or Stop', q.sends())
+  ok(await p6 === 'unheard' && q.sends().length === 1 && q.sends()[0].missed && q.sends()[0].to === 'docs' && /^It wasn't sent: Tester hasn't heard what it was/.test(q.unheard()), 'with neither: not sent, and shown so', q.sends())
+  ok(q.act(q.sends()[0].id, 'stop') && !q.sends().length, 'till it\'s closed')
+  const p7 = q.hold({ to: 'docs', brief: 'z' })
+  q.act(q.sends()[0].id, 'said'); q.act(q.sends()[0].id, 'ask')
+  ok(q.sends()[0].waits && await p7 === 'unheard', 'End while it was about to go: it waits, and doesn\'t go')
+  q.shut('one')
+  const p8 = q.hold({ to: 'docs', brief: 'z' })
+  ok(q.sends().length === 1 && q.sends()[0].waits, 'no Talk open anywhere: it waits for a press from the start', q.sends())
+  q.act(q.sends()[0].id, 'now')
+  ok(await p8 === 'sent', 'and Send now sends it')
+  let left8 = false
+  const p9 = q.hold({ to: 'docs', brief: 'the same', gone: () => left8 })
+  left8 = true
+  const p10 = q.hold({ to: 'docs', brief: 'the same' })
+  ok(await p9 === 'again' && q.sends().length === 1, 'asked again once its command gave up: held once', q.sends())
+  q.act(q.sends()[0].id, 'stop'); await p10
   const off = T.makeTalk({ reportsOn: () => false })
   off.open()
   ok(off.report('Report from x') === 'Report from x', 'with spoken reports off: as it is')
@@ -312,7 +337,7 @@ await part('the Talk key, in the desktop app', async () => {
 // ---------- The computer's side ----------
 const relay = await startRelay('talk-chief')
 const kit = await startKit('talk-chief', {
-  env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio' } },
+  env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TALK_UNHEARD_MS: '15000' } },
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
@@ -325,14 +350,17 @@ const person = asPerson(kit, { cookieOnly: true }) // Bridge AI's own page (a wi
 const logOf = (f) => { try { return fs.readFileSync(path.join(kit.home, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 const chiefGot = () => logOf('chief-got.log')
 // The Chief of Staff's own command, as it runs it in its folder, in its Main thread: { out, code, ms }.
-const bridge = (...args) => new Promise((resolve) => {
+let command = null // (the last one started)
+const bridgeAt = (kit, args) => new Promise((resolve) => {
   const at = Date.now()
   const c = spawn(process.execPath, [path.join(ROOT, 'chief', 'bin', 'bridge'), ...args], { cwd: path.join(kit.data, 'chief'), env: { ...process.env, BRIDGE_URL: kit.url, BRIDGE_HOME: kit.data, BRIDGE_THREAD: 'main' } })
   let out = ''
   c.stdout.on('data', (d) => { out += d })
   c.stderr.on('data', (d) => { out += d })
+  command = c
   c.on('close', (code) => resolve({ out, code, ms: Date.now() - at }))
 })
+const bridge = (...args) => bridgeAt(kit, args)
 const sends = async () => (await kit.api('/fleet')).talkSends || []
 const queued = async (pane) => ((await kit.api('/fleet')).queue?.[pane] || []).map((x) => x.text)
 let chief = null
@@ -379,9 +407,24 @@ try {
     await person(`/talk/sends/${s2.id}`, { do: 'now' })
     const o2 = await c2
     ok(o2.code === 0 && o2.ms < 2500 && /Queued for/.test(o2.out) && (await queued(pay)).some((x) => x.startsWith('Run the billing test')), 'Send now: it goes at once', o2)
-    // Nothing pressed: three seconds.
-    const o3 = await bridge('send', pay, 'Run the docs test')
-    ok(o3.code === 0 && o3.ms >= 2800 && (await queued(pay)).some((x) => x.startsWith('Run the docs test')), 'nothing pressed: it goes after three seconds', o3.ms)
+    // Nothing pressed: three seconds from when it's been heard.
+    const c3 = bridge('send', pay, 'Run the docs test')
+    const s3 = await until(async () => (await sends())[0], 6000, 100)
+    await person(`/talk/sends/${s3.id}`, { do: 'said' })
+    const o3 = await c3
+    ok(o3.code === 0 && o3.ms >= 2800 && (await queued(pay)).some((x) => x.startsWith('Run the docs test')), 'nothing pressed: it goes three seconds after it\'s been heard', o3.ms)
+    // Nobody heard it, and the command gave up waiting: it stays, and the Chief of Staff is told what became of it.
+    const cN = bridge('send', pay, 'Run the tidy test')
+    const sN = await until(async () => (await sends())[0], 6000, 100)
+    await person(`/talk/sends/${sN.id}`, { do: 'ask' })
+    command.kill(); await cN
+    await sleep(3600)
+    ok((await sends())[0]?.waits === true && !(await queued(pay)).some((x) => x.startsWith('Run the tidy test')), 'one nobody heard: it doesn\'t go by itself', await sends())
+    const nN = chiefGot().length
+    await person(`/talk/sends/${sN.id}`, { do: 'now' })
+    ok(!!(await until(async () => (await queued(pay)).some((x) => x.startsWith('Run the tidy test')), 6000, 100)) && !!(await until(() => chiefGot().slice(nN).find((x) => /This has gone to payments now, so don't send it again \("Run the tidy test"\)/.test(x.text)), 15000, 200)), 'Send now, its command long gone: it goes, and the Chief of Staff is told', chiefGot().slice(nN).map((x) => x.text.slice(0, 160)))
+    await person('/talk', { text: 'tell payments to run the billing test' }) // (said out loud again)
+    await until(() => chiefGot().find((x) => x.text.startsWith('(Said out loud) tell payments to run the billing')), 15000, 200)
     // new and delegate too.
     const c4 = bridge('new', '--cwd', path.join(kit.home, 'payments'), '--space', 'Docs', '--name', 'docs writer', 'Write the docs')
     const s4 = await until(async () => (await sends())[0], 6000, 100)
@@ -421,15 +464,15 @@ try {
   await part('the Talk key\'s settings', async () => {
     const c = (await kit.api('/config')).talk
     ok(c.key === 'Control+Shift+Space' && c.background === IS_MAC && !c.clash && c.follow === true && c.reports === true, 'the Talk key ⌃⇧Space (from other apps on a Mac; elsewhere once turned on), follow-up listening and spoken reports on, to start with', c)
-    await kit.api('/settings', { dictation: { key: 'Control+Shift+Space' } }, 'PATCH')
+    await kit.you('/settings', { dictation: { key: 'Control+Shift+Space' } }, 'PATCH')
     const both = await kit.api('/config')
     ok(both.talk.clash === 'dictation' && both.dictation.clash === 'talk' && (await kit.api('/calls')).talk.key === null, 'your dictation key too: said for both, it does dictation, and the desktop app doesn\'t take it for Talk', { talk: both.talk, dictation: both.dictation.clash })
-    await kit.api('/settings', { dictation: { key: null }, talk: { key: 'Control+Alt+K' } }, 'PATCH')
+    await kit.you('/settings', { dictation: { key: null }, talk: { key: 'Control+Alt+K' } }, 'PATCH')
     const any = await kit.api('/calls')
     ok((await kit.api('/config')).talk.key === 'Control+Alt+K' && any.talk.key === 'Control+Alt+K' && (!IS_MAC || any.mac.pilotAvoid.includes('Control+Alt+K')), 'any key can be the Talk key, and Computer Use never moves to it', any.talk)
-    await kit.api('/settings', { talk: { key: 'Space' } }, 'PATCH')
-    ok((await kit.api('/config')).talk.key === 'Control+Shift+Space', 'one that can\'t be a key (Space alone): the usual one')
-    await kit.api('/settings', { dictation: { key: null }, talk: { key: null } }, 'PATCH')
+    const no = await kit.you('/settings', { talk: { key: 'Space' } }, 'PATCH').then(() => null, (e) => e)
+    ok(no?.status === 400 && /^Bridge AI can't use Space as a key\./.test(no.message) && (await kit.api('/config')).talk.key === 'Control+Alt+K', 'one that can\'t be a key (Space alone): not taken, and the one there is stays', no?.message)
+    await kit.you('/settings', { dictation: { key: null }, talk: { key: null } }, 'PATCH')
   })
 
   // ---------- In the browser ----------
@@ -444,7 +487,7 @@ try {
       const list = [{ name: 'Ava', voiceURI: 'com.apple.voice.premium.en-US.Ava', lang: 'en-US', localService: true, default: true }]
       const synth = {
         getVoices: () => list,
-        speak: (u) => { window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), window.__sayMs || 300); synth.last = u },
+        speak: (u) => { if (window.__sayFail) { setTimeout(() => u.onerror?.({ error: 'synthesis-failed' }), 50); return } window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), window.__sayMs || 300); synth.last = u },
         cancel: () => { window.__cancels++; if (synth.last) { clearTimeout(synth.last.__t); synth.last.onend?.() } },
         addEventListener() {}, removeEventListener() {},
       }
@@ -585,7 +628,7 @@ try {
     const WHOLE = 'The payments agent is done. It ran the refund test. All twelve pass.'
     const all = await until(async () => { const x = await spoken(p); return x.join(' ').length >= WHOLE.length ? x : null }, 15000, 100)
     ok(all?.[0] === 'The payments agent is done.' && all.join(' ') === WHOLE && all.every((x) => /\.$/.test(x)), 'each sentence read once it\'s finished, never half of one, and the rest once it\'s done, for the ear', all || await spoken(p))
-    await kit.api('/settings', { talk: { follow: true } }, 'PATCH')
+    await kit.you('/settings', { talk: { follow: true } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   })
@@ -678,6 +721,41 @@ try {
     await p.evaluate(() => window.__talking(false))
     ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 30000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
     await c6
+    await p.unroute(/\/api\/talk\/sends\//)
+    // One nobody heard never goes by itself: the voice fails, or End is pressed while it's said.
+    const talk = async (words) => {
+      const n = chiefGot().length
+      said.push(words)
+      await p.evaluate(() => window.__talking(true))
+      await holdOn(p, p.locator('.ask-bar .talk-btn'))
+      await p.evaluate(() => window.__talking(false))
+      await until(() => chiefGot().slice(n).find((x) => x.text.startsWith('(Said out loud)')), 15000, 100)
+      await until(async () => (await spoken(p)).at(-1) === 'Noted.', 8000, 50)
+    }
+    const waiting = async (at) => /For payments: .*Not sent yet\. It waits for you to press Send now or Stop\./s.test(await at.first().innerText().catch(() => ''))
+    await talk('delete the old table')
+    await p.evaluate(() => { window.__sayFail = true })
+    const c7 = bridge('send', pay, 'Delete the old export table')
+    ok(!!(await until(async () => (await waiting(row)) && waiting(elsewhere), 8000, 50)), 'the voice failed: it waits for a press, and says so in every window', [await row.first().innerText().catch(() => null), await elsewhere.first().innerText().catch(() => null)])
+    await shot(p, `${tag}talk-chief-waits`); await shot(other.p, `${tag}talk-chief-waits-elsewhere`)
+    await sleep(4500)
+    ok((await sends())[0]?.waits === true && !(await queued(pay)).some((x) => x.startsWith('Delete the old export')), 'and is still there well after three seconds', await sends())
+    await elsewhere.first().locator('button', { hasText: 'Stop' }).click()
+    const o7 = await Promise.race([c7, sleep(5000)])
+    ok(/said stop, so it wasn't sent/.test(o7?.out || ''), 'Stop from a window with no conversation open', o7)
+    await p.evaluate(() => { window.__sayFail = false; window.__sayMs = 3000 })
+    await talk('run the old export')
+    const c8 = bridge('send', pay, 'Run the old export')
+    await until(async () => (await spoken(p)).at(-1)?.startsWith('Sending to payments: Run the old'), 8000, 30)
+    await p.locator('.talk-card .talk-end').click()
+    ok(!!(await until(() => waiting(p.locator('.talk-only-sends .talk-send')), 5000, 50)), 'End while it\'s being said: it\'s in the card, waiting')
+    const o8 = await c8
+    ok(o8.code !== 0 && o8.ms > 13000 && /It wasn't sent: Tester hasn't heard what it was, and pressed neither Send now nor Stop\./.test(o8.out) && !(await queued(pay)).some((x) => x.startsWith('Run the old export')), 'nobody pressed anything: not sent, and the Chief of Staff is told', o8)
+    ok(!!(await until(async () => /Not sent: nobody pressed Send now or Stop for five minutes\./.test(await elsewhere.first().innerText()), 4000, 50)) && await p.locator('.talk-only-sends').count() === 1, 'and every card says so')
+    await shot(p, `${tag}talk-chief-unsent`)
+    await elsewhere.first().locator('button', { hasText: 'Close' }).click()
+    ok(!!(await until(async () => !(await elsewhere.count()) && !(await p.locator('.talk-only-sends').count()), 4000, 50)), 'till it\'s closed, everywhere')
+    await p.evaluate(() => { window.__sayMs = 300 })
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
     await ctx.close()
@@ -736,6 +814,13 @@ try {
     await until(async () => { await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return other.p.locator('.mt-home').isVisible() }, 10000, 1000)
     await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: {} })))
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === 'meeting', 15000, 100)), 'a meeting recorded in another window: known')
+    // A second, begun after it and paused: the first still records.
+    await sleep(1100)
+    const second = await kit.api('/meetings', { title: 'A second one', call: false })
+    await kit.api(`/meetings/${second.id}/pause`, { on: true })
+    await sleep(1500)
+    ok((await kit.api(`/meetings/${second.id}`)).status === 'paused' && (await kit.api('/fleet')).listening === 'meeting', 'a newer one paused: the first is still being recorded, and known', (await kit.api('/fleet')).listening)
+    await kit.api(`/meetings/${second.id}/stop`, {}).catch(() => {})
     ok(!!(await shown('anything on the rent')) && await never(2000), 'Talk held still answers, shown and not read into the meeting')
     await other.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === null, 15000, 100)), 'the meeting over: known')
@@ -744,6 +829,32 @@ try {
     await kit.api('/providers/openai', {}, 'DELETE')
     ok(real(errors).length === 0, 'no page errors', errors)
     await other.ctx.close(); await ctx.close()
+  })
+
+  // With the desktop app here, a browser tab can't send one, nor say it was heard: any program can make itself a tab.
+  await part('a tab, with the app here', async () => {
+    const k = await startKit('talk-chief-app', { window: true })
+    try {
+      k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
+      fs.writeFileSync(path.join(k.home, 'claude-paste-from'), '1')
+      await k.api('/setup', { name: 'Tester' }); await k.api('/agents/catalog'); await k.api('/chief/launch', {})
+      await until(async () => ((await k.api('/fleet')).agents || []).find((a) => a.chief), 30000, 500)
+      const tab = asPerson(k, { cookieOnly: true }); const app = asPerson(k)
+      const got = () => { try { return fs.readFileSync(path.join(k.home, 'chief-got.log'), 'utf8').includes('(Said out loud) get a helper') } catch { return false } }
+      await app('/talk', { text: 'get a helper on the docs' })
+      await until(got, 15000, 200)
+      const c = bridgeAt(k, ['new', '--cwd', k.home, '--space', 'Docs', '--name', 'docs writer', 'Write the docs'])
+      const held = async () => (await k.api('/fleet')).talkSends?.[0]
+      const s = await until(held, 8000, 100)
+      const now = await tab(`/talk/sends/${s.id}`, { do: 'now' }).then(() => 'sent', (e) => [e.status, e.code])
+      await tab(`/talk/sends/${s.id}`, { do: 'said' })
+      ok(String(now) === '403,person' && (await held())?.waits === true, 'a tab: no Send now, and what it says was heard waits for you', [now, await held()])
+      await app(`/talk/sends/${s.id}`, { do: 'said' })
+      const h = await held()
+      ok(h && !h.waits && !h.unsaid && h.left <= 3000, 'the app\'s own window: heard, and three seconds', h)
+      await tab(`/talk/sends/${s.id}`, { do: 'stop' })
+      ok(/said stop/.test((await c).out), 'and a tab may always stop it')
+    } finally { k.stop() }
   })
 
   await part('a report said aloud', async () => {
@@ -837,6 +948,11 @@ try {
     // Any key: recorded, kept, heard from other apps, and on the button.
     const change = sec.locator('.key-change')
     await change.click()
+    await press('Meta', 'KeyC')
+    const noC = sec.locator('.key-note', { hasText: '⌘C can\'t be picked: every app uses it for editing or closing' })
+    ok(!!(await noC.waitFor({ timeout: 5000 }).then(() => true, () => false)) && /⌃⇧Space/.test(await sec.locator('.dict-key').innerText()) && !!(await talkKeyIs('Control+Shift+Space')), '⌘C, which copies everywhere: not taken, saying why, and the key stays', await sec.innerText())
+    await shot(p, `${tag}talk-key-no`)
+    await change.click()
     ok(/Press the keys…/.test(await sec.locator('.dict-key').innerText()) && !!(await until(() => !d.now(), 3000, 20)), 'Change: Press the keys…, and none of Bridge AI\'s own keys is heard meanwhile')
     await press('Control', 'Alt', 'KeyK')
     ok(!!(await talkKeyIs('Control+Alt+K')) && !!(await until(async () => /⌃⌥K/.test(await sec.locator('.dict-key').innerText()) && /⌃⌥K/.test(await top.innerText()), 5000, 100)), 'any key pressed is the Talk key, in Settings and on the button', { sec: await sec.locator('.dict-key').innerText(), top: await top.innerText() })
@@ -865,7 +981,7 @@ try {
     await press('Alt', 'Space')
     ok(!!(await until(async () => /⌥Space is your dictation key too, so it does dictation\. Pick another Talk key\./.test(await sec.innerText()), 5000, 100)) && !!(await until(() => !d.now(), 3000, 20)) && !(await top.locator('kbd').count()), 'your dictation key: said, and not taken for Talk', await sec.innerText())
     await shot(p, `${tag}talk-key-clash`)
-    await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: true } }, 'PATCH')
     await settings('dictation')
     const dict = p.locator('.st-dictation')
     ok(!!(await until(async () => /⌥Space is your Talk key too, so Talk doesn't use it\. Pick another for one of them\./.test(await dict.innerText().catch(() => '')), 5000, 100)), 'and said beside the dictation key too', await dict.innerText().catch(() => ''))
@@ -876,7 +992,7 @@ try {
     await settings('spoken')
     await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     ok(JSON.stringify((await parts(sec)).filter((x) => !/key-usual|key-off/.test(x))) === JSON.stringify(inDict) && inDict.length >= 6, 'the same key picker in both', inDict)
-    for (const [keys, words2, name] of [[['Alt', 'Shift', 'Space'], /⌥⇧Space is your Computer Use Key too, so it does Computer Use/, 'Computer Use\'s'], [['Meta', 'KeyC'], /Most apps use ⌘C themselves/, 'one most apps use (⌘C)'], [['Alt', 'Meta', 'KeyA'], /⌥⌘A shows and hides Bridge AI, so Talk doesn't use it/, 'the one that shows and hides Bridge AI']]) {
+    for (const [keys, words2, name] of [[['Alt', 'Shift', 'Space'], /⌥⇧Space is your Computer Use Key too, so it does Computer Use/, 'Computer Use\'s'], [['Meta', 'KeyF'], /Most apps use ⌘F themselves/, 'one most apps use (⌘F)'], [['Alt', 'Meta', 'KeyA'], /⌥⌘A shows and hides Bridge AI, so Talk doesn't use it/, 'the one that shows and hides Bridge AI']]) {
       if (/Computer Use|shows and hides/.test(String(words2)) && !IS_MAC) continue
       await change.click()
       await press(...keys)
@@ -908,7 +1024,7 @@ try {
     await sec.locator('.key-background input').click()
     ok(!!(await until(async () => (await kit.api('/config')).talk.background === false && !d.now(), 5000, 100)), 'not from other apps: only in Bridge AI\'s window')
     // In the window the one picked works, and the old one doesn't.
-    await kit.api('/settings', { talk: { key: 'Control+Alt+Shift+Space', background: null } }, 'PATCH')
+    await kit.you('/settings', { talk: { key: 'Control+Alt+Shift+Space', background: null } }, 'PATCH')
     await p.reload()
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await sleep(800)
@@ -918,7 +1034,7 @@ try {
     await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
     ok(!!(await listens(p)), 'and that one talks, as before')
     await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control')
-    await kit.api('/settings', { talk: { key: null } }, 'PATCH')
+    await kit.you('/settings', { talk: { key: null } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     d.k.stop()
     await ctx.close()

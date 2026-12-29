@@ -327,6 +327,8 @@ try {
           await panel.locator('#fa-large .fa-row', { hasText: 'trip.mov' }).locator('button').first().click()
           ok(await p.locator('.viewer .crumbs b', { hasText: 'trip.mov' }).first().waitFor({ timeout: 10000 }).then(() => true, () => false), 'Open shows the file in Files')
           // A folder's own look, from its menu: the wand and Look over this folder.
+          // (Beside the chat, the file has the tree's place: back to it.)
+          if (await p.locator('.viewer .narrow-back').count()) await p.locator('.viewer .narrow-back').first().click()
           await p.locator('.tree-row', { hasText: 'Inbox' }).first().click({ button: 'right' })
           await p.locator('.ctx-menu button, .ctx-menu [role=menuitem]', { hasText: 'Look over this folder' }).first().click()
           await p.locator('.fa-where', { hasText: 'Inbox' }).waitFor({ timeout: 10000 })

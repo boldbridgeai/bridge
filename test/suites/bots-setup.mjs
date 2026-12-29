@@ -621,7 +621,7 @@ try {
   })
 
   await part('no app on the server', async () => {
-    const bare = await startKit('bots-setup-noapp', { config: { trials: { 'slack-bot': true } } })
+    const bare = await startKit('bots-setup-noapp', { config: { trials: { 'slack-bot': true } }, env: { BRIDGE_TEST_TERMINAL: '' } })
     try {
       const no = (p) => p.then((r) => ({ took: r }), (e) => ({ status: e.status, said: e.message }))
       const page = asPerson(bare, { cookieOnly: true })

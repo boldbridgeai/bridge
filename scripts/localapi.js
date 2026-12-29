@@ -10,14 +10,15 @@ export const DOWN = `Bridge AI isn't running at ${BASE}. Start it with: bridge-a
 // The JSON back; a refusal throws with the server's own words and its code (hostedFull, apiKey…),
 // for a way on to offer. Not running: says so (down: true).
 // page: as Bridge AI's own signed-in page asks (what `bridge-ai open` lets a browser in with), for
-// what a program's key alone doesn't do, once you've said yes in the terminal (cli.js keep).
+// what a program's key alone doesn't do, once you've said yes in the terminal (cli.js mine). pass: what the
+// code from Bridge AI's terminal gave (server/terminalcode.js); ask, on a refusal: what to give it with.
 export async function api(p, opts = {}) {
   let res
   try {
-    res = await fetch(`${BASE}/api${p}`, { method: opts.method || 'GET', headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.page ? { Cookie: `${cookieName(new URL(BASE).port)}=${cookieValue(readToken())}` } : authHeaders(readToken())) }, body: opts.body ? JSON.stringify(opts.body) : undefined, ...(opts.signal ? { signal: opts.signal } : {}) })
+    res = await fetch(`${BASE}/api${p}`, { method: opts.method || 'GET', headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.pass ? { 'x-bridge-code': opts.pass } : {}), ...(opts.page ? { Cookie: `${cookieName(new URL(BASE).port)}=${cookieValue(readToken())}` } : authHeaders(readToken())) }, body: opts.body ? JSON.stringify(opts.body) : undefined, ...(opts.signal ? { signal: opts.signal } : {}) })
   } catch { throw Object.assign(new Error(DOWN), { down: true }) }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status }, data.code ? { code: data.code } : {}, data.fix ? { fix: data.fix } : {})
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status }, data.code ? { code: data.code } : {}, data.fix ? { fix: data.fix } : {}, data.ask ? { ask: data.ask } : {})
   return data
 }
 export const wsHeaders = () => authHeaders(readToken())

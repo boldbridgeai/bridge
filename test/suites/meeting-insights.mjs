@@ -632,14 +632,18 @@ try {
   pages.push(ow)
   await openMeetingsIn(ow.p)
   const note = ow.p.locator('.mt-insights-on')
-  ok(!!(await until(() => note.isVisible(), 10000)) && /Meeting Insights is on\. With 5 meetings recorded on this computer, Insights and People add them up.*Its switch is in Settings › Meetings & Voice › Meetings › Meeting Insights\./s.test(await note.innerText()) && !/beta/i.test(await note.innerText()) && (await note.locator('button', { hasText: 'Turn off' }).count()) === 1 && (await ow.p.locator('.mt-view .seg button[data-view="people"]').count()) === 1,
-    'Meetings says so, with where its switch is, Show Meeting Insights and Turn off, and the People tab is there', await note.innerText().catch(() => ''))
+  ok(!!(await until(() => note.isVisible(), 10000)) && /^Meeting Insights is on\. It adds up your meetings on this computer\.\s*Show\s*Turn off$/.test((await note.innerText()).trim()) && /With 5 meetings recorded on this computer, Insights and People add them up.*Its switch is in Settings › Meetings & Voice › Meetings › Meeting Insights\./.test(await note.locator('.mt-insights-line').getAttribute('title')) && (await note.boundingBox()).height <= 44 && !/beta/i.test(await note.innerText()) && (await note.locator('button', { hasText: 'Turn off' }).count()) === 1 && (await ow.p.locator('.mt-view .seg button[data-view="people"]').count()) === 1,
+    'Meetings says so in one line, with Show and Turn off (and where its switch is, in its tooltip), and the People tab is there', await note.innerText().catch(() => ''))
   ok(!(await ow.p.locator('.mt-view .seg button[data-view="insights"]').count()), 'and no Insights tab: Meeting Insights is in Insights')
+  await ow.p.locator('.mt-view .seg button[data-view="people"]').click()
+  ok(!!(await until(async () => !(await note.count()), 5000)), 'on the Meetings tab only: not over People')
+  await ow.p.locator('.mt-view .seg button').first().click()
+  await until(() => note.isVisible(), 5000)
   await shot(ow.p, `${tag}insights-on-by-itself`)
   // Show Meeting Insights: Insights, at its Meetings section. (Its "said" held back here, so the note stays
   // for Turn off below.)
   await ow.ctx.route('**/api/meetings/auto-insights', (r) => r.abort())
-  await note.locator('button', { hasText: 'Show Meeting Insights' }).click()
+  await note.locator('button[aria-label="Show Meeting Insights"]').click()
   ok(!!(await until(async () => {
     const [sec, body] = await Promise.all([ow.p.locator('.ip [data-section="meetings"]').boundingBox(), ow.p.locator('.ip .ip-body').boundingBox()])
     return sec && body && (await ow.p.locator('.ip [data-section="meetings"] .mi').isVisible()) && Math.abs(sec.y - body.y) < 40

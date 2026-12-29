@@ -394,11 +394,11 @@ export default function Meetings({ onOpenAgent }) {
           <h4 className="st-wand"><Icon name="wand" size={13} /> {t('Live Board')}</h4>
           <label className="st-check">
             <input type="checkbox" checked={m.board === true} onChange={(e) => set({ board: e.target.checked })} />
-            <span><b>{t('Keep a live board, in every meeting')}</b> <span className="muted small">{t("Decisions, a timeline, who does what and open questions, on a whiteboard of the meeting's own.")} <More>{t("While a meeting records, AI Assist keeps a whiteboard of it from what's said: what's decided, a timeline with owners and dates, who does what and the open questions, each a suggestion to keep or discard. The Board on a meeting turns it on or off there, and for the meetings after.")}</More></span></span>
+            <span><b>{t('Keep a live board, in every meeting')}</b> <span className="muted small">{t("Decisions, blockers and who does what, on a whiteboard of the meeting's own.")} <More>{t("While a meeting records, AI Assist keeps a whiteboard of it from what's said: what's decided, what's blocked and who does what, each a suggestion to keep or discard. The Board on a meeting turns it on or off there, and for the meetings after.")}</More></span></span>
           </label>
           <p className="muted small" data-board-where>{!models ? ' ' : !notes ? t('No model to keep it with yet: sign in to an agent, or add one in {place}.', { place: where('providers') })
-            : notes.via === 'local' ? t("While a meeting records, about once a minute, what's been said since and what's on the board go to {model}, on this computer: they stay here.", { model: notes.label })
-              : t("While a meeting records, about once a minute, what's been said since and what's on the board go to {model} ({provider}). Nothing else is sent.", { model: notes.label, provider: notes.provider })}</p>
+            : notes.via === 'local' ? t("While a meeting records, about every 2 minutes, what's been said since and what's on the board go to {model}, on this computer: they stay here.", { model: notes.label })
+              : t("While a meeting records, about every 2 minutes, what's been said since and what's on the board go to {model} ({provider}). Nothing else is sent.", { model: notes.label, provider: notes.provider })}</p>
         </section>
       )}
 
@@ -528,9 +528,9 @@ export default function Meetings({ onOpenAgent }) {
           <label className="st-row" title={t("The slider on a meeting's Suggestions, while it records, changes it too")}>
             <span>{t('How often it suggests something')}</span>
             <select className="st-input" value={['low', 'high'].includes(m.assistLevel) ? m.assistLevel : 'medium'} onChange={(e) => set({ assistLevel: e.target.value })} aria-label={t('How often AI Assist suggests something')}>
-              <option value="low">{t('Low: one thing, every few minutes, only when something stands out')}</option>
-              <option value="medium">{t('Medium: up to three, about once a minute')}</option>
-              <option value="high">{t('High: up to three, about every 30 seconds')}</option>
+              <option value="low">{t('Low: about every 6 minutes, only when something stands out')}</option>
+              <option value="medium">{t('Medium: one at a time, about every 3 minutes')}</option>
+              <option value="high">{t('High: one at a time, about once a minute')}</option>
             </select>
           </label>
           <textarea className="st-input" rows={2} value={instr ?? ''} onChange={(e) => setInstr(e.target.value)} onBlur={() => instr !== (m.instructions || '') && set({ instructions: instr.trim() })} placeholder={t('e.g. Keep it under ten bullets. Note any numbers mentioned.')} aria-label={t('Your own instructions for every summary')} title={t('Your own instructions for every summary, if you like')} />

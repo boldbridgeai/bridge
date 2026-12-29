@@ -69,8 +69,9 @@ export function EarlierFold({ n, open, onToggle, className = '' }) {
 let shown = { note: null, ask: null }
 const watching = new Set()
 const show = (patch) => { shown = { ...shown, ...patch }; for (const f of watching) f(shown) }
-// (Shared by lists that say something else in the same place, as a closed agent with Undo.)
-export const say = (text, undo = null) => show({ note: { text, undo, at: Date.now() } })
+// (Shared by lists that say something else in the same place, as a closed agent with Undo, and by
+// what can be undone with ⌘Z: undo.js. ms: how long it stays.)
+export const say = (text, undo = null, { ms = NOTE_MS } = {}) => show({ note: { text, undo, ms, at: Date.now() } })
 
 // where: { machine (this computer's id for one of your devices; null: the one this page comes from),
 // name }; none: the computer shown.
@@ -155,7 +156,7 @@ export function SettleHost() {
   const { note, ask } = s
   useEffect(() => {
     if (!note) return undefined
-    const tm = setTimeout(() => show({ note: null }), Math.max(NOTE_MS, note.text.length * 60))
+    const tm = setTimeout(() => show({ note: null }), Math.max(note.ms || NOTE_MS, note.text.length * 60))
     return () => clearTimeout(tm)
   }, [note])
   const undo = async () => { const f = note.undo; show({ note: null }); try { await f() } catch (e) { say(e.message) } }
@@ -163,7 +164,7 @@ export function SettleHost() {
     <>
       {ask && <SnoozeBox key={ask.a.paneId} {...ask} onClose={() => show({ ask: null })} />}
       {note && createPortal(
-        <div className="undo-note" role="status"><span>{note.text}</span>{note.undo && <button type="button" className="link-btn" onClick={undo}>{t('Undo')}</button>}</div>, document.body)}
+        <div className="undo-note" role="status">{/* (its words pressed: put away, as it is over the page) */}<span onClick={() => show({ note: null })}>{note.text}</span>{note.undo && <button type="button" className="link-btn" onClick={undo}>{t('Undo')}</button>}</div>, document.body)}
     </>
   )
 }

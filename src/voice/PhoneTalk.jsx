@@ -35,7 +35,7 @@ export default function PhoneTalk({ s, mic }) {
   if (s.small) {
     return (
       <div className="pt-bar" role="region" aria-label={t('Talk to Chief of Staff')} data-state={state}>
-        {s.sends.length > 0 && <Sends sends={s.sends} />}
+        {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
         <div className="pt-bar-row">
           <button type="button" className="pt-bar-open" onClick={() => foldTalk(false)} aria-label={t('Open the conversation')}>
             <Shape state={state} />
@@ -81,7 +81,7 @@ export default function PhoneTalk({ s, mic }) {
           {!s.voice && it && <p className="pt-note">{t('There\'s no voice to read this with yet, so it\'s shown here. Settings › Meetings & Voice › Spoken Answers has one.')}</p>}
         </div>
       )}
-      {s.sends.length > 0 && <Sends sends={s.sends} />}
+      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
       <div className="pt-acts">
         {off || s.ended ? <Act icon="mic" label={off && !wrong ? t('Talk') : t('Talk again')} onClick={startTalk} />
           : c.lost ? <Act icon="repeat" label={t('Try again')} onClick={micAgain} />

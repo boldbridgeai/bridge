@@ -2236,7 +2236,7 @@ function buildMenu() {
       { label: process.platform === 'win32' ? 'Exit' : IS_MAC ? `Quit ${app.getName()}` : 'Quit', ...(process.platform === 'win32' ? {} : { accelerator: 'CmdOrCtrl+Q' }), click: () => quitAs('you') },
       { label: 'Quit and Stop Agents', click: () => { meetHold.first('quit-all', () => { quitSure = true; endAs('quit', 'you'); return stopAllAndQuit().catch(() => app.quit()) }).catch(() => {}) } },
     ] },
-    { role: 'editMenu' },
+    contextMenu.editMenu({ mac: IS_MAC }),
     { label: 'View', submenu: [
       // ⌘R: Reload, unless a sheet with focus takes it as Fill Right (contextmenu.js pageFirst).
       contextMenu.pageFirst({ label: 'Reload', accelerator: 'CmdOrCtrl+R' }, () => { meetHold.first('reload', () => win?.webContents.reload()).catch(() => {}) }),

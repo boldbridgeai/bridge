@@ -34,11 +34,6 @@ export default function You() {
   const [homeOn, setHome] = useSwitch(s?.effective?.home?.on !== false, (on) => save({ home: { on } }))
   if (!s) return <div className="skeleton-rows"><div /><div /><div /></div>
   const eff = s.effective
-  const seg = (label, value, options, onPick) => (
-    <div className="seg ap-seg" role="radiogroup" aria-label={t(label)}>
-      {options.map(([v, l]) => <button key={l} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onPick(v)}>{t(l)}</button>)}
-    </div>
-  )
   return (
     <div className="st-sections st-you">
       <SaveNote note={note} />
@@ -53,13 +48,6 @@ export default function You() {
       <section className="st-sec" data-setting="location">
         <Line label={t('Location')} hint={t('For the weather and the morning brief. Only the place you pick is saved.')} />
         <LocationPicker value={eff.location} onChange={(loc) => save({ location: loc })} />
-      </section>
-
-      <section className="st-sec" data-setting="layout">
-        <Line label={t('Layout')} hint={t('Simple: your Chief of Staff and your agents. Everything: every panel.')}
-          title={t('Simple keeps the screen to your chief of staff and your agents: the Today panel waits behind one button, and the Agents board shows up once you have agents. Everything shows every panel.')}>
-          {seg('Layout', !!eff.simple, [[true, tx('Simple')], [false, tx('Everything')]], (on) => save({ simple: on }))}
-        </Line>
       </section>
 
       <UseFor use={USES.includes(eff.use) ? eff.use : null} onDone={reload} />

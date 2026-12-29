@@ -740,7 +740,7 @@ try {
     const offFile = await ph2.request('GET', `/api/agents/${encodeURIComponent(SHELL)}/file?path=notes.txt`)
     const offNew = await p5.request('GET', '/api/fleet')
     const listed = (await studio.api('/remote')).access.devices.find((x) => x.id === PHONE2)
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     const on = await ph2.request('GET', '/api/fleet')
     const onNew = await p5.request('GET', '/api/fleet')
     ok(shut(off) && shut(offFile) && listed?.out === true && shut(on), 'Phone2, unticked: still refused with Remote Screen and Preview off at Studio, and listed as kept out (for Settings to show with Allow)', [off.status, offFile.status, listed])
@@ -1000,7 +1000,7 @@ try {
     const a2 = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Again'), 8000, 200)
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const off = await k2.request('GET', '/api/fleet')
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok(a2?.out && !a2.fresh && shut(off), 'kept out, it unpairs and pairs again with the same key: kept out again (not New), with Remote Screen and Preview off too', [a2, off.status])
     await k2.request('DELETE', `/api/relay/devices/${encodeURIComponent(a2.id)}`)
     k2.stop()
@@ -1133,7 +1133,7 @@ try {
     await until(() => out.every((x) => msg(x, 'error') || x.closed), 8000, 100)
     ok(!studio.log().split('\n').slice(n1).some((l) => /Remote Screen: Phone/.test(l)), 'unticked, with Remote Screen off: its tries put nothing in the log', studio.log().split('\n').slice(n1).filter((l) => /Remote Screen/.test(l)))
     await studio.app('/remote/devices', { id: PHONE, allowed: true })
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
   })
 
   // A capture page that has connected but not said its screens yet (a cold start, or one connecting
@@ -1575,7 +1575,7 @@ try {
       const od2 = (await studio.api('/remote')).access.devices.find((x) => x.name === 'OldBox2')
       if (od2) await older.request('DELETE', `/api/relay/devices/${encodeURIComponent(od2.id)}`)
       older.stop()
-      await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+      await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
       await s.ctx.close()
       await ctx.close()
     } finally { await b.close() }

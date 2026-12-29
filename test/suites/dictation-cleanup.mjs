@@ -283,14 +283,14 @@ try {
   }
   // Dictation from other apps off: there, greyed, with Turn On. Where the key can't be heard from
   // other apps on this computer (the desktop app says it can't): not there at all.
-  await kit.api('/settings', { dictation: { background: false } }, 'PATCH')
+  await kit.you('/settings', { dictation: { background: false } }, 'PATCH')
   {
     const { ctx, p, s } = await voice(kit)
     const greyed = s.locator('.st-needs').filter({ has: p.locator('.dict-tidy') })
     ok(!!(await until(() => greyed.isVisible(), 5000, 100)) && /Needs dictation from other apps on/.test(await greyed.innerText()) && await greyed.locator('button', { hasText: 'Turn On' }).count() === 1, 'dictation from other apps off: Tidy what I say greyed, with what it needs and Turn On', await greyed.innerText().catch(() => ''))
     await ctx.close()
   }
-  await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+  await kit.you('/settings', { dictation: { background: true } }, 'PATCH')
   noKey = true
   {
     const { ctx, s } = await voice(kit)

@@ -5,27 +5,31 @@ import { clock } from './recording.jsx'
 import { openBoard } from '../whiteboard/links.js'
 import { t, tx } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
+import { inView } from './inview.js'
 
 // AI Assist's live board of a meeting (a Beta Feature, Live Meeting Board, src/trials.js): its
 // Board view. While the meeting records with it on, the model that writes your notes reads along a
-// minute or so at a time and puts on a whiteboard of the meeting's own what was decided, a timeline
-// with owners and dates, who does what and the questions still open (server meetings.js boardLook,
-// meetboard.js). Each is a suggestion, dashed with the wand here and on the board, to keep or
-// discard in either place; it only ever adds, and never says the same thing twice. Here it's the
-// board in four lists, kept up as it fills in, with Open the board; after the meeting the board
-// stays, its action items onto the task list with a click. Where what's said goes is said plainly
-// under its switch, as Suggest what to ask says it.
+// couple of minutes at a time and puts on a whiteboard of the meeting's own what was decided, what's
+// blocked and who does what: three new things a look at most (server meetings.js boardLook,
+// meetrules.js, meetboard.js). Each is a suggestion, dashed with the wand here and on the board, to
+// keep or discard in either place; it only ever adds, and never says the same thing twice. Here it's
+// the board in lists, kept up as it fills in, about twelve in view (the latest of each) and the rest
+// under a count (inview.js); what it heard and left off is under a count of its own, to put on with
+// a click. After the meeting the board stays, its action items onto the task list with a click.
+// Where what's said goes is said plainly under its switch, as Suggest what to ask says it.
 
-export const PARTS = [['decision', tx('Decisions')], ['step', tx('Timeline')], ['action', tx('Who does what')], ['question', tx('Open questions')]]
-const NONE = { decision: tx('Nothing decided yet.'), step: tx('No dates or steps yet.'), action: tx('Nobody has taken anything on yet.'), question: tx('No open questions yet.') }
+// The first three always; the others (a board from before 3.31.0) when there's something in them.
+export const PARTS = [['decision', tx('Decisions')], ['blocker', tx('Blockers')], ['action', tx('Who does what')], ['step', tx('Timeline')], ['question', tx('Open questions')]]
+const NONE = { decision: tx('Nothing decided yet.'), blocker: tx('Nothing is blocked.'), action: tx('Nobody has taken anything on yet.') }
+const WHY = { update: tx('an update'), nobody: tx('nobody named'), more: tx('three at a time') }
 const meeting = (id) => `/meetings/${encodeURIComponent(id)}`
 export const setBoard = (id, on) => api(`${meeting(id)}/board`, { method: 'POST', body: { on } })
 
-// The board in a few words: "3 decisions, 5 action items" (what there is of the two that matter
-// most after a meeting), for the floating card and the summary.
+// The board in a few words: "3 decisions, 1 blocker, 5 action items" (what there is of the three that
+// matter most after a meeting), for the floating card and the summary.
 export function boardWords(b) {
   const c = b?.counts || {}
-  const parts = [c.decision && (c.decision === 1 ? t('1 decision') : t('{n} decisions', { n: c.decision })), c.action && (c.action === 1 ? t('1 action item') : t('{n} action items', { n: c.action }))].filter(Boolean)
+  const parts = [c.decision && (c.decision === 1 ? t('1 decision') : t('{n} decisions', { n: c.decision })), c.blocker && (c.blocker === 1 ? t('1 blocker') : t('{n} blockers', { n: c.blocker })), c.action && (c.action === 1 ? t('1 action item') : t('{n} action items', { n: c.action }))].filter(Boolean)
   if (!parts.length && (c.step || c.question)) parts.push(t('{n} on it', { n: (c.step || 0) + (c.question || 0) }))
   return parts.join(', ')
 }
@@ -35,14 +39,14 @@ function goesTo(model) {
   if (!model) return t('No model to keep it with yet: sign in to an agent, or add one in {place}.', { place: where('providers') })
   return model.via === 'local'
     ? t('It uses the model that writes your notes, {model}, on this computer: what\'s said stays here.', { model: model.label })
-    : t('It uses the model that writes your notes, {model} ({provider}): what\'s said goes there as it comes, a minute or so at a time, with what\'s on the board.', { model: model.label, provider: model.provider || model.label })
+    : t('It uses the model that writes your notes, {model} ({provider}): what\'s said goes there as it comes, a couple of minutes at a time, with what\'s on the board.', { model: model.label, provider: model.provider || model.label })
 }
 
 // One item: its words, who and when where they're not in the words already, when in the meeting
 // it came up, and Keep and Discard while it's a suggestion.
 function Item({ x, busy, onMark, name }) {
   const sug = x.state === 'suggested'
-  const words = x.part === 'action' && name && x.label.startsWith(`${name}: `) ? x.label.slice(name.length + 2) : x.label
+  const words = name && x.label.startsWith(`${name}: `) ? x.label.slice(name.length + 2) : x.label
   return (
     <div className={`mt-bitem${sug ? ' sug' : ''}`}>
       {sug ? <Icon name="wand" size={11} className="mt-bitem-mark" /> : <Icon name="check" size={11} className="mt-bitem-mark kept" />}
@@ -66,7 +70,10 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
   const items = b.items || []
   const waiting = items.filter((x) => x.state === 'suggested')
   const todo = items.filter((x) => x.part === 'action' && !x.tasked)
-  const every = data.assistLevel === 'low' ? t('every few minutes') : t('about once a minute')
+  const every = t({ low: tx('about every 5 minutes'), high: tx('about once a minute') }[data.assistLevel] || tx('about every 2 minutes'))
+  const left = b.left || []
+  const [whole, setWhole] = useState({}) // the lists shown whole
+  const [heard, setHeard] = useState(false)
   const model = (models || []).find((x) => x.id === (b.use || b.model)) || null
   const run = async (name, fn) => {
     setBusy(name)
@@ -76,6 +83,7 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
   const now = () => run('now', () => api(`${meeting(id)}/board`, { method: 'POST', body: {} }))
   const mark = (x, state) => run(x.key, () => api(`${meeting(id)}/board/${encodeURIComponent(x.key)}`, { method: 'PATCH', body: { state } }))
   const all = (state) => run('all', () => api(`${meeting(id)}/board`, { method: 'PATCH', body: { state } }))
+  const putOn = (x) => run(x.key, async () => { await api(`${meeting(id)}/board/left/${encodeURIComponent(x.key)}`, { method: 'POST', body: {} }); onMsg({ text: t('It\'s on the board.') }) })
   const toTasks = () => run('tasks', async () => {
     const r = await api(`${meeting(id)}/board/tasks`, { method: 'POST', body: {} })
     onMsg({ text: r.added === 1 ? t('1 action item is on the Chief of Staff\'s task list.') : t('{n} action items are on the Chief of Staff\'s task list.', { n: r.added }) })
@@ -90,12 +98,14 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
     for (const x of list) { const k = x.who || ''; if (!out.has(k)) out.set(k, []); out.get(k).push(x) }
     return [...out.entries()]
   }
+  const parts = PARTS.map(([part, title]) => ({ part, title, list: items.filter((x) => x.part === part) })).filter((p) => p.list.length || NONE[p.part])
+  const room = inView(parts.map((p) => p.list.length))
   return (
     <div className="mt-assist mt-board">
       <div className="mt-phead">
         <Icon name="wand" size={13} className="mt-assist-wand" />
         {live ? (
-          <label className="mt-assist-on" title={t('AI Assist: while it records, keep a board of what\'s decided, the timeline, who does what and the open questions')}>
+          <label className="mt-assist-on" title={t('AI Assist: while it records, keep a board of what\'s decided, what\'s blocked and who does what')}>
             <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
             <b>{t('Live board')}</b>
           </label>
@@ -106,7 +116,7 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
         {b.id && <button type="button" className="btn small" onClick={() => openBoard(b.id)} title={t('Open "{name}", the whiteboard of this meeting', { name: b.id })}><Icon name="shapes" size={12} /> {t('Open the board')}</button>}
       </div>
       {(on || b.id) && (live || data.waiting > 0) && <p className="muted small mt-board-where">{goesTo(model)}</p>}
-      {!on && !b.id && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open. In any call app or a room. Each is a suggestion you keep or discard, here or on the board; it only adds, and never moves or takes away what you put there.')}</p>}
+      {!on && !b.id && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, what\'s blocked and who does what. In any call app or a room. Each is a suggestion you keep or discard, here or on the board; it only adds, and never moves or takes away what you put there.')}</p>}
       {b.error && <p className="error-text small" role="alert">{t("Couldn't add to the board: {error}", { error: b.error })}</p>}
       {on && !b.id && !b.error && <p className="muted small mt-hint">{live ? t('The board is made once there\'s something to put on it. Update now looks straight away.') : t('Nothing was put on the board.')}</p>}
       {/* What acts on all of it, over the lists: a long meeting's are screens long. */}
@@ -124,13 +134,15 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
       )}
       {b.id && (
         <div className="mt-board-parts">
-          {PARTS.map(([part, title]) => {
-            const list = items.filter((x) => x.part === part)
+          {parts.map(({ part, title, list: every }, i) => {
+            const fold = every.length > room[i]
+            const list = fold && !whole[part] ? every.slice(-room[i]) : every
             return (
               <section key={part} className={`mt-bpart p-${part}`} aria-label={t(title)}>
-                <h5>{t(title)}{list.length > 0 && <span className="muted"> · {list.length}</span>}</h5>
-                {!list.length && <p className="muted small">{t(NONE[part])}</p>}
-                {part === 'action'
+                <h5>{t(title)}{every.length > 0 && <span className="muted"> · {every.length}</span>}</h5>
+                {!every.length && <p className="muted small">{t(NONE[part])}</p>}
+                {fold && <button type="button" className="link-btn small mt-bpart-more" aria-expanded={!!whole[part]} onClick={() => setWhole((w) => ({ ...w, [part]: !w[part] }))}>{whole[part] ? t('Show the latest') : t('Show {n} earlier', { n: every.length - room[i] })}</button>}
+                {part === 'action' || part === 'blocker'
                   ? byPerson(list).map(([who, xs]) => (
                     <div key={who || '-'} className="mt-bperson">
                       {who && <b className="small">{who}</b>}
@@ -141,6 +153,23 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
               </section>
             )
           })}
+        </div>
+      )}
+      {/* What it heard and didn't put up: kept, so nothing's lost by a board that stays short. */}
+      {left.length > 0 && (
+        <div className="mt-board-left">
+          <button type="button" className="link-btn small" aria-expanded={heard} onClick={() => setHeard(!heard)}>{heard ? t('Hide what it left off') : left.length === 1 ? t('1 more thing heard, left off the board') : t('{n} more things heard, left off the board', { n: left.length })}</button>
+          {heard && (
+            <ul>
+              {left.map((x) => (
+                <li key={x.key} className="mt-bitem off">
+                  <span className="mt-bitem-text">{x.who ? `${x.who}: ` : ''}{x.text}{x.when ? ` · ${x.when}` : ''}{WHY[x.why] && <small className="muted"> · {t(WHY[x.why])}</small>}</span>
+                  {x.t != null && <span className="mt-t">{clock(x.t)}</span>}
+                  <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => putOn(x)} title={t('Put it on the board')} aria-label={t('Put it on the board')}><Icon name="plus" size={12} /></button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>

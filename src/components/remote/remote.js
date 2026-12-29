@@ -3,7 +3,8 @@
 // session is one WebSocket there, which carries the offer and answer for a peer-to-peer connection,
 // or the pictures themselves when that can't be made, and what you press while you control it.
 import { useEffect, useState } from 'react'
-import { BASE, machineId, viaRelay, openSocketAt } from '../../api.js'
+import { BASE, machineId, viaRelay, openSocketAt, saidElsewhere } from '../../api.js'
+import { codeHeaders, codeAsked, settleCode } from '../../terminalcode.js'
 import { P2P_WAIT_MS, INPUT_PER_SECOND, unpackFrame, pointAt } from '../../../shared/remote.js'
 import { plainError } from '../../../shared/failures.js'
 
@@ -43,8 +44,16 @@ export async function remoteStatus(base, { sources = false } = {}) {
   return data
 }
 export async function remoteDo(base, path, body) {
-  const res = await fetch(`${base}/api/remote${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
-  const data = await res.json().catch(() => ({}))
+  const url = `${base}/api/remote${path}`
+  const ask = async () => {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...codeHeaders(url) }, body: JSON.stringify(body || {}) })
+    return [res, await res.json().catch(() => ({}))]
+  }
+  let [res, data] = await ask()
+  // (Letting a device in or out where there's no app: the code from the terminal, then this again.)
+  if (codeAsked(res.status, data, [])) { await settleCode(data); [res, data] = await ask() }
+  // (In a browser tab: Open in Bridge AI, as everywhere for what only you can do.)
+  if (data.code === 'person') saidElsewhere(url, res.status, data)
   if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status })), { status: res.status, code: data.code })
   return data
 }

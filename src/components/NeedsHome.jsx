@@ -278,20 +278,20 @@ function useLayout(data, refresh, setNote, phone) {
   }
 }
 
-// Make Home simpler on a computer takes the top bar's extras off too (src/pins.js) and puts Today
-// behind its button (the simple layout, Settings › You › Layout); what was there is kept in this
-// browser to put back with Undo.
+// Make Home simpler on a computer takes the top bar's extras off too (src/pins.js) and closes Today
+// (App.jsx, bridge-today); what was there is kept in this browser to put back with Undo.
 const SIMPLER_BEFORE = 'cc-simpler-before'
-async function simplerWindow(conf) {
+const todayOpen = (open) => window.dispatchEvent(new CustomEvent('bridge-today', { detail: { open } }))
+function simplerWindow() {
   simplerTop()
-  store.set(SIMPLER_BEFORE, { simple: !!conf?.simple })
-  if (conf && !conf.simple) { await api('/settings', { method: 'PATCH', body: { simple: true } }); settingsChanged() }
+  store.set(SIMPLER_BEFORE, { today: !!store.get('cc-layout', {}).today })
+  todayOpen(false)
 }
-async function undoSimplerWindow() {
+function undoSimplerWindow() {
   undoSimplerTop()
   const b = store.get(SIMPLER_BEFORE, null)
   store.set(SIMPLER_BEFORE, null)
-  if (b && b.simple === false) { await api('/settings', { method: 'PATCH', body: { simple: false } }); settingsChanged() }
+  if (b && (b.today || b.simple === false)) todayOpen(true) // (simple: kept by 3.30, when a setting said it)
 }
 
 // ⌘K's Edit Home: Home opens in it, or is already open and goes into it.
@@ -1424,8 +1424,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const answerSimpler = async (answer) => {
     setSimplerBusy(true)
     try {
-      if (answer === 'make' && !phone) await simplerWindow(conf)
-      if (answer === 'undo' && !phone) await undoSimplerWindow()
+      if (answer === 'make' && !phone) simplerWindow()
+      if (answer === 'undo' && !phone) undoSimplerWindow()
       await lay.answer(answer)
       if (answer === 'undo') setNote({ text: t('Home is back as it was.') })
     } catch (e) { setNote({ text: t("Couldn't change Home: {why}", { why: e.message }) }) } finally { setSimplerBusy(false) }

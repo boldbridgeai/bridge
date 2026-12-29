@@ -65,9 +65,15 @@ try {
     await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: 'Start on the credits' })
     ok(!!(await seesWorking(p)), `desktop ${look.mode}: the chat shows it at work`, await agentOf(ag.paneId))
     const msgs = [`Look at the ${look.mode} credits`, 'Skip the old ones', 'Then the totals']
-    for (const m of msgs) await sendFrom(p, m, { touch: false })
+    // (What the page sent and heard back, and the box after each: once, on GitHub, the third was nowhere,
+    // and nothing said whether it had left the box.)
+    const went = []
+    const sends = (r) => r.method() === 'POST' && /\/(queue|prompt|steer)$/.test(r.url())
+    p.on('request', (r) => { if (sends(r)) went.push([r.url().split('/').pop(), JSON.parse(r.postData() || '{}').text]) })
+    p.on('response', async (r) => { if (sends(r.request())) went.push([r.status(), (await r.text().catch(() => '')).slice(0, 200)]) })
+    for (const m of msgs) { await sendFrom(p, m, { touch: false }); went.push(['box', await p.locator('.composer textarea').inputValue()]) }
     const shown = await until(async () => { const x = await bubbles(p); return x.length === 3 && x }, 8000, 100)
-    ok(!!shown && same(shown.map((x) => x.text), msgs), `desktop ${look.mode}: the three show as queued, in order`, shown)
+    ok(!!shown && same(shown.map((x) => x.text), msgs), `desktop ${look.mode}: the three show as queued, in order`, shown || { chat: await bubbles(p), computer: await queueOf(ag.paneId), box: await p.locator('.composer textarea').inputValue(), went })
     await p.locator('.msg.queued', { hasText: 'Skip the old ones' }).locator('button', { hasText: 'Remove' }).click()
     // (By your computer and in the chat: the chat hears of it from the computer a moment later, and
     // what's read of it next counted the one taken back while it hadn't.)

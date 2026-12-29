@@ -296,15 +296,33 @@ async function switching(before, to, args) {
   if (!/^y/i.test(await ask('Go ahead? (y/N) '))) process.exit(0)
 }
 
+// What only you may do, asked from this terminal with no app here (server/index.js onlyYou): as Bridge AI's
+// own page asks it, and with the code Bridge AI shows where it runs, typed here, when it wants one.
+let pass = null // what the last code gave: good for that one thing (a relay's account picked, asked again)
+async function mine(p, opts) {
+  try { return await api(p, { ...opts, page: true, pass }) } catch (e) {
+    if (e.code !== 'terminalCode') throw e
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`${e.message} Run this in a terminal yourself to type it, or use Bridge AI's page (bridge-ai open).`)
+    console.log(`\n${e.message}`)
+    for (;;) {
+      const code = await ask('Code: ')
+      if (!code) throw new Error('No code typed, so nothing was changed.')
+      try { pass = (await api('/terminal-code', { method: 'POST', body: { code, ask: e.ask }, page: true })).pass; break } catch (x) {
+        if (x.code !== 'codeWrong') throw x.code === 'codeOver' ? new Error('That code is no longer good. Run this again for a new one.') : x
+        console.log(x.message)
+      }
+    }
+    return api(p, { ...opts, page: true, pass })
+  }
+}
 // Once this computer keeps a device, the relay it's reached by, and that device's place on it, are yours
-// to change (server/index.js relayYours): in the app, or with no app here, in this terminal. What the call
-// that changes it takes.
+// to change: in the app, or with no app here, in this terminal (mine). How to ask for it.
 function relayYours(s, what) {
-  if (!(s.devices || []).some((d) => !d.fresh)) return {}
+  if (!(s.devices || []).some((d) => !d.fresh)) return s.noApp ? mine : api
   const why = `${s.computer} keeps devices that reach it by its relay, so ${what}`
   if (!s.noApp) throw new Error(`${why} in the Bridge AI app on ${s.computer}: ${placeEn('phone')}.`)
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`${why} by running this in a terminal yourself, or on Bridge AI's page (bridge-ai open).`)
-  return { page: true }
+  return mine
 }
 
 // Bridge AI's relay: the server gets this computer an address on it, with your Bold Bridge account
@@ -314,11 +332,11 @@ async function hostedSetup(args) {
   if (before.busy) throw new Error(`Bridge AI is busy with the relay: ${before.busy}`)
   if (!before.hostedAvailable) throw new Error('Bridge AI\'s relay isn\'t available. Put a relay on your own Cloudflare account instead: bridge-ai relay setup')
   if (before.configured && before.hosted) return console.log(`Relay: ${relayLine(before)}`)
-  const mine = relayYours(before, 'move it to another')
+  const call = relayYours(before, 'move it to another')
   if (before.configured) await switching(before, 'Bridge AI\'s relay', args)
   console.log(DIM('Setting up Bridge AI\'s relay...'))
   try {
-    await api('/relay/deploy', { method: 'POST', body: { method: 'hosted' }, ...mine })
+    await call('/relay/deploy', { method: 'POST', body: { method: 'hosted' } })
   } catch (e) {
     // Full for now: the other ways, as Settings › Devices & Access › Phone offers them.
     const others = `\n\nOther ways to reach this computer from your phone:\n  bridge-ai relay setup     a relay on your own Cloudflare account (free)\n  bridge-ai start phone     through Tailscale, if it's on this computer and your phone`
@@ -340,7 +358,7 @@ async function relaySetup(args) {
   if (flag(args, 'hosted')) return hostedSetup(args)
   const before = await api('/relay')
   if (before.busy) throw new Error(`Bridge AI is busy with the relay: ${before.busy}`)
-  const mine = relayYours(before, 'set it up again')
+  const call = relayYours(before, 'set it up again')
   if (before.configured && before.hosted) await switching(before, 'a relay on your own Cloudflare account', args)
   else if (before.configured) console.log(`Your relay is set up already (${before.url}). Deploying it again with this token.\n`)
   let token = typeof flag(args, 'token') === 'string' ? flag(args, 'token') : process.env.CLOUDFLARE_API_TOKEN || ''
@@ -355,7 +373,7 @@ async function relaySetup(args) {
     const watch = setInterval(() => api('/relay').then((s) => { if (s.busy && s.busy !== last) console.log(DIM((last = s.busy))) }).catch(() => {}), 1000)
     let r
     try {
-      r = await api('/relay/deploy', { method: 'POST', body: { method: 'token', token, account }, ...mine })
+      r = await call('/relay/deploy', { method: 'POST', body: { method: 'token', token, account } })
     } catch (e) {
       // Cloudflare's own words can be terse ("Invalid request headers" for a token cut short).
       if (/^Cloudflare said no/.test(e.message) && !/permissions/.test(e.message)) e.message += '\nCheck that you copied the whole token, and that it has Account › Workers Scripts › Edit and Account › Account Settings › Read.'
@@ -384,13 +402,13 @@ async function relayCmd(args) {
     return console.log(`Relay: ${relayLine(r)}`)
   }
   if (sub === 'forget') {
-    const mine = relayYours(await api('/relay'), 'stop using it')
+    const call = relayYours(await api('/relay'), 'stop using it')
     if (!flag(rest, 'yes')) {
       if (!process.stdin.isTTY) throw new Error('This forgets your relay and every paired phone, and gives this computer a new key. To move to another relay instead, run bridge-ai relay setup (with --hosted for Bridge AI\'s relay): your phones come along. Run it again with --yes to go ahead.')
       if (!/^y/i.test(await ask('Stop using the relay here, forget every paired phone and give this computer a new key? (Moving to another relay needs none of this: bridge-ai relay setup.) (y/N) '))) return
     }
     const was = await api('/relay')
-    await api('/relay/forget', { method: 'POST', ...mine })
+    await call('/relay/forget', { method: 'POST' })
     return console.log(was.hosted ? 'Done. This computer\'s address on Bridge AI\'s relay is removed, paired phones are forgotten, and this computer has a new key. Your other computers stay linked.' : 'Done. The relay stays on your Cloudflare account (setting it up here again puts it back at the same address); Bridge AI signed out of Cloudflare, paired phones are forgotten, and this computer has a new key. Your other computers stay linked.')
   }
   if (sub && sub !== 'status') throw new Error(`Unknown: bridge-ai relay ${sub}. Try: setup, update, forget`)
@@ -479,7 +497,7 @@ async function keepAsk(r, d, { waiting = false } = {}) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(`${what} Keep it in a terminal, with bridge-ai phones keep ${d.id}, or on Bridge AI's page (bridge-ai open).`)
   console.log(what)
   if (!/^y/i.test(await ask(`Is ${d.name} yours? Keep it? (y/N) `))) return console.log(`Not kept. To keep it later: bridge-ai phones keep ${d.id}. To take it off: bridge-ai phones remove ${d.id}`)
-  await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST', page: true })
+  await mine(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })
   console.log(`Kept: ${d.name}.`)
 }
 
@@ -494,8 +512,8 @@ async function phonesCmd(args) {
     if (d.length !== 1) throw new Error(d.length ? `More than one phone matches "${q}": ${d.map((x) => `${x.name} (${x.id})`).join(', ')}. Use its id.` : `No paired phone matches "${q}".`)
     if (sub === 'keep') return d[0].fresh ? keepAsk(r, d[0]) : console.log(`${d[0].name} is kept already.`)
     // (One that's kept is yours to remove, as the relay is. One that's New goes whoever says so.)
-    const mine = d[0].fresh ? {} : relayYours(r, `remove ${d[0].name}`)
-    await api(`/relay/devices/${encodeURIComponent(d[0].id)}`, { method: 'DELETE', ...mine })
+    const call = d[0].fresh ? api : relayYours(r, `remove ${d[0].name}`)
+    await call(`/relay/devices/${encodeURIComponent(d[0].id)}`, { method: 'DELETE' })
     return console.log(`Removed ${d[0].name}. It can't reach this machine any more.`)
   }
   if (sub) throw new Error(`Unknown: bridge-ai phones ${sub}. Try: bridge-ai phones keep <name> or remove <name>`)

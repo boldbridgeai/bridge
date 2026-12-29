@@ -18,7 +18,7 @@ import { checks, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('desktop-menu')
 const require = createRequire(import.meta.url)
-const { attach, menuFor, pageFirst } = require(path.join(ROOT, 'desktop', 'contextmenu.js'))
+const { attach, menuFor, pageFirst, editMenu } = require(path.join(ROOT, 'desktop', 'contextmenu.js'))
 
 const did = []
 const act = { replace: (w) => did.push(['replace', w]), learn: (w) => did.push(['learn', w]), copyLink: (u) => did.push(['link', u]) }
@@ -124,6 +124,30 @@ ok(missing.length === 0 && reach.has('dictation.js'), 'every file main.js loads,
 const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
 // Its menu bar: View › Reload is the item above.
 ok(/contextMenu\.pageFirst\(\{ label: 'Reload', accelerator: 'CmdOrCtrl\+R' \}, \(\) => \{ meetHold\.first\('reload', \(\) => win\?\.webContents\.reload\(\)\)/.test(main) && (main.match(/accelerator: 'CmdOrCtrl\+R'/g) || []).length === 1, 'the app\'s View › Reload is that item, and nothing else in its menu has ⌘R')
+// Edit › Undo and Redo: picked in the menu, the page takes them first (what was done in Bridge AI
+// last: src/undo.js); by their keys the page has heard them already, so what's left is the text's.
+{
+  const edit = editMenu({ mac: true, ms: 60 })
+  const [undo, redo] = edit.submenu
+  const windowOf = (page) => { const did = []; return { did, webContents: { isDestroyed: () => false, undo: () => did.push('undo'), redo: () => did.push('redo'), executeJavaScript: (js) => (page ? Promise.resolve(new Function('window', `return (${js})`)(page)) : new Promise(() => {})) } } }
+  const asked = []
+  const takes = windowOf({ bridgeMenuUndo: (w) => { asked.push(w); return true } })
+  await undo.click(null, takes, {}); await redo.click(null, takes, {})
+  ok(asked.join() === 'undo,redo' && !takes.did.length, 'Edit › Undo and Redo, picked: the page takes back what was done there', [asked, takes.did])
+  const typing = windowOf({ bridgeMenuUndo: () => false })
+  await undo.click(null, typing, {}); await redo.click(null, typing, {})
+  ok(typing.did.join() === 'undo,redo', 'while something is typed: the text\'s own', typing.did)
+  const byKeys = windowOf({ bridgeMenuUndo: (w) => { asked.push(`key ${w}`); return true } })
+  await undo.click(null, byKeys, { triggeredByAccelerator: true, metaKey: true })
+  ok(byKeys.did.join() === 'undo' && !asked.some((x) => x.startsWith('key')), 'by ⌘Z: the page has had its turn, so it is the text\'s', byKeys.did)
+  const old = windowOf({})
+  const hung = windowOf(null)
+  await undo.click(null, old, {}); await undo.click(null, hung, {}); await undo.click(null, undefined, {})
+  ok(old.did.join() === 'undo' && hung.did.join() === 'undo', 'a page that knows nothing of it, or does not answer: the text\'s, as before')
+  const roles = (o) => editMenu(o).submenu.map((x) => x.role || x.label || x.type).join()
+  ok(edit.role === 'editMenu' && roles({ mac: true }) === 'Undo,Redo,separator,cut,copy,paste,pasteAndMatchStyle,delete,selectAll,separator,Speech' && roles({ mac: false }) === 'Undo,Redo,separator,cut,copy,paste,delete,separator,selectAll' && editMenu({ mac: false }).submenu[1].accelerator === 'CmdOrCtrl+Y', 'the rest of the menu is the system\'s own', [roles({ mac: true }), roles({ mac: false })])
+}
+
 const ready = main.slice(main.indexOf('app.whenReady()'))
 ok(ready.indexOf('contextMenu.attach(') > 0 && ready.indexOf('contextMenu.attach(') < ready.indexOf('createWindow()'), 'the app sets the menu up before its first window opens')
 
@@ -131,7 +155,7 @@ ok(ready.indexOf('contextMenu.attach(') > 0 && ready.indexOf('contextMenu.attach
 {
   const { BY } = await import('../../shared/crashcontext.js')
   const code = main.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
-  const appMenu = code.slice(code.indexOf('function buildMenu()'), code.indexOf("{ role: 'editMenu' }"))
+  const appMenu = code.slice(code.indexOf('function buildMenu()'), code.indexOf('contextMenu.editMenu('))
   ok(!/role: 'quit'/.test(code) && /\{ label: process\.platform === 'win32' \? 'Exit' : IS_MAC \? `Quit \$\{app\.getName\(\)\}` : 'Quit', \.\.\.\(process\.platform === 'win32' \? \{\} : \{ accelerator: 'CmdOrCtrl\+Q' \}\), click: \(\) => quitAs\('you'\) \}/.test(appMenu) && (code.match(/CmdOrCtrl\+Q/g) || []).length === 1, 'the app menu\'s Quit is the app\'s own, which says it was you, named and keyed as the role was on each (⌘Q; Exit with no key on Windows, where it quits fully), and nothing else has the key')
   ok(/label: 'Quit and Stop Agents', click: \(\) => \{ meetHold\.first\('quit-all', \(\) => \{ quitSure = true; endAs\('quit', 'you'\);/.test(appMenu) && /\bquit: \(\) => quitAs\('you'\)/.test(code), 'Quit and Stop Agents, and the menu bar\'s Quit, say it was you too')
   const relaunches = [...code.matchAll(/relaunchApp\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => a !== 'by')

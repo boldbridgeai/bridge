@@ -31,6 +31,7 @@ import { t, currentLang } from '../i18n/index.js'
 import { saysEnd, saysNo, onlyNo } from '../../shared/talk/words.js'
 import { converse, shortWords } from './converse.js'
 
+const PAGE = Math.random().toString(36).slice(2, 10) // this window's Talk, to the computer
 const HELD_MS = 3000 // what's about to be sent, once it's been said (server/talk.js HOLD_MS)
 const TAP_MS = 300 // Talk let go sooner than this is a tap
 const CLOSE_MS = 20_000 // the card, once the answer to one question has been heard
@@ -51,7 +52,7 @@ const START_MS = 90_000 // the same, for one started by what you said: it takes 
 // card only), offer (the only voice here is a basic one, or none, till the natural one is downloaded: { mb,
 // downloading, error, plain }, speak.js), lone (the card shows a report after the conversation ended: no follow-up after it).
 // full: a phone's conversation, on a screen of its own (PhoneTalk.jsx); small: that screen swiped down to a bar.
-let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null, full: false, small: false }
+let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], missed: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null, full: false, small: false }
 const subs = new Set()
 const set = (p) => { st = { ...st, ...p }; for (const f of subs) f() }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -225,7 +226,7 @@ function startTalking(pcm) {
     asking: () => (st.voice ? askWith(talkingVoice()) : null),
     asks: () => /[?？]\s*$/.test(st.answer) && Date.now() - quietAt < 8000,
     working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
-    sends: () => st.sends,
+    sends: () => going(),
     noTo,
     waitSends: () => waitFor(st.sends),
     stopVoice: hush,
@@ -315,8 +316,9 @@ export function endTalk() {
   pressed = 0
   later = []
   voice.stop()
-  // (What's about to go is in every window, with Stop, and isn't said any more.)
-  if (st.open) { for (const s of st.sends) talkSend(s.id, 'said'); api('/talk?open=0').catch(() => {}) }
+  heardOut.clear()
+  // (What was about to go doesn't, by itself: it's in every window, with Send now and Stop.)
+  if (st.open) { for (const s of st.sends) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
@@ -329,8 +331,8 @@ export function endTalk() {
 export function stopVoice() { conv?.cutOff(); hush() }
 function hush() { voice.stop(); if (turn) turn.muted = true }
 // Stop (or Esc) while sends are held a moment: they don't go, and the voice stops too. One, or all.
-export async function stopSends(id = null) {
-  const list = st.sends.filter((s) => !id || s.id === id)
+export async function stopSends(one = null) {
+  const list = one ? [one] : st.sends // (one: as a window with no conversation open has it, too)
   for (const s of list) announced.add(s.id) // (not said again)
   dropFollow()
   stopVoice()
@@ -398,7 +400,7 @@ async function ask(text, { before = [], onGone = null, onText = null } = {}) {
 let looping = false
 let kick = null
 const active = () => st.open || (turn && !turn.done && !turn.muted) || st.sends.length > 0 || Date.now() < reportsUntil
-const gap = () => (conv && turn && !turn.done && !turn.last ? 350 : st.sends.length || (turn && !turn.done) ? 700 : st.open ? 2500 : 5000)
+const gap = () => (conv && turn && !turn.done && !turn.last ? 350 : st.sends.some((s) => !s.waits) || (turn && !turn.done) ? 700 : st.open ? 2500 : 5000)
 async function loop(now = false) {
   if (now) kick?.()
   if (looping) return
@@ -417,14 +419,12 @@ async function tick() {
   const q = new URLSearchParams()
   if (turn && !turn.done) q.set('turn', turn.id)
   if (since && cfg.reports !== false && (st.open || Date.now() < reportsUntil)) q.set('since', String(since))
-  if (st.open) q.set('open', '1')
+  if (st.open) { q.set('open', '1'); q.set('page', PAGE) }
   const qs = q.toString()
   const r = await api(`/talk${qs ? `?${qs}` : ''}`).then((x) => { linkUp(); return x }, (e) => { if (notThere(e)) linkDown(); return null })
   if (!r) return
   if (r.chief?.paneId && r.chief.paneId !== st.chief) set({ chief: r.chief.paneId })
   sendsNow(r.sends || [])
-  // (Held as long as it can be, and never said: no connection then, or a meeting.)
-  for (const x of r.went || []) if (!wentKnown.has(x.id)) { wentKnown.add(x.id); if (conv) set({ note: t('Sent to {to}: {brief}', { to: x.to, brief: x.brief }) }) }
   if (r.answer && turn && !turn.done) answered(r.answer, r.chief)
   if (r.reports) reports(r.reports, r.chief)
 }
@@ -494,10 +494,10 @@ function afterSpeaking() {
   if (conv) { setTimeout(quietNow, 400); return }
   if (!st.open || st.follow) return
   if (micState().phase !== 'idle') { saidNow(); return }
-  if (st.sends.length) { if (cfg.follow === false) saidNow(); else listenForStop(HELD_MS + 600); return }
+  if (st.sends.some((s) => !s.waits)) { if (cfg.follow === false) saidNow(); else listenForStop(HELD_MS + 600); return }
   if (turn?.done && st.phase === 'answered' && !st.offer) {
     clearTimeout(closing)
-    closing = setTimeout(() => { if (st.open && !conv && !st.speaking && !st.sends.length && micState().phase === 'idle' && turn?.done) endTalk() }, CLOSE_MS)
+    closing = setTimeout(() => { if (st.open && !conv && !st.speaking && !st.sends.some((s) => !s.waits) && micState().phase === 'idle' && turn?.done) endTalk() }, CLOSE_MS)
   }
 }
 // The card's being read, or used: it stays.
@@ -524,19 +524,23 @@ const waited = new Map() // a send's id -> when it was last asked to wait
 const saying = new Set() // those being said, or about to be
 const heardOut = new Set() // those heard to their end, not told to the computer yet
 let resting = false // the voice waits for what's about to go
-const wentKnown = new Set()
+// Those about to go: not the ones that wait for Send now or Stop, as nobody heard them.
+const going = () => st.sends.filter((s) => !s.waits)
 const mine = new Set() // those stopped, or sent, here
 let went = null // the last gone from the card, but not from here: { id, to, at }
 function waitFor(list) {
   for (const s of list) if (Date.now() - (waited.get(s.id) || 0) > 2000) { waited.set(s.id, Date.now()); talkSend(s.id, 'wait') }
 }
 function announce(s) {
-  if (!st.voice) { announced.add(s.id); talkSend(s.id, 'said'); return } // (it's in the card)
+  // (Not heard: it waits in the card, and every window, for Send now or Stop.)
+  const unheard = () => { announced.add(s.id); talkSend(s.id, 'ask') }
+  if (!st.voice) { unheard(); return }
   const ok = aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, {
     first: true,
     ended: (how) => {
       saying.delete(s.id)
       if (how === 'stopped' || !st.sends.some((x) => x.id === s.id)) return
+      if (how !== 'heard') { unheard(); return }
       announced.add(s.id)
       heardOut.add(s.id)
       if (conv && !conv.half()) saidNow() // (it hears you while it goes on speaking)
@@ -545,6 +549,7 @@ function announce(s) {
     },
   })
   if (ok) saying.add(s.id)
+  else if (inMeeting() || elsewhere === 'meeting') unheard() // (nothing's read into a meeting)
 }
 // They've been heard, and it's listening, or won't be.
 function saidNow() { for (const id of heardOut) talkSend(id, 'said'); heardOut.clear() }
@@ -554,8 +559,9 @@ function quietNow() { if (!(conv?.half() && voice.busy())) saidNow() }
 // 'more' (the rest is for the Chief of Staff), or null.
 function noTo(text) {
   if (!saysNo(text)) return null
-  if (st.sends.length) {
-    const list = st.sends
+  // (One that waits for a press isn't about to go: only a plain no is for it.)
+  const list = going().length ? st.sends : /[?？]\s*$/.test(st.answer) || !onlyNo(text, st.sends.map((s) => s.to).join(' ')) ? [] : st.sends
+  if (list.length) {
     stopThem(list)
     return onlyNo(text, list.map((s) => s.to).join(' ')) ? 'only' : 'more'
   }
@@ -581,15 +587,17 @@ function stopSaid(r, list) {
   const at = (how) => list[r.indexOf(how)]?.to
   return at('gone') ? goneSaid(at('gone')) : at('failed') ? t('I couldn\'t reach your computer to stop it, so it may have gone to {to}.', { to: at('failed') }) : t('Stopped.')
 }
-function sendsNow(list) {
+function sendsNow(all) {
+  const list = all.filter((s) => !s.missed)
+  const missed = all.filter((s) => s.missed) // (not sent, as nobody answered: said in the card till it's closed)
   const left = st.sends.find((s) => !list.some((x) => x.id === s.id) && !mine.has(s.id))
   if (left) went = { id: left.id, to: left.to, at: Date.now() }
-  if (resting && !list.some((x) => announced.has(x.id))) { resting = false; if (!conv?.talking()) voice.go() }
+  if (resting && !list.some((x) => !x.waits && announced.has(x.id))) { resting = false; if (!conv?.talking()) voice.go() }
   const m = micState()
   const yours = conv?.talking() || (m.target?.kind === 'talk' && m.phase !== 'idle' && (!m.target.auto || spoke))
   if (yours) waitFor(list)
-  else if (st.open && st.phase !== 'asking') for (const s of list) if (!announced.has(s.id) && !saying.has(s.id)) announce(s)
-  if (JSON.stringify(list.map((s) => s.id)) !== JSON.stringify(st.sends.map((s) => s.id)) || list.length) set({ sends: list })
+  else if (st.open && st.phase !== 'asking') for (const s of list) if (!s.waits && !announced.has(s.id) && !saying.has(s.id)) announce(s)
+  if (JSON.stringify(list.map((s) => s.id)) !== JSON.stringify(st.sends.map((s) => s.id)) || list.length || missed.length !== st.missed.length) set({ sends: list, missed })
 }
 // The fleet's, as every window is told them: at once, where asking (tick) can be most of a hold late.
 export const heldSends = (list) => { if (st.open) sendsNow(list || []) }
@@ -601,7 +609,7 @@ export async function talkSend(id, what) {
   const go = () => api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what } })
   const at = Date.now()
   const r = await (what === 'wait' ? go() : untilThere(go, () => Date.now() - at < 25_000)).catch((e) => (e?.status === 404 ? 'gone' : 'failed')) || 'failed'
-  if (r?.sends) set({ sends: r.sends })
+  if (r?.sends) set({ sends: r.sends.filter((s) => !s.missed), missed: r.sends.filter((s) => s.missed) })
   else if (r === 'gone') set({ sends: st.sends.filter((s) => s.id !== id) })
   else mine.delete(id)
   return r === 'gone' || r === 'failed' ? r : 'ok'

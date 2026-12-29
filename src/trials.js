@@ -11,7 +11,7 @@ import { tx } from './i18n/index.js'
 // switch; hint: the rest, under More.
 export const TRIALS = [
   { id: 'meeting-board', card: tx('A live whiteboard of each meeting'), setting: 'beta-meeting-board', label: tx('Live Meeting Board'), short: tx('A whiteboard of the meeting, kept by AI Assist while it records.'),
-    hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
+    hint: tx('While a meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, what\'s blocked and who does what, each a suggestion you keep or discard. In any call app or a room, with the model that writes your notes, one on this computer too.') },
   { id: 'home-widgets', card: tx('Widgets on Home you make from a sentence'), setting: 'beta-home-widgets', label: tx('Widgets You Make'), short: tx('Widgets on Home, made from what you say you want.'),
     hint: tx('Say what you want on Home ("pull requests waiting on my review, with Merge") and the model for quick jobs makes a widget of it, shown with sample data first, with what it reads, how often it updates and what it costs. Live widgets read what Bridge AI reads itself, with no model; Agent widgets run your prompt on a schedule; Button widgets send Chief of Staff their words when you press them, asking first. A widget is data Bridge AI draws from its own parts: it runs no code.') },
   // desktop: only where the desktop app can run (not in Docker): it's the app's keys and window.

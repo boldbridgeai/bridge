@@ -22,7 +22,6 @@ export const SETTINGS = [
   ...at('you', [
     ['name', tx('Your name'), 'my name change name nickname what it calls me first name call me morning brief'],
     ['location', tx('Location'), 'my location where i live city town city weather morning brief place where'],
-    ['layout', tx('Layout'), 'simplify hide panels less clutter simple everything panels today board'],
     ['use', tx('What you use Bridge AI for'), 'what i use it for agents meetings both everything purpose setup first run turn on'],
     ['home', tx('Home'), 'startup start up start screen first screen opens at launch home page home screen home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'hide tools turn off tools tools pdf pictures text translate compress merge your features'],
@@ -98,7 +97,7 @@ export const SETTINGS = [
     ['mcp-list', tx('MCP Servers'), 'add a server connectors plugins integrations mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [
-    ['beta-meeting-board', tx('Live Meeting Board'), 'whiteboard in meetings beta live board whiteboard decisions timeline'],
+    ['beta-meeting-board', tx('Live Meeting Board'), 'whiteboard in meetings beta live board whiteboard decisions blockers'],
     ['transcribe', tx('Transcribe with'), 'transcription who types the meeting speech engine transcription service local apple'],
     ['meetings-speech-model', tx('Speech models'), 'download speech model parakeet whisper download speech model', { near: 'transcribe' }],
     ['speech-services', tx('Speech Services'), 'online transcription openai groq deepgram assemblyai elevenlabs gemini service', { near: 'transcribe' }],
@@ -228,6 +227,9 @@ export const SETTINGS = [
     ['backup-folder', tx('Back Up to a Folder'), 'back up my meetings save a copy backup back up folder external drive disk usb icloud dropbox onedrive google drive nas network meetings recordings audio video dictations schedule every day week daily weekly keep last backups'],
     ['backup-folder-restore', tx('Restore From a Folder'), 'get my meetings back recover lost meetings restore backup folder meetings recordings dictations new computer another computer bring back'],
     ['backup-folder-what', tx('What a Folder Backup Holds'), 'what is copied what folder backup holds included left out encrypted encryption voices', { near: 'backup-folder' }],
+  ]),
+  ...at('deleted', [
+    ['deleted', tx('Recently Deleted'), 'deleted recently deleted trash bin undo restore recover undelete bring back deleted meeting deleted by mistake get back delete now empty trash'],
   ]),
   ...at('about', [
     ['version', tx('Check for new versions'), 'update which version update now check for updates latest version upgrade'],

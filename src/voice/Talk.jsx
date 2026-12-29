@@ -97,7 +97,7 @@ export function TalkKeys({ conf }) {
       if (e.key !== 'Escape') return
       const s = talkState()
       // (Before anything else has it: a send is held only a moment.)
-      if (s.open && s.sends.length) { e.preventDefault(); stopSends(); return }
+      if (s.open && s.sends.some((x) => !x.waits)) { e.preventDefault(); stopSends(); return }
       if (e.defaultPrevented) return
       if (s.speaking) { e.preventDefault(); stopVoice(); return }
       if (s.open && micState().phase === 'idle') { e.preventDefault(); endTalk() }
@@ -142,10 +142,16 @@ export function Sends({ sends }) {
       {sends.map((s) => (
         <li key={s.id} className="talk-send">
           <Icon name="send" size={13} />
-          <span className="talk-send-what">{t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}</span>
+          <span className="talk-send-what">
+            {s.waits || s.missed ? t('For {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}
+            {s.waits && <span className="talk-send-why">{t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
+            {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
+          </span>
           <span className="talk-send-acts">
-            <button type="button" className="btn small" onClick={() => stopSends(s.id)}><Icon name="stop" size={11} /> {t('Stop')}</button>
-            <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+            {s.missed ? <button type="button" className="btn small" onClick={() => talkSend(s.id, 'stop')}>{t('Close')}</button> : <>
+              <button type="button" className="btn small" onClick={() => stopSends(s)}><Icon name="stop" size={11} /> {t('Stop')}</button>
+              <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+            </>}
           </span>
         </li>
       ))}
@@ -228,7 +234,7 @@ export function convLine(s, c, phone = false) {
   if (c.paused) return t('You\'re dictating. It goes on after.')
   if (c.asking) return t('Say "yes" or tap to go on, or the microphone turns off.')
   if (c.leaving != null) return t('Quiet for a while. Ending in {n} s.', { n: c.leaving })
-  if (s.sends.length) return c.muted || (c.half && c.state === 'speaking') ? t('About to send. Press Stop to cancel it.') : t('About to send. Say "stop" to cancel it.')
+  if (s.sends.some((x) => !x.waits)) return c.muted || (c.half && c.state === 'speaking') ? t('About to send. Press Stop to cancel it.') : t('About to send. Say "stop" to cancel it.')
   if (s.phase === 'error') return s.error
   if (c.state === 'thinking') return s.queued ? t('It\'s finishing something first; yours is next.') : doingLine(s.doing) || (c.muted ? t('It can\'t hear you.') : t('You can go on talking.'))
   if (c.muted) return t('It can\'t hear you.')
@@ -285,7 +291,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
         </div>
       )}
       {notes}
-      {s.sends.length > 0 && <Sends sends={s.sends} />}
+      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
       {!s.ended && (
         <div className="tk-acts">
           {c.lost ? <button type="button" className="btn" onClick={micAgain}><Icon name="repeat" size={14} /> {t('Try again')}</button>
@@ -318,9 +324,9 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   const over = !phone && (c ? !c.paused && !c.lost : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
   const overState = c ? stateOf(s) : 'listening'
   const overLabel = c ? labelOf(s) : t('Listening')
-  const overLine = over ? (c ? convLine(s, c) : s.sends.length ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
+  const overLine = over ? (c ? convLine(s, c) : s.sends.some((x) => !x.waits) ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
   useEffect(() => {
-    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
+    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { setListening(elsewhere, by) }, [elsewhere, by])
@@ -346,8 +352,10 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   if (s.conv || ['quiet', 'still', 'taken', 'unsent', 'unsure'].includes(s.ended)) return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
   const listening = mic.phase === 'opening' || mic.phase === 'listening'
   const writing = mic.phase === 'working'
-  const held = s.sends.length > 0 && !writing && (!listening || s.follow)
+  const held = s.sends.some((x) => !x.waits) && !writing && (!listening || s.follow)
+  const waits = !held && s.sends.length > 0 && !writing && !listening && !s.speaking
   const line = held ? (listening ? t('About to send. Say "stop" to cancel it.') : t('About to send. Press Stop to cancel it.'))
+    : waits ? t('Waiting for you.')
     : listening ? (mic.phase === 'opening' ? t('Turning on the microphone…') : mic.mode === 'free' ? t('Listening… press Talk again when you\'re done') : t('Listening… let go when you\'re done'))
     : writing ? (mic.early ? t('Still writing out the last one…') : t('Turning it into text…'))
       : s.phase === 'asking' ? t('Asking…')
@@ -358,7 +366,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
                 : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
                   : t('Tap Talk and just talk, or hold it to ask one thing.')
   const you = listening || writing ? mic.live || '' : s.heard
-  const busy = s.phase === 'asking' || (s.phase === 'answering' && !s.speaking)
+  const busy = !waits && (s.phase === 'asking' || (s.phase === 'answering' && !s.speaking))
   const shown = s.report || s.answer
   return (
     <div className={`talk-card${phone ? ' phone' : meeting ? ' low' : ''}${listening ? ' on' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase} data-esc onPointerMove={keepCard} onFocus={keepCard}>
@@ -375,7 +383,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
       {you && <p className="talk-you"><span className="talk-who">{t('You')}</span> {you}</p>}
       {shown && <div className="talk-answer" ref={answerEl}>{s.report || forCard(s.answer)}</div>}
       {notes}
-      {s.sends.length > 0 && <Sends sends={s.sends} />}
+      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
       <div className="talk-acts">
         <TalkButton className="talk-main" />
         {/* (With a send held, its own Stop is the only one: it stops the send and the voice.) */}
