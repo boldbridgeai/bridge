@@ -18,8 +18,9 @@
 //                                                  each was, in ms since 1970
 //   macdesk move <x> <y>                           the pointer there
 //   macdesk key <esc|down|up|enter>
-//   macdesk window <x> <y> <width> <height>        another app's window, one plain colour, until it's
-//                                                  ended (title: Another app)
+//   macdesk window <x> <y> <width> <height> [--full]
+//                                                  another app's window, one plain colour, until it's
+//                                                  ended (title: Another app); --full: in full screen
 // In points, top-left origin, as CGWindowList gives windows (the main screen's top left is 0,0).
 import AppKit
 import ApplicationServices
@@ -155,15 +156,19 @@ func key(_ named: String) -> Bool {
   }
   return true
 }
-func window(_ r: CGRect) {
+func window(_ r: CGRect, full: Bool) {
   let a = NSApplication.shared
   a.setActivationPolicy(.regular)
   let main = NSScreen.screens.first?.frame.height ?? 0
-  let w = NSWindow(contentRect: CGRect(x: r.minX, y: main - r.maxY, width: r.width, height: r.height), styleMask: [.titled], backing: .buffered, defer: false)
+  let w = NSWindow(contentRect: CGRect(x: r.minX, y: main - r.maxY, width: r.width, height: r.height), styleMask: full ? [.titled, .resizable] : [.titled], backing: .buffered, defer: false)
   w.title = "Another app"
   w.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
   w.makeKeyAndOrderFront(nil)
   a.activate(ignoringOtherApps: true)
+  if full {
+    w.collectionBehavior = [.fullScreenPrimary]
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { w.toggleFullScreen(nil) }
+  }
   a.run()
 }
 
@@ -196,7 +201,7 @@ case "key":
 case "window":
   let n = args.dropFirst().compactMap { Double($0) }
   guard n.count == 4 else { print("window <x> <y> <width> <height>"); exit(2) }
-  window(CGRect(x: n[0], y: n[1], width: n[2], height: n[3]))
+  window(CGRect(x: n[0], y: n[1], width: n[2], height: n[3]), full: args.contains("--full"))
 default:
   print("macdesk desk | press <app> <name>... [--within <name>] | menu <app> <menu> <item> | click | move | key | window")
   exit(2)

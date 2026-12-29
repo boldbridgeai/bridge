@@ -41,6 +41,7 @@ const { spawn, execFile } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { zoomOf } = require('./floatfit.js')
 const onscreen = require('./onscreen.js')
+const { PANEL, overApps } = require('./overapps.js')
 const keyhear = require('./keyhear.js')
 
 // ---------- What hears the key ----------
@@ -451,12 +452,12 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
         skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI dictation',
         // On a Mac it never takes the keyboard from the app you're in, even when clicked, but while
         // you edit its words (takeKeys).
-        ...(IS_MAC ? { focusable: false } : {}),
+        ...(IS_MAC ? { focusable: false } : {}), ...PANEL,
         webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
       })
       // Over the others, on every desktop and over full-screen apps, as the meeting card is.
       hud.setAlwaysOnTop(true, 'floating')
-      hud.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      overApps(hud)
       if (CLICK_THROUGH) hud.setIgnoreMouseEvents?.(true, { forward: true })
       // Not in pictures of the screen (a screen you share on a call).
       hud.setContentProtection(true)

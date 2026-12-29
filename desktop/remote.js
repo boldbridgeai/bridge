@@ -39,6 +39,7 @@
 // knows it), at the size you left it for that computer when you've sized it yourself.
 // Everything it uses comes in (create's options), so the tests can stand in for Electron.
 const onscreen = require('./onscreen.js')
+const { PANEL, overApps } = require('./overapps.js')
 const MAX_FRAME = 180 * 1024
 // macOS listing the screens (or the windows) for the capture page: given this long, so a list that
 // never comes can't keep the page from saying it has none (and why).
@@ -510,13 +511,13 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     badge = new BrowserWindow({
       width: W, height: 58, x: Math.round(wa.x + (wa.width - W) / 2), y: wa.y + 10,
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
-      alwaysOnTop: true, show: false, hasShadow: true, title: 'Bridge AI is being viewed',
+      alwaysOnTop: true, show: false, hasShadow: true, title: 'Bridge AI is being viewed', ...PANEL,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     // (Above the companion, always: nothing an agent draws covers it.)
     badge.setAlwaysOnTop(true, 'screen-saver', 1)
-    try { badge.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    try { overApps(badge) } catch { /* not here */ }
     // (Out of every picture of the screen: Windows' capture too.)
     try { badge.setContentProtection(true) } catch { /* not here */ }
     badge.on('page-title-updated', (e) => e.preventDefault())
@@ -565,12 +566,12 @@ function create({ BrowserWindow, desktopCapturer, screen, systemPreferences, ses
     const w = new BrowserWindow({
       x: b.x, y: b.y, width: b.width, height: b.height, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
       focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, title: 'Bridge AI companion', backgroundColor: '#00000000', enableLargerThanScreen: true,
-      ...(MAC ? { type: 'panel' } : {}),
+      ...PANEL,
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     // (Over other apps, below the badge.)
     w.setAlwaysOnTop(true, 'pop-up-menu')
-    try { w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    try { overApps(w) } catch { /* not here */ }
     w.setIgnoreMouseEvents(true)
     try { w.setContentProtection(true) } catch { /* not here */ }
     w.on('page-title-updated', (e) => e.preventDefault())

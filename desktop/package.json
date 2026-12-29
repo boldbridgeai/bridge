@@ -44,6 +44,7 @@
       "permissions.js",
       "floatfit.js",
       "onscreen.js",
+      "overapps.js",
       "splash.js",
       "floatshare.js",
       "senders.js",

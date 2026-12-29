@@ -36,6 +36,7 @@
 const nodeFs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { PANEL, overApps } = require('./overapps.js')
 
 // The most a scrolling capture takes, and how long a picture may take.
 const FRAMES_MAX = 80
@@ -195,12 +196,12 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     const bar = new BrowserWindow({
       width: W, height: 58, x: Math.round(wa.x + (wa.width - W) / 2), y: wa.y + 10,
       frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
-      alwaysOnTop: true, show: false, hasShadow: true, title: BAR_TITLE,
+      alwaysOnTop: true, show: false, hasShadow: true, title: BAR_TITLE, ...PANEL,
       backgroundColor: nativeTheme?.shouldUseDarkColors ? '#1b1e25' : '#ffffff',
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     try { bar.setAlwaysOnTop(true, 'screen-saver') } catch { /* not here */ }
-    try { bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not here */ }
+    try { overApps(bar) } catch { /* not here */ }
     bar.on?.('page-title-updated', (ev) => ev.preventDefault())
     bar.once?.('ready-to-show', () => { try { bar.showInactive() } catch { /* gone */ } })
     bar.loadURL?.(`${URL_BASE}/?shot=bar`)?.catch?.(() => {})

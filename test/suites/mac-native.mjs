@@ -498,13 +498,18 @@ try {
     ok(!!hiddenMenu.find((i) => i.label === 'Show in Dock') && !shownMenu.find((i) => i.label === 'Show in Dock') && did2.includes('showDock'), 'no Dock icon: the menu bar\'s menu has Show in Dock (only then), which brings it back', hiddenMenu.map((i) => i.label))
     const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
     ok(/app\.on\('activate', \(\) => \{ forward\(\);/.test(mainJs), 'opening Bridge AI again with no Dock icon brings the app forward with its window')
-    // Electron makes the whole app one with no Dock icon and no menus for a window over full-screen apps, unless told
-    // not to: the card's is made by itself after every start, and Talk's as you talk from another app.
-    for (const f of ['card.js', 'talkcard.js']) {
-      const js = fs.readFileSync(path.join(ROOT, 'desktop', f), 'utf8')
-      const calls = [...js.matchAll(/setVisibleOnAllWorkspaces\(([^\n]*)\)\n/g)].map((m) => m[1])
-      ok(calls.length === 1 && /skipTransformProcessType: (MAC|isMac)\b/.test(calls[0]) && /(MAC|isMac) \? \{ type: 'panel' \}/.test(js), `${f}: its window leaves Bridge AI its Dock icon and menus, and is a panel, so it still shows over full-screen apps`, calls)
+    // Electron makes the whole app one with no Dock icon and no menus, until it's opened again, for an ordinary window
+    // over full-screen apps. So each of the app's is a panel that leaves the app alone (desktop/overapps.js).
+    const files = fs.readdirSync(path.join(ROOT, 'desktop')).filter((f) => f.endsWith('.js') && f !== 'overapps.js').map((f) => [f, fs.readFileSync(path.join(ROOT, 'desktop', f), 'utf8')])
+    const own = files.filter(([, js]) => /setVisibleOnAllWorkspaces|type: 'panel'/.test(js)).map(([f]) => f)
+    const over = files.map(([f, js]) => [f, (js.match(/\boverApps\(\w+\)/g) || []).length, (js.match(/\.\.\.PANEL\b/g) || []).length]).filter((x) => x[1] || x[2])
+    ok(!own.length && over.reduce((n, x) => n + x[1], 0) >= 9 && over.reduce((n, x) => n + x[1] - x[2], 0) === 0, 'every window over other apps is a panel, made in the one place that leaves Bridge AI its Dock icon and menus', { own, over })
+    const said = []
+    for (const on of ['darwin', 'win32']) {
+      const out = spawnSync(process.execPath, ['-e', `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(on)} }); const o = require(${JSON.stringify(path.join(ROOT, 'desktop', 'overapps.js'))}); o.overApps({ setVisibleOnAllWorkspaces: (...a) => console.log(JSON.stringify([o.PANEL, ...a])) })`], { encoding: 'utf8' })
+      said.push(JSON.parse(out.stdout))
     }
+    ok(said[0][0].type === 'panel' && said[0][1] === true && said[0][2].visibleOnFullScreen && said[0][2].skipTransformProcessType === true && !said[1][0].type && said[1][2].skipTransformProcessType === false, 'over full-screen apps, on every desktop, with the app left as it is; nothing of it on Windows', said)
     const pc = create({ app: { dock }, globalShortcut: gs, platform: 'win32', report: (x) => told.push(x) })
     const before = did.length
     pc.apply({ menuBar: true, mac: { toolsKey: 'Control+Alt+T', dockHidden: true } })

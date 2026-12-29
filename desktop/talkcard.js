@@ -4,6 +4,8 @@
 // card can't be shown, the page is told, and doesn't (src/voice/talk.js).
 // The main window's page says what to show each time it changes; the card (src/voice/MiniTalk.jsx, ?talkcard=1) only
 // shows it, and says what was pressed.
+const { PANEL, overApps } = require('./overapps.js')
+
 const W = 340
 const H = 60
 const LOAD_MS = 2500
@@ -30,12 +32,11 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
       ...place(), frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title: 'Bridge AI Talk',
       // (It never takes the keyboard from the app you're in, even when its buttons are pressed.)
-      focusable: false, ...(isMac ? { type: 'panel' } : {}),
+      focusable: false, ...PANEL,
       webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
     })
     w.setAlwaysOnTop(true, 'floating')
-    // (A panel is over full-screen apps as it is; without skip… the whole app loses its Dock icon and menus.)
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac })
+    overApps(w)
     w.setContentProtection(true) // (not in pictures of the screen, nor on a call that shares it)
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     w.webContents.on('will-navigate', (e) => e.preventDefault())

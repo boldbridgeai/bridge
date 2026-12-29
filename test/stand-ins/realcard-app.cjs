@@ -55,6 +55,9 @@ globalThis.fetch = (u, o = {}) => {
 ipcMain.on('realcard:answers', (e) => { e.returnValue = answers })
 app.whenReady().then(() => { session.defaultSession.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'realcard-page.cjs') }) })
 
+// What the app makes its small windows over other apps with, for the script to make some the same way.
+globalThis.own = { ...require(path.join(desktop, 'overapps.js')), ...require(path.join(desktop, 'floatfit.js')) }
+
 const helperDesk = require(path.join(desktop, 'screenhelper.js'))
 const create = helperDesk.create
 helperDesk.create = (o) => {
