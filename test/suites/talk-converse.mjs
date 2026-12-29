@@ -1179,6 +1179,25 @@ try {
       await T.close()
     }
   })
+  // Another window, or a phone, gone without a word while it listened for one question: the computer counts its microphone
+  // as open for ten seconds more. Talk here takes over from it, so the answer's read aloud all the same.
+  await part('another window just gone, its microphone still counted', async () => {
+    quick()
+    const T = await open({ name: 'after another window' })
+    await T.tap(); await warm(); await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
+    const P = await open({ name: 'another window, gone' })
+    const box = await P.talk.boundingBox()
+    await P.p.mouse.move(box.x + 20, box.y + 10); await P.p.mouse.down()
+    await until(async () => (await kit.api('/fleet')).listening === 'talk', 8000, 50)
+    await P.p.context().setOffline(true); await P.p.context().close()
+    const still = (await kit.api('/fleet')).listening
+    await T.tap(); await sleep(400)
+    const n = T.voice.asked.length
+    const a = await T.say('how is everything going?')
+    const heard = await T.sound(true, a.to, 5000)
+    ok(still === 'talk' && !!heard, 'the answer is read aloud', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), (await kit.api('/fleet')).listening])
+    await T.hush(); await T.close()
+  })
   await part('Esc, and Send now refused', async () => {
     const T = await open({ name: 'Esc, and Send now refused', also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => (r.request().postDataJSON().do === 'now' ? r.fulfill({ status: 403, json: { error: 'Send now works in the Bridge AI app, or on a phone it already keeps. Not from a browser tab.' } }) : r.continue())) })
     await T.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), pay); await sleep(1500)
@@ -1711,8 +1730,11 @@ try {
       await snap('1-ready')
       await T.say('how is everything going with the agents today?')
       await until(async () => (await p.locator('.pt-you').innerText({ timeout: 300 }).catch(() => '')).split(' ').length > 4, 4000, 25); await snap('2-listening')
-      await is('thinking', 6000); await sleep(400); await snap('3-thinking')
-      ok(await is('speaking', 12000), `${look}: speaking`); await sleep(1400); await snap('4-speaking')
+      // (What it was in, and when, and what was asked of the voice: said should it fail.)
+      const at0 = Date.now(); const n0 = T.voice.asked.length; const been = []
+      const seen = async (x) => { const y = await st(); if (been.at(-1)?.[0] !== y) been.push([y, Date.now() - at0]); return y === x }
+      await until(() => seen('thinking'), 6000, 25); await sleep(400); await snap('3-thinking')
+      ok(await until(() => seen('speaking'), 12000, 25), `${look}: speaking`, [been, T.voice.asked.slice(n0), (await T.out()).slice(-4), (await p.locator('.pt').innerText({ timeout: 500 }).catch(() => '')).slice(0, 200)]); await sleep(1400); await snap('4-speaking')
       await p.locator('.pt-act').first().click()
       ok(!!(await until(async () => /It can't hear you/.test(await p.locator('.pt-line').innerText()), 2000, 50)), `${look}: muted while it speaks: says it can't hear you`)
       await is('muted', 25000); await sleep(400); await snap('5-muted')
