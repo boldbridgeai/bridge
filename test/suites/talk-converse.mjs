@@ -45,7 +45,8 @@ await part('words', async () => {
 })
 await part('a no over its own words', async () => {
   const READ = 'Sending to payments: Run the refund test on staging.'
-  const theirs = ["Don't run the refund test on staging", 'Do not run the refund test', 'run the refund test, no', 'stop', 'Not on staging, no', 'No, run the refund test', 'wait, the refund test on staging', 'cancel the refund test on staging']
+  ok(['Not staging', 'Not staging, production.', 'Not payments'].every(W.saysNo) && !['Why not?', 'Whether or not it passes, go on'].some(W.saysNo) && !W.onlyNo('Not staging', 'payments'), '"Not staging" is a no, and the rest of it goes on; "why not?" isn\'t')
+  const theirs = ['Not staging', "Don't run the refund test on staging", 'Do not run the refund test', 'run the refund test, no', 'stop', 'Not on staging, no', 'No, run the refund test', 'wait, the refund test on staging', 'cancel the refund test on staging']
   ok(theirs.every((x) => W.noOfTheirs(x, READ)), 'a no it didn\'t read is yours, whatever else matches', theirs.filter((x) => !W.noOfTheirs(x, READ)))
   const NOS = "Sending to payments: Don't touch staging, no ui, do not deploy, then run the refund test."
   const its = ["Don't touch staging", 'no ui', 'touch staging no ui do not deploy', 'Run the refund test', 'do not dep']
@@ -1153,26 +1154,30 @@ try {
   })
   // The connection gone as a send is heard, then End: "heard", asked again till it's there, comes after the End.
   await part('End, with the connection just gone', async () => {
-    const o = { cut: false, did: [] }
-    const T = await open({ name: 'End, with the connection just gone', quickOff: true, also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => { if (o.cut) return r.abort(); o.did.push(r.request().postDataJSON().do); return r.continue() }) })
-    await T.tap(); await sleep(500)
-    const c0 = chiefGot().length
-    await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
-    let how = null
-    o.cut = true // (before it's read: on a busy computer the reading could be over by the time it's seen)
-    bridge('send', pay, 'Run the refund test on staging').then((r) => { how = r })
-    await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
-    await until(async () => !/^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
-    await sleep(1200)
-    const was = [await T.state(), await T.line(), await T.p.locator('.talk-send').count(), T.voice.asked.slice(-2)]
-    await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
-    o.cut = false
-    await sleep(7000)
-    const s = ((await kit.api('/fleet')).talkSends || [])[0]
-    ok(how === null && s?.waits === true && !/said/.test(o.did.slice(o.did.indexOf('ask')).join()), 'the send waits for Send now, however late "heard" is', [how, s, o.did, was])
-    if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
-    await until(() => how, 6000, 50)
-    await T.close()
+    // another: with the conversation of another window, closed without a word, still the newest the computer knows of.
+    for (const another of [false, true]) {
+      if (another) { const P = await open({ name: 'another window, just closed' }); await P.tap(); await until(async () => (await kit.api('/fleet')).talking, 5000, 50); await P.p.context().close({ runBeforeUnload: false }) }
+      const o = { cut: false, did: [] }
+      const T = await open({ name: 'End, with the connection just gone', quickOff: true, also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => { if (o.cut) return r.abort(); o.did.push(r.request().postDataJSON().do); return r.continue() }) })
+      await T.tap(); await sleep(500)
+      const c0 = chiefGot().length
+      await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
+      let how = null
+      o.cut = true
+      bridge('send', pay, 'Run the refund test on staging').then((r) => { how = r })
+      await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
+      await until(async () => !/^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
+      await sleep(1200)
+      const was = [await T.state(), await T.line(), await T.p.locator('.talk-send').count(), T.voice.asked.slice(-2), !!(await kit.api('/fleet')).talking]
+      await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
+      o.cut = false
+      await sleep(7000)
+      const s = ((await kit.api('/fleet')).talkSends || [])[0]
+      ok(how === null && s?.waits === true && o.did.includes('ask') && !o.did.includes('said'), `the send waits for Send now, however late "heard" is${another ? ', with another window\'s conversation only just over' : ''}`, [how, s, o.did, was])
+      if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+      await until(() => how, 6000, 50)
+      await T.close()
+    }
   })
   await part('Esc, and Send now refused', async () => {
     const T = await open({ name: 'Esc, and Send now refused', also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => (r.request().postDataJSON().do === 'now' ? r.fulfill({ status: 403, json: { error: 'Send now works in the Bridge AI app, or on a phone it already keeps. Not from a browser tab.' } }) : r.continue())) })

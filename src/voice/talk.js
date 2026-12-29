@@ -414,6 +414,8 @@ export function endTalk(why = null) {
   unsent = null
   run++
   clearTimeout(closing)
+  // (Worked out with the conversation still here: without it, another one, even one that's only just over, has Talk.)
+  const elses = quiet()
   conv?.stop()
   conv = null
   askAgain()
@@ -421,10 +423,12 @@ export function endTalk(why = null) {
   later = []
   const goes = (s) => bye && announced.has(s.id) && !askedToWait.has(s.id)
   if (bye) saidNow()
+  // (Whatever becomes of the connection, a "heard" still on its way isn't said of the others any more.)
+  for (const s of st.sends) if (!goes(s)) askedToWait.add(s.id)
   voice.stop()
   heardOut.clear()
   // (What was about to go doesn't, by itself: it's in every window, with Send now and Stop.)
-  if (st.open) { if (!isOver() && !quiet()) for (const s of st.sends) if (!goes(s)) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
+  if (st.open) { if (!isOver() && !elses) for (const s of st.sends) if (!goes(s)) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null

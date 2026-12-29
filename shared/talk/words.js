@@ -124,14 +124,15 @@ ne nechci stůj přestaň nedělej neposílej stoj prestaň nerob neposielaj neh
 stai așteaptă asteapta nem állj várj όχι μη μην στοπ nē apstājies pagaidi sustok palauk nereikia tieqaf ieqaf stenna
 नहीं मत रुको रुकिए रुक ठहरो रद्द स्टॉप`.split(/\s+/))
 const NO_AT = ['stopp', 'cancel', 'abbrech', 'annul', 'arrêt', 'arret', 'detén', 'fermat', 'aspett', 'esper', 'annuler', 'wacht', 'avbryt', 'vänta', 'vent på', 'afbryd', 'lopeta', 'pysäyt', 'peru', 'odota', 'tühista', 'oota', 'anuluj', 'zatrzymaj', 'zruš', 'počkej', 'počkaj', 'ustavi', 'prekli', 'počakaj', 'otkaž', 'отмен', 'остановит', 'зупини', 'скасуй', 'спрете', 'opreșt', 'oprest', 'mégse', 'töröl', 'σταμάτ', 'ακύρω', 'περίμεν', 'atcel', 'atšauk', 'waqqaf', 'ikkanċell']
-const NO_ALONE = new Set('para pare parar parad wait nu vent'.split(' '))
+const NO_ALONE = new Set('para pare parar parad wait nu not vent'.split(' '))
+const NO_FIRST = new Set(['nu', 'not']) // (only as the first: "not staging", but "why not?")
 const NO_SAID = /(^| )(wait|hold (on|it|off)|hang on|do not|not (that|this|yet|now|so fast|the|to)|forget (it|that)|leave (it|that)|take (that|it) back|lass (das|es)|un momento|un instant|une seconde|um momento|lascia (stare|perdere)|laat maar|låt bli|lad være|brich ab|बंद करो)( |$)/
 const NO_IN = /いや|いいえ|だめ|ダメ|止め|とめ|やめ|ストップ|キャンセル|中止|取り消|送らない|待って|まって|違う|ちがう|不|别|停|取消|等等|等一下|算了|慢着/
 // What people say with it, that asks for nothing else ("no, please don't send it to payments").
 const WITH_NO = new Set(`it that this them one ones him her to the a please just now yet right away ok okay oh uh um hey sorry actually wait send sending go going thanks thank you i said do not on hold hang off back leave forget take so fast all of mind
 bitte das es mal doch jetzt ab brich lass schick senden schicken abschicken lo la eso esto por favor un momento envíes mandes envíe mande le l'envoie l'envoyez envoie envoyer ça s'il te vous plaît seconde instant tomber
 non lo la questo inviare mandare stare perdere lascia não isso manda envia envie mande um por het maar niet doen den det å at skicka send ikke ei sitä tego to wysyłaj`.split(/\s+/))
-const isNo = (w, i, all) => NO.has(w) || NO_AT.some((x) => w.startsWith(x)) || (NO_ALONE.has(w) && (i === 0 || (i === all.length - 1 && w !== 'nu')))
+const isNo = (w, i, all) => NO.has(w) || NO_AT.some((x) => w.startsWith(x)) || (NO_ALONE.has(w) && (i === 0 || (i === all.length - 1 && !NO_FIRST.has(w))))
 export const saysNo = (s) => { const w = plain(s); return !!w && (saysStop(w) || NO_IN.test(w) || NO_SAID.test(w) || w.split(' ').some(isNo)) }
 // Whether there's a no (or a stop) in it that isn't in what was just read aloud, with the word after it: then
 // it's theirs, however many of the other words were read ("don't run the refund test" over "run the refund test").
