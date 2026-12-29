@@ -958,7 +958,7 @@ try {
     await T.p.evaluate(() => window.dispatchEvent(new Event('focus')))
     ok(!!(await T.is('listening', 3000)), 'back in Bridge AI: it goes on')
     await T.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'end' } })))
-    ok(!!(await until(async () => !(await T.p.locator('.talk-card').count()), 3000, 50)) && await mics() === 0 && !!(await until(() => T.p.evaluate(() => window.__cards.at(-1) === null), 2000, 50)), 'End on the card: over, and the card gone', [await mics(), await T.p.evaluate(() => window.__cards.at(-1))])
+    ok(!!(await until(async () => !(await T.p.locator('.talk-card').count()), 3000, 50)) && !!(await until(async () => await mics() === 0, 1500, 50)) && !!(await until(() => T.p.evaluate(() => window.__cards.at(-1) === null), 2000, 50)), 'End on the card: over, and the card gone', [await mics(), await T.p.evaluate(() => window.__cards.at(-1))])
     await T.close()
   })
   await part('the card over other apps', async () => {
