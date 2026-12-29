@@ -869,7 +869,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   const [device, setDevice] = useState('all')
   const [gone, setGone] = useState({}) // item id -> when it was answered here (hidden until the list catches up)
   const [note, setNote] = useState(null) // { id, text } or { text }
-  const [sure, setSure] = useState(false) // Yes to all, asked once more
+  const [sure, setSure] = useState(null) // Yes to all, asked once more: the ones it asked about
   const [busy, setBusy] = useState(false)
   const [quietOpen, setQuietOpen] = useState(false) // what has gone quiet, unfolded
   const box = useRef(null)
@@ -899,20 +899,24 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
     const q = it.machine ? `?fresh=${encodeURIComponent(it.machine)}` : ''
     for (const ms of [0, 1500, 4000]) setTimeout(() => refresh(q), ms)
   }
-  // Yes to every permission asked here and now (each still checked against its own question); not
-  // one that has gone quiet, which you'd want to look at again first.
-  const yesable = items.filter((i) => i.type === 'permission' && i.online && !i.old && !partly(i) && i.answers?.[0] && (i.answers[0].n === 'approve' || /^yes\b/i.test(i.answers[0].title)))
+  // Yes to every permission asked here and now, each by its own question; not one that has gone
+  // quiet, which you'd want to look at again first, nor a cloud agent's, answered on its own card.
+  // Only the ones it asked about: another that comes up meanwhile, or one that has moved on, and it
+  // asks again.
+  const yesable = items.filter((i) => i.type === 'permission' && i.online && !i.old && !i.agent?.cloud && !partly(i) && i.qid && /^yes\b/i.test(i.answers?.[0]?.title || ''))
+  const listOf = (l) => l.map((i) => `${uid(i)}|${i.qid}`).sort().join('\n')
+  const moved = !!sure && listOf(sure) !== listOf(yesable)
+  const askAgain = () => { setSure(null); setNote({ text: t('What asks for permission has changed. Look again, then answer.') }) }
+  useEffect(() => { if (moved) askAgain() }, [moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const yesAll = async () => {
+    if (moved) return askAgain()
     setBusy(true)
-    setSure(false)
+    setSure(null)
     let done = 0
     let missed = 0
-    for (const it of yesable) {
-      const o = it.answers[0]
+    for (const it of sure) {
       try {
-        const r = o.n === 'approve'
-          ? await onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
-          : await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n })
+        const r = await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: it.answers[0].n })
         if (r.ok) { done++; setGone((g) => ({ ...g, [uid(it)]: Date.now() })) } else missed++
       } catch { missed++ }
     }
@@ -965,8 +969,8 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
       {yesable.length > 1 && (
         <div className="ny-batch">
           {sure
-            ? <><span>{t('Answer Yes to these {n}? Each goes ahead with what it asked.', { n: yesable.length })}</span><button type="button" className="btn small primary" disabled={busy} onClick={yesAll}>{t('Yes to all')}</button><button type="button" className="ghost-btn" onClick={() => setSure(false)}>{t('Cancel')}</button></>
-            : <><span className="muted">{t('{n} ask for permission', { n: yesable.length })}</span><button type="button" className="btn small" disabled={busy} onClick={() => setSure(true)}>{busy ? t('Answering…') : t('Yes to all {n}…', { n: yesable.length })}</button></>}
+            ? <><span>{t('Answer Yes to these {n}? Each goes ahead with what it asked.', { n: sure.length })}</span><button type="button" className="btn small primary" disabled={busy} onClick={yesAll}>{t('Yes to all')}</button><button type="button" className="ghost-btn" onClick={() => setSure(null)}>{t('Cancel')}</button></>
+            : <><span className="muted">{t('{n} ask for permission', { n: yesable.length })}</span><button type="button" className="btn small" disabled={busy} onClick={() => setSure(yesable)}>{busy ? t('Answering…') : t('Yes to all {n}…', { n: yesable.length })}</button></>}
         </div>
       )}
       {note && <p className="ny-note" role="status">{note.text}</p>}

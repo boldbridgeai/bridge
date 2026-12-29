@@ -432,6 +432,37 @@ try {
     await until(async () => !(await a.api('/needs-you')).items.some((i) => i.paneId === own.paneId), 10000, 200)
   }
 
+  // ---------- Yes to all is for the ones it asked about ----------
+  // Each by its question. One that comes up while it asks, or one that has moved on, and it asks again.
+  // A cloud agent isn't among them.
+  {
+    const one = (n, about, more = {}) => ({ id: `w8:p${n}@1`, paneId: `w8:p${n}`, seq: 1, type: 'permission', text: 'Do you want to proceed?', about, whole: about, qid: `q-${about}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }], machine: null, device: 'Studio', online: true, since: new Date(Date.now() - n * 60000).toISOString(), agent: { title: `Task ${n}`, kind: 'claude', kindLabel: 'Claude Code', project: 'shop' }, ...more })
+    const cloud = { ...one(9, 'Rewrite the importer'), qid: undefined, answers: [{ n: 'approve', title: 'Approve' }], agent: { title: 'Cloud task', kind: 'claude', kindLabel: 'Claude Code', cloud: 'Claude' } }
+    let items = [one(1, 'npm test'), one(2, 'npm run lint'), cloud]
+    const got = []
+    const v = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
+      await noServiceWorker(cx)
+      await cx.route(/\/api\/needs-you(\?|$)/, (r) => r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }] } }))
+      await cx.route(/\/api\/needs-you\/answer$/, (r) => { got.push(r.request().postDataJSON().qid); return r.fulfill({ json: { ok: true, answered: 'Yes' } }) })
+      await cx.route(/\/api\/cloud\/agents\/[^/]+\/approve$/, (r) => { got.push('cloud'); return r.fulfill({ json: { ok: true } }) })
+    } })
+    await v.p.locator('.top-right .needs-chip').click({ timeout: 20000 })
+    const pn = v.p.locator('.ny-panel')
+    const bar = pn.locator('.ny-batch')
+    await bar.locator('button', { hasText: 'Yes to all' }).click({ timeout: 10000 })
+    ok(/Answer Yes to these 2\?/.test(await bar.innerText()), "Yes to all: a cloud agent's isn't counted in it", await bar.innerText())
+    items = [one(1, 'npm run deploy'), one(2, 'npm run lint'), one(3, 'npm run seed'), cloud]
+    const again = await until(async () => /3 ask for permission/.test(await bar.innerText()) && /has changed/.test(await pn.innerText()), 15000, 200)
+    ok(!!again && got.length === 0, 'one moved on and another came up while it asked: it asks again, with nothing answered', { bar: await bar.innerText(), got })
+    await shot(v.p, `${tag}needs-you-batch-changed`)
+    await bar.locator('button', { hasText: 'Yes to all' }).click()
+    ok(/Answer Yes to these 3\?/.test(await bar.innerText()), 'and says how many there are now', await bar.innerText())
+    await bar.locator('button', { hasText: 'Yes to all' }).click()
+    ok(!!(await until(() => got.length === 3, 8000, 100)) && [...got].sort().join() === 'q-npm run deploy,q-npm run lint,q-npm run seed', 'then answers those, each by its question', got)
+    ok(v.errors.length === 0, 'no page errors there', v.errors)
+    await v.ctx.close()
+  }
+
   // Yes to all: two waiting, one on each device.
   const six = await launch(c, 'api-server', 'ask npm run seed', 'Seed')
   ok(!!(await until(async () => {
