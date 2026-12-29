@@ -333,9 +333,9 @@ await part('from the keys', async () => {
   ok((/Design review/.test(seen[0]) && seen[1] === 'Ask your Chief of Staff' && seen[2] === 'Talk to Chief of Staff' && seen[3] === 'New Agent'), `${which}: the arrows go down through it, in its order`, seen)
   await c.p.keyboard.press('ArrowRight'); const right = await at()
   await c.p.keyboard.press('End'); const end = await at()
-  ok(right === 'Record' && end === 'More', `${which}: along a row, and to its end`, { right, end })
+  ok(right === 'Start Recording' && end === 'More', `${which}: along a row, and to its end`, { right, end })
   await c.p.keyboard.press('Enter')
-  ok(await c.p.locator('.gc-pop [role=menu]').isVisible() && (await at()) === 'Settings…', `${which}: Enter opens the menu at its first item`)
+  ok(await c.p.locator('.gc-pop [role=menu]').isVisible() && (await at()) === 'Join Design review', `${which}: Enter opens the menu at its first item`)
   await c.p.keyboard.press('Escape')
   ok(!(await c.p.locator('.gc-pop [role=menu]').count()) && (await at()) === 'More' && !(await c.all()).some((x) => x[0] === 'close'), `${which}: Esc closes the menu, not the card`)
   await c.p.keyboard.press('Home')
@@ -496,7 +496,7 @@ async function appOf({ S, bar = false, lost = false }) {
   const feed = () => { app.calls(S.calls, { bar }); app.jobs(S.jobs) }
   feed()
   await until(() => app.snapshot().needs || lost, 4000, 20)
-  await until(() => (app.template().some((i) => /needs? you|see what/i.test(i.label || ''))), 4000, 20)
+  await until(() => app.template().some((i) => /^\d+ needs? you$|^Nothing needs you|^Couldn't see what/.test(i.label || '')), 4000, 20)
   await sleep(50)
   return { menu: () => app.template(), snapshot: () => app.snapshot(), again: feed, do: (what, arg) => app.do(what, arg), log, stop: () => app.stop() }
 }
@@ -545,7 +545,7 @@ await part('everything the menu has', async () => {
         const want = [...app.log]
         app.again(); app.log.length = 0
         const before = (await v.did()).length
-        await at.first().click(); await sleep(30)
+        await (x.label === 'Stop recording' ? press(at.first()) : at.first().click()); await sleep(30) // (it takes no click just as it comes)
         for (const [what, arg] of (await v.did()).slice(before)) { if (what !== 'shot') await app.do(what, arg) }
         await sleep(30)
         if (JSON.stringify(want) !== JSON.stringify(app.log) || !want.length) wrong.push([x.label, 'does another thing', want, [...app.log]])
@@ -758,6 +758,7 @@ await part('on a phone', async () => {
       const wrong = []
       let n = 0
       for (const x of items) {
+        x.on = !!M.S.calls.recording // (a call that starts isn't on it)
         const own = onPhone(x)
         if (own && !own[1]) continue
         const place = own?.[1] || (x.kind === 'asks' ? (b) => b.locator('.gc-needs') : placeOf(x.label, x.kind)?.[1])
