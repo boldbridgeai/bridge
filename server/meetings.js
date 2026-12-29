@@ -2774,6 +2774,7 @@ function gone(m, e = null) {
   each(() => { for (const p of partsOf({ parts: m.parts || [] })) if (p.partOf === m.id) saveMeta({ ...p, partOf: null }) })
   if (m.partOf) each(() => recount(m.partOf, { stale: true, because: e?.id || null }))
   each(() => helpers.manyGone?.(m.id, e ? trash.folderOf(e) : null))
+  helpers.unread?.()
   goneNote(m.id, { at: e?.at || new Date().toISOString(), title: m.title })
   marked(m.id, async () => {
     await (writing.get(m.id) || Promise.resolve()).catch(() => {})
@@ -2814,8 +2815,10 @@ trash.register('meeting', {
   purged: (all) => forGood(all.map((e) => e.data.id)),
   view: (e) => ({ startedAt: e.data.startedAt || null, seconds: e.data.seconds || 0, ...(e.data.parts ? { parts: e.data.parts.length } : {}) }),
 })
-// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait.
+// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait, and
+// what Insights read of it.
 function forGood(all) {
+  helpers.unread?.()
   const waits = trash.waiting('meeting')
   const ids = all.filter((id) => !readMeta(id) && !waits.some((e) => e.data.id === id))
   if (ids.length) helpers.manyPurged?.(ids, waits.map(trash.folderOf))

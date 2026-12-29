@@ -128,7 +128,19 @@ function digest(m) {
 // out, as they are from search; one still recording is counted once it ends.
 let cache = null // { id: { sig, d } }
 let reading = null
-const saveCache = () => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); writeFileAtomic(CACHE, JSON.stringify({ v: VERSION, meetings: cache })) } catch { /* read again next time */ } }
+const saveCache = () => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); writeFileAtomic(CACHE, JSON.stringify({ v: VERSION, meetings: cache })); return true } catch { return false /* read again next time */ } }
+const pruneCache = (ids) => { let n = 0; for (const id of Object.keys(cache)) if (!ids.has(id)) { delete cache[id]; n++ } return n > 0 }
+// A meeting deleted: what was read of it goes off the disk now, not at the next look. One look going
+// on just then may still write it, so after that. A file that can't be written without it goes whole.
+export async function forget() {
+  await reading?.catch(() => {})
+  if (!cache) {
+    const c = readJSON(CACHE, null)
+    if (c?.v !== VERSION) { fs.rmSync(CACHE, { force: true }); return }
+    cache = c.meetings || {}
+  }
+  if (pruneCache(new Set(meetings.list().map((m) => m.id))) && !saveCache()) fs.rmSync(CACHE, { force: true })
+}
 export function digests() {
   if (reading) return reading
   reading = (async () => {
@@ -154,8 +166,7 @@ export function digests() {
       }
       out.push(hit.d)
     }
-    const ids = new Set(all.map((m) => m.id))
-    for (const id of Object.keys(cache)) if (!ids.has(id)) { delete cache[id]; changed = true }
+    if (pruneCache(new Set(all.map((m) => m.id)))) changed = true
     if (changed) saveCache()
     return { list: out, archived, recording, reread, failed }
   })().finally(() => { reading = null })

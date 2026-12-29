@@ -5977,7 +5977,8 @@ app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ 
 // What a Reduce Size left when Bridge AI closed in the middle of one goes as it starts (none is under
 // way yet). A meeting with a video being made smaller isn't merged or separated meanwhile.
 meetShrink.tidy().catch(() => {})
-meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir), manyPurged: (ids, dirs) => meetSmart.purged(ids, dirs) })
+meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir), manyPurged: (ids, dirs) => meetSmart.purged(ids, dirs),
+  unread: () => { meetInsights.forget().catch((e) => console.log(`Insights kept what it read of a deleted meeting until its next look (${e.code || 'no code'}).`)) } })
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes.
 trash.recover().catch((e) => console.log(`Recently Deleted: ${e.message}`))
