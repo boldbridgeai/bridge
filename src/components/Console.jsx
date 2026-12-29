@@ -13,7 +13,7 @@ import { expectOf } from './questionParse.js'
 import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
-import Composer, { carryDraft } from './Composer.jsx'
+import Composer, { addToDraft, carryDraft } from './Composer.jsx'
 import { useScreenGate, ScreenUseBar, NOT_ASKED } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
 import { SubagentModelsChip } from './SubagentModelsPicker.jsx'
@@ -1123,6 +1123,9 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // before it. { original, back, undoFiles }, and prefill puts the text in the box.
   const [editTarget, setEditTarget] = useState(null)
   const [prefill, setPrefill] = useState(null)
+  const picture = useRef(null)
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   // After Undo this reply: the message it went back to, offered to edit and send again.
   const [undone, setUndone] = useState(null)
   useEffect(() => { setEditTarget(null); setUndone(null) }, [agent?.paneId])
@@ -1461,11 +1464,18 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     others.length > 0 && '-',
     ...others.map((x) => ({ icon: 'users', label: x.usable && x.percentRemaining != null ? t('Continue on {name} ({pct}% left)', { name: nameOf(x), pct: x.percentRemaining }) : t('Continue on {name}', { name: nameOf(x) }), run: () => continueOn(x) })),
   ]
-  // Files, Changes and Preview: beside the chat, or on a phone in its place.
+  // Files and Changes beside the chat, Preview in its place; on a phone each has its place.
+  // A picture from Preview: in the message box of the agent it was taken for. That's this one, unless
+  // you've gone to another while it was made: then it waits in that agent's box (a pencil by its name).
+  picture.current = ({ pane, text, files }) => {
+    if (!here.current || pane !== agent.paneId) { addToDraft(pane, { text, files }); return }
+    setView('chat')
+    setPrefill({ text, files, append: true, n: Date.now() })
+  }
   const sideView = (id) => (id === 'files' ? <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: `${mentionText(p)} `, add: true, append: true, n: Date.now() })} />
     : id === 'changes' ? <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
       onSendReview={async (t, asks) => { const ok = await send(t, { review: true, asks }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />
-      : id === 'preview' ? <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} /> : null)
+      : id === 'preview' ? <PreviewView key={agent.paneId} agent={agent} onSendToAgent={(x) => picture.current(x)} /> : null)
   const nameOfView = (id) => t(VIEWS.find(([v]) => v === id)?.[2] || '')
   const messageBox = () => paneRef.current?.querySelector('.composer textarea')
 

@@ -3,6 +3,7 @@
 // file or folder, move to Trash, mention it to the agent).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import PageFrame from './PageFrame.jsx'
 import Icon from './Icon.jsx'
 import { api, BASE } from '../api.js'
 import { t, tn, tx } from '../i18n/index.js'
@@ -44,7 +45,7 @@ function DocView({ pane, f, base }) {
     return () => { live = false }
   }, [url])
   if (st.busy) return <div className="viewer-empty"><Icon name="refresh" size={20} className="spin" /><p className="muted small">{t('Getting {name} ready…', { name: f.name })}</p></div>
-  if (st.pdf) return <iframe className="pdf-view" src={url} title={f.name} />
+  if (st.pdf) return <PageFrame className="pdf-view" src={url} title={f.name} />
   return <Outline pane={pane} f={f} base={base} note={st.needs === 'libreoffice'
     ? tn('This is the text in the file. To see it laid out as in {app}, install {libreoffice} (free); Bridge AI uses it in the background.', { app: APP[f.office], libreoffice: <a href="https://www.libreoffice.org/download/download/" target="_blank" rel="noreferrer">LibreOffice</a> })
     : t('Couldn\'t lay this file out ({why}). Here\'s the text in it.', { why: st.error })} />

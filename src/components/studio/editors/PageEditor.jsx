@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import PageFrame from '../../PageFrame.jsx'
 import Icon from '../../Icon.jsx'
 import { t } from '../../../i18n/index.js'
 import { textOf, rawUrl } from '../files.js'
@@ -36,7 +37,7 @@ export default function PageEditor({ file, data, onDirty, onStats, handle, readO
       </div>
       <div className={`sd-page-cols show-${show}`}>
         {show !== 'page' && <textarea ref={code} className="sd-code" value={html} readOnly={readOnly} spellCheck={false} onChange={(e) => { setHtml(e.target.value); onDirty(true) }} aria-label={t('The page, in HTML')} placeholder={'<!doctype html>'} />}
-        {show !== 'code' && (frameUrl ? <iframe className="sd-page-view" title={file.name} sandbox="allow-scripts allow-forms allow-modals allow-popups" src={frameUrl} /> : <div className="sd-page-view" aria-busy="true" />)}
+        {show !== 'code' && (frameUrl ? <PageFrame className="sd-page-view" title={file.name} sandbox="allow-scripts allow-forms allow-modals allow-popups" src={frameUrl} /> : <div className="sd-page-view" aria-busy="true" />)}
       </div>
     </div>
   )

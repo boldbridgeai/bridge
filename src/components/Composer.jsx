@@ -57,6 +57,14 @@ export function carryDraft(from, to) {
   const both = { text: there.text.trim() ? `${there.text.replace(/\s+$/, '')}\n\n${d.text}` : d.text, files: [...there.files, ...d.files.filter((f) => !there.files.some((x) => x.path === f.path))] }
   for (const [id, x] of [[from, { text: '', files: [] }], [to, both]]) { saveDraft(id, x); boxes.get(id)?.set(x) }
 }
+// Files for an agent's next message, whether or not it's the one on screen; its text only if nothing's
+// written yet.
+export function addToDraft(id, { text = '', files = [] }) {
+  const d = boxes.get(id)?.now() || loadDraft(id)
+  const x = { text: d.text.trim() ? d.text : text, files: [...d.files, ...files] }
+  saveDraft(id, x)
+  boxes.get(id)?.set(x)
+}
 
 // Shown when voice notes and dictation need something first (here, the dictation bar and the
 // desktop app's dictation window). The speech model: what it is and its size, in the server's

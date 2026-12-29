@@ -6,11 +6,14 @@ import { store } from './layout.jsx'
 // it's there again when you come back to it.
 //   at     changes, files, preview, or null
 //   over   why it has the chat's place instead: 'full' (you made it full size), 'room' (you opened it
-//          where both don't fit; beside again once they do), or null
+//          where both don't fit; beside again once they do), or null (Preview always has it: isAlone)
 //   w      its width, once you've dragged it
 //   t      when it was opened (App.jsx: Today or this, where there's room for one)
 export const BESIDE = ['changes', 'files', 'preview']
 export const isBeside = (v) => BESIDE.includes(v)
+// Never beside the chat but in its place: an agent's running app. A page can go on taking the keyboard
+// from what you're typing, and Safari can't be held to not letting it (src/frameKeys.js).
+export const isAlone = (v) => v === 'preview'
 const KEY = 'cc-beside'
 const MOST = 200 // agents kept: the last ones
 const NONE = Object.freeze({ at: null, over: null, w: null, t: 0 })

@@ -20,6 +20,7 @@ import diffLang from 'highlight.js/lib/languages/diff'
 import dockerfile from 'highlight.js/lib/languages/dockerfile'
 import { markdownHtml, leaveOut } from '../markdown.js'
 import { webPicture } from '../webpics.js'
+import PageFrame from './PageFrame.jsx'
 import Icon from './Icon.jsx'
 import CopyButton from './CopyButton.jsx'
 import { copyText } from '../copy.js'
@@ -225,7 +226,7 @@ export function HtmlView({ pane, filePath, text, reload = 0, base = BASE }) {
   const key = useSiteKey(pane, base)
   useEffect(() => { if (text == null) return; const t = setTimeout(() => setDoc(text), 300); return () => clearTimeout(t) }, [text])
   if (!key) return <div className="html-view" aria-busy="true" />
-  if (text == null) return <iframe key={reload} className="html-view" src={siteUrl(pane, filePath, base, key)} title={filePath} sandbox={SANDBOX} />
+  if (text == null) return <PageFrame key={reload} className="html-view" src={siteUrl(pane, filePath, base, key)} title={filePath} sandbox={SANDBOX} />
   const dir = parentOf(filePath)
   const baseTag = `<base href="${siteUrl(pane, dir ? `${dir}/` : '', base, key)}">`
   const html = /<head[^>]*>/i.test(doc || '') ? doc.replace(/<head[^>]*>/i, (m) => m + baseTag) : baseTag + (doc || '')
@@ -234,7 +235,7 @@ export function HtmlView({ pane, filePath, text, reload = 0, base = BASE }) {
 // The draft, from an address of its own (frameurl.js), so its scripts run in its sandbox.
 function DraftFrame({ html, base, title }) {
   const url = useFrameUrl(html, base)
-  return url ? <iframe className="html-view" src={url} title={title} sandbox={SANDBOX} /> : <div className="html-view" aria-busy="true" />
+  return url ? <PageFrame className="html-view" src={url} title={title} sandbox={SANDBOX} /> : <div className="html-view" aria-busy="true" />
 }
 
 // Edits you haven't saved, kept while you look at other files and agents (until the page reloads).
@@ -423,7 +424,7 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
           : <Code text={text} ext={f.ext.slice(1) || f.name.toLowerCase()} />)}
         {f?.truncated && shown !== 'drawing' && <p className="muted small pad">{t('Showing the first 1 MB, so this file can\'t be edited here.')}</p>}
         {f?.kind === 'image' && <PictureView f={f} src={raw} />}
-        {f?.kind === 'pdf' && <iframe className="pdf-view" src={f.named ? raw.replace('/raw?', `/raw/${enc(f.name)}?`) : raw} title={f.name} />}
+        {f?.kind === 'pdf' && <PageFrame className="pdf-view" src={f.named ? raw.replace('/raw?', `/raw/${enc(f.name)}?`) : raw} title={f.name} />}
         {(f?.kind === 'video' || f?.kind === 'audio') && <MediaView f={f} src={raw} />}
         {f?.kind === 'office' && <OfficeView pane={pane} f={f} />}
         {f?.kind === 'binary' && <OtherFile f={f} src={raw} />}
