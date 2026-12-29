@@ -10,7 +10,7 @@ import { CloudMark, linkOf, stateLabel, whereOf } from './cloudBits.jsx'
 import { api, usePoll, fmtTime } from '../api.js'
 import { t } from '../i18n/index.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
-import { useStill } from './AllOf.jsx'
+import { useShown, useStill, Exact } from './AllOf.jsx'
 import { shown } from '../../shared/unseen.js'
 import './cloud.css'
 
@@ -95,6 +95,8 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
   // (Only what's on show, by its key: nothing it asked since.)
   const allows = c.allows?.text && c.allows.key ? c.allows : null
   const still = useStill(allows?.key || '')
+  // (Allow, once all of what it allows has been on show.)
+  const whole = useShown(allows ? shown(allows.text) : null)
   const approve = () => act('approve', () => api(`/cloud/agents/${pid}/approve`, { method: 'POST', body: { key: allows.key } }), c.approveLabel === 'Allow' ? t('Allowed') : t('Plan approved'))
   const mute = (on) => act('mute', () => api(`/agents/${pid}/mute`, { method: 'POST', body: { muted: on } }), on ? t('Muted: no notifications from this agent until you unmute it') : t('Notifications are back on for this agent'))
   const remove = () => {
@@ -171,11 +173,12 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
           {agent.status === 'blocked' && (
             <div className="blocked-card" role="alert">
               <div className="blocked-head"><StatusDot status="blocked" /> {t('Needs You')}</div>
-              {allows && <pre className="blocked-screen cloud-allows" tabIndex={0} aria-label={t('What it would do')}>{shown(allows.text)}</pre>}
+              {allows && <pre {...whole.box} className={`blocked-screen cloud-allows ${whole.cls}`}>{whole.top}<Exact text={shown(allows.text)} />{whole.end}</pre>}
+              {allows && whole.hint}
               <div className="cloud-ask" ref={still.ref}>
                 <p>{c.ask || t('{name} needs an answer. Reply below.', { name: c.label })}</p>
                 {c.canApprove && !allows && <span className="muted small">{t("What it asks to do can't be shown here. Open it in {where} to answer.", { where: c.label })}</span>}
-                {c.canApprove && allows && <button className="btn primary small" onClick={still.hold(approve)} disabled={busy === 'approve'}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
+                {c.canApprove && allows && <button className="btn primary small" onClick={still.hold(approve)} disabled={busy === 'approve' || !whole.seen}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
               </div>
             </div>
           )}

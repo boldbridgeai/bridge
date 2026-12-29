@@ -5,6 +5,8 @@ import { api, usePoll } from '../api.js'
 import { usePersisted } from './layout.jsx'
 import { copyText } from '../copy.js'
 import { modelLabel } from '../models.js'
+import { useShown, Exact } from './AllOf.jsx'
+import { shown as seenAs } from '../../shared/unseen.js'
 import { t, tx } from '../i18n/index.js'
 import './subagents.css'
 
@@ -88,15 +90,20 @@ const WARN = { shell: tx('pipes text into a shell or a program that runs it'), d
 // Files, as code: the first few, and the rest once asked for; or every one of them (all), in a box that
 // scrolls once they'd fill several screens.
 const SCROLLS = 60
-function Files({ list, max = 6, all = false }) {
+// onSeen(text): once the last of a box's has been on show.
+function Files({ list, max = 6, all = false, onSeen = null }) {
   const [more, setMore] = useState(false)
+  const boxed = all && list?.length > SCROLLS
+  const show = useShown(boxed && onSeen ? list.join('\n') : null, { onSeen })
   if (!list?.length) return null
   const cut = !all && !more && list.length > max
   return (
-    <ul className={`sa-ask-files${all && list.length > SCROLLS ? ' many' : ''}`} {...(all && list.length > SCROLLS ? { tabIndex: 0 } : {})}>
+    <><ul className={`sa-ask-files${boxed ? ` many ${onSeen ? show.cls : ''}` : ''}`} {...(boxed ? { tabIndex: 0, ...(onSeen ? { ref: show.box.ref, onScroll: show.box.onScroll } : {}) } : {})}>
+      {boxed && onSeen && <li className="sa-file-end">{show.top}</li>}
       {(cut ? list.slice(0, max) : list).map((f, i) => <li key={i}><code><bdi>{f}</bdi></code></li>)}
+      {boxed && onSeen && <li className="sa-file-end">{show.end}</li>}
       {cut && <li><button type="button" className="sa-more" onClick={() => setMore(true)}>{t('and {n} more', { n: list.length - max })}</button></li>}
-    </ul>
+    </ul>{boxed && onSeen && show.hint}</>
   )
 }
 // A subagent's lists of files, whole. Its row has the first of each (it.long: how many there are of the
@@ -136,7 +143,13 @@ const Named = ({ it }) => <p className="sa-ask-name"><span>{t('Your agent calls 
 // or the button says: files your settings keep from your agents, ones tools follow by themselves (every
 // one of both, those a command can come from first), a check that didn't pass, what they no longer fit or
 // are put together with, and what isn't text. (One that no longer fits: that alone.)
-function Cautions({ it, more }) {
+// onSeen(k, files): the end of a list in a box has been on show (useBoxes: Apply waits for that).
+function useBoxes(it) {
+  const [got, setGot] = useState({})
+  const wait = !it.overlap && ['denied', 'held'].some((k) => it[k]?.length > SCROLLS && got[k] !== it[k].join('\n'))
+  return { wait, onSeen: (k, files) => setGot((was) => ({ ...was, [k]: files })) }
+}
+function Cautions({ it, more, onSeen = null }) {
   const c = it.check?.state
   const said = it.overlap ? [['overlap', it.overlap.length ? t('These have changed in your folder since it started, so its changes no longer fit:') : t('Your folder has changed since it started, so its changes no longer fit.'), it.overlap, true]] : [
     it.denied && ['denied', t('Your settings keep your agents from changing these files:'), it.denied, true],
@@ -151,7 +164,7 @@ function Cautions({ it, more }) {
         <div key={k} className="sa-caution" data-caution={k}>
           <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{words}</span></p>
           {all && files.length > 6 && <p className="sa-note">{t('{n} files, the ones a command can come from first.', { n: (it.long?.[k] || files.length).toLocaleString() })}</p>}
-          <Files list={files} all={all} />
+          <Files list={files} all={all} onSeen={onSeen && k !== 'overlap' ? (x) => onSeen(k, x) : null} />
         </div>
       ))}
       {!more.whole && (more.why
@@ -170,13 +183,13 @@ function Diff({ it, paneId, onAll }) {
   const [state, setState] = useState(null) // 'busy', or what went wrong
   const [copied, setCopied] = useState(null)
   const at = `/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/diff`
+  const all = useShown(open && text && next === null ? text : null, { onSeen: () => onAll?.(it.id), needs: false })
   const load = async (from) => {
     setState('busy')
     try {
       const d = await api(`${at}?from=${from}`)
       setText((was) => (from ? was : '') + d.text)
       setNext(d.next)
-      if (d.next === null) onAll?.(it.id)
       setState(null)
     } catch (e) { setState(e.message) }
   }
@@ -194,7 +207,7 @@ function Diff({ it, paneId, onAll }) {
   return (
     <details className="sa-brief sa-diff" open={open} onToggle={toggle}>
       <summary>{t('Its changes, line by line ({n} lines)', { n: it.diff.lines.toLocaleString() })}</summary>
-      {text && <pre className="sa-out" tabIndex={0}>{text}</pre>}
+      {text && <pre {...all.box} className={`sa-out ${all.cls}`} tabIndex={0} aria-label={t('The diff')}>{all.top}<Exact text={text} />{all.end}</pre>}
       {state === 'busy' && !text && <p className="sa-note">{t('Loading…')}</p>}
       {state && state !== 'busy' && <p className="sa-note error-text" role="alert">{state}</p>}
       {text && (
@@ -227,6 +240,9 @@ function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
   const [busy, setBusy] = useState(null)
   const more = useWhole(row, paneId)
   const it = more.it
+  const boxes = useBoxes(it)
+  // (Its check runs once all of its command has been on show.)
+  const cmd = useShown(it.needs === 'verify' ? seenAs(it.check?.command) : null)
   const act = async (what, endpoint, body) => {
     setBusy(what)
     try {
@@ -271,22 +287,23 @@ function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
           : t('Apply its changes to your folder? {files}.', { files: filesIn(q) ? filesLine(q) : t('No files') })}</b>
       </p>
       <Named it={it} />
-      {verify && <pre className="sa-out sa-ask-cmd" data-command>{it.check?.command}</pre>}
+      {verify && <pre {...cmd.box} className={`sa-out sa-ask-cmd ${cmd.cls}`} data-command>{cmd.top}<Exact text={seenAs(it.check?.command)} />{cmd.end}</pre>}
+      {verify && cmd.hint}
       {verify && warn.length > 0 && <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{t('Look closely: this command {list}.', { list: listed(warn.map((w) => t(WARN[w]))) })}</span></p>}
       {verify && (it.runs?.length
         ? <><p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights, so it can run what {agent} wrote. It changed these, which a check may run:', { agent: it.providerLabel })}</p><Files list={it.runs} /></>
         : <p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights.')}</p>)}
       {verify && <p className="sa-note">{t('Nothing runs until you say so.')}</p>}
-      <Cautions it={it} more={more} />
+      <Cautions it={it} more={more} onSeen={boxes.onSeen} />
       <Diff it={it} paneId={paneId} onAll={onAll} />
       {!canOk ? where : (
         <div className="sa-ask-acts">
           {verify ? <>
-            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('run', 'verify', { ok: true })}>{busy === 'run' ? t('Starting…') : t('Run check')}</button>
+            <button type="button" className="btn small primary" disabled={!!busy || !cmd.seen} onClick={() => act('run', 'verify', { ok: true })}>{busy === 'run' ? t('Starting…') : t('Run check')}</button>
             <button type="button" className="btn small" disabled={!!busy} onClick={() => act('skip', 'verify', { ok: false })}>{t('Skip')}</button>
           </> : <>
             {risky(it) && dont}
-            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy || !more.whole} words={applyWords(it, t('Apply'))} onApply={() => act('apply', 'apply', { anyway: it.applyAs === 'anyway', all: true })} />
+            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy || !more.whole || boxes.wait} words={applyWords(it, t('Apply'))} onApply={() => act('apply', 'apply', { anyway: it.applyAs === 'anyway', all: true })} />
             {!risky(it) && dont}
           </>}
         </div>
@@ -340,6 +357,7 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
   const [actBusy, setActBusy] = useState(null)
   const more = useWhole(row, paneId)
   const it = more.it
+  const boxes = useBoxes(it)
   const runAct = async (endpoint, body, msg) => {
     setActBusy(endpoint)
     try {
@@ -399,7 +417,7 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
             </button>
           )}
           {it.canApply && !it.needs && canOk && (
-            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy || !more.whole} words={applyWords(it, t('Apply changes'))} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
+            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy || !more.whole || boxes.wait} words={applyWords(it, t('Apply changes'))} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
           )}
           {it.canDiscard && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
@@ -410,7 +428,7 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
       )}
       {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
       {it.applyOff && <p className="sa-note sa-off">{t("Bridge AI applies a subagent's changes only on a Mac for now. Here you can read them, and copy them as a patch.")}</p>}
-      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && !it.overlap && <Cautions it={it} more={more} />}
+      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && !it.overlap && <Cautions it={it} more={more} onSeen={boxes.onSeen} />}
       {it.canApply && (risky(it) || badCheck(it)) && !it.needs && <p className="sa-note">{t("Apply anyway only if you've read its changes.")}</p>}
       {it.leftOut && <p className="sa-note">{it.leftOut}</p>}
       {it.error && <p className="sa-note error-text">{it.error}</p>}

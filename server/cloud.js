@@ -120,11 +120,16 @@ const wrap = (fn) => async (req, res, next) => {
   try {
     const out = await fn(req, res, next)
     if (out !== undefined && !res.headersSent) res.json(out)
-  } catch (e) { if (!res.headersSent) res.status(e.status || (e.limited ? 429 : 502)).json({ error: e.message }) }
+  } catch (e) { if (!res.headersSent) res.status(e.status || (e.limited ? 429 : 502)).json({ error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 }
 
-export function routes(app, { pushFleet = () => {}, onComputer: here = null } = {}) {
+// hold(req): throws why while an agent has this computer's screen with nobody at it (index.js
+// agentHold). An answer given to a cloud agent waits for someone here as one to an agent here does:
+// what it asks to do allowed, or a message while it waits on you. (Any other message is one an agent
+// may send another, as with those here; Stop, and a held one taken out, never wait.)
+export function routes(app, { pushFleet = () => {}, onComputer: here = null, hold = () => {} } = {}) {
   if (here) onComputer = here
+  const say = (req, t) => { if (t?.status === 'blocked') hold(req); return t }
   cloud.on({ change: pushFleet })
 
   // The agent routes local agents use (Chat, the chief of staff's `bridge` helper, phone
@@ -133,6 +138,7 @@ export function routes(app, { pushFleet = () => {}, onComputer: here = null } = 
     if (!isCloud(req.params.pane)) return next()
     const what = [].concat(req.params.rest || []).join('/')
     if (['mute', 'settle', 'snooze'].includes(what)) return next() // index.js, the same as local agents
+    if (req.method === 'POST' && ['prompt', 'queue', 'steer'].includes(what)) say(req, cloud.find(req.params.pane))
     return cloud.agentRoute(req.params.pane, req.method, what, req.body)
   }))
 
@@ -174,9 +180,9 @@ export function routes(app, { pushFleet = () => {}, onComputer: here = null } = 
   app.post('/api/cloud/launch', wrap((req) => cloud.launch(req.body || {})))
 
   app.get('/api/cloud/agents/:pane', wrap((req) => cloud.open(cloud.need(req.params.pane), { fresh: req.query.refresh === '1' })))
-  app.post('/api/cloud/agents/:pane/send', wrap((req) => cloud.send(cloud.need(req.params.pane), req.body?.text)))
+  app.post('/api/cloud/agents/:pane/send', wrap((req) => cloud.send(say(req, cloud.need(req.params.pane)), req.body?.text)))
   app.post('/api/cloud/agents/:pane/stop', wrap((req) => cloud.stop(cloud.need(req.params.pane))))
-  app.post('/api/cloud/agents/:pane/approve', wrap((req) => cloud.approve(cloud.need(req.params.pane), req.body?.key)))
+  app.post('/api/cloud/agents/:pane/approve', wrap((req) => { hold(req); return cloud.approve(cloud.need(req.params.pane), req.body?.key) }))
   app.post('/api/cloud/agents/:pane/seen', wrap((req) => cloud.seen(cloud.need(req.params.pane))))
   app.delete('/api/cloud/agents/:pane/held/:id', wrap((req) => cloud.dropHeld(cloud.need(req.params.pane), req.params.id)))
   // Remove from Bridge AI: it stops being followed here. The agent itself stays with the provider.

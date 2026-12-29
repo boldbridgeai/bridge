@@ -300,7 +300,8 @@ try {
         for (let a = e.parentElement; a; a = a.parentElement) { const st = getComputedStyle(a); if (st.overflowX !== 'visible' || st.overflowY !== 'visible') clip = inter(a.getBoundingClientRect(), clip) }
         const r = e.getBoundingClientRect()
         const seen = inter(r, clip)
-        const range = document.createRange(); range.setStart(e.firstChild, e.firstChild.length - 4); range.setEnd(e.firstChild, e.firstChild.length)
+        const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let last = null; for (let n = words.nextNode(); n; n = words.nextNode()) last = n
+        const range = document.createRange(); range.setStart(last, Math.max(0, last.length - 4)); range.setEnd(last, last.length)
         const end = range.getBoundingClientRect()
         return { whole: Math.max(0, seen.right - seen.left) * Math.max(0, seen.bottom - seen.top) >= r.width * r.height - 1, end: end.top >= clip.top && end.bottom <= clip.bottom, text: e.textContent.length, self: e.scrollHeight > e.clientHeight + 1 }
       }) }
@@ -590,8 +591,17 @@ try {
       for (let i = 0; i < 10 && await card.locator('button', { hasText: 'Show more' }).count(); i++) { const was = (await text.textContent()).length; await card.locator('button', { hasText: 'Show more' }).click(); await until(async () => (await text.textContent()).length > was, 10000, 50) }
       const whole = await text.textContent()
       ok(whole.includes('+line 4000 of the long one') && whole.includes('+// the last of it') && whole.split('\n').length - 1 === lines && await card.locator('.sa-diff-foot .sa-note').count() === 0, `${w} px: Show more goes on to its end: every line of it`, { lines, shown: whole.split('\n').length - 1 })
+      // (All of it here, its end not yet on show: still asked.)
       await card.locator('button', { hasText: /^Apply$/ }).click()
-      ok(!!(await until(() => fs.existsSync(path.join(OTHER, 'zz-last.js')), 15000, 200)), `${w} px: all of it shown: Apply applies it`)
+      const still = await card.locator('button', { hasText: 'Apply all of them' }).count()
+      await card.locator('button', { hasText: 'Not yet' }).click()
+      await text.evaluate((e) => { e.scrollTop = 0 })
+      await text.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+      await p.waitForTimeout(200)
+      await text.evaluate((e) => { e.scrollTop = e.scrollHeight })
+      await p.waitForTimeout(300)
+      await card.locator('button', { hasText: /^Apply$/ }).click()
+      ok(still === 1 && !!(await until(() => fs.existsSync(path.join(OTHER, 'zz-last.js')), 15000, 200)), `${w} px: loaded to its end, still asked until that end has been on show; then Apply applies it`, { still, ask: await card.innerText().catch(() => '') })
       git(OTHER, 'clean', '-fdq')
 
       // A file it changed is changed in the folder while its card is up: nothing applied, by whatever's

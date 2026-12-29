@@ -374,6 +374,8 @@ const SUITES = [
   // Every window whole on a screen, as it opens and as the screens change (desktop/onscreen.js); the
   // pages the app shows itself, with nothing from its own copy on them (desktop/splash.js).
   { name: 'window-onscreen', build: null, covers: [/^desktop\/(onscreen|splash|main|askapp|dictation|remote)\.js$/, /^desktop\/package\.json$/, /^public\/mark\.svg$/] },
+  // Every route that answers, allows, sends or approves for you waits while an agent has the screen.
+  { name: 'agent-hold', build: null, covers: [/^server\/.*\.js$/, /^shared\/cloud\/.*\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },
   // Enter in a message box: the rule (src/enter.js), and that every box that sends on Enter takes it from there.
   { name: 'smart-enter', build: null, covers: [/^src\/enter\.js$/, /^src\/components\/.*\.jsx$/] },

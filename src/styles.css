@@ -2761,9 +2761,12 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-tab.done:not(.on) { color: var(--ink-2); }
 .q-tab.done svg { color: #1baf7a; }
 .q-tab-dot { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid currentColor; }
-.q-title { font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.q-title { font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
 .q-context { display: grid; gap: 4px; justify-items: start; }
-.q-context pre { width: 100%; max-height: 360px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--term-bg, var(--pane-2)); color: var(--term-fg, var(--ink)); font: 12px/1.5 var(--font-mono); white-space: pre; }
+/* (Wrapped: a command never runs out of sight to the side.) */
+.q-context pre { width: 100%; max-height: 360px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--term-bg, var(--pane-2)); color: var(--term-fg, var(--ink)); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-context pre.gc-fade.up { --gc-up: 18px; }
+.q-context pre.gc-fade.down { --gc-down: 26px; }
 .q-context pre .del { display: inline-block; min-width: 100%; background: color-mix(in srgb, #e5484d 22%, transparent); }
 .q-context pre .add { display: inline-block; min-width: 100%; background: color-mix(in srgb, #30a46c 22%, transparent); }
 .q-context .link-btn { font-size: 12px; }
@@ -2775,7 +2778,7 @@ button.ue-row:hover { background: var(--pane-2); }
 .q-key { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font: 600 11.5px var(--font-mono); color: var(--ink-2); background: var(--pane-3); margin-top: 1px; }
 .q-options.multi .q-key { border: 1.5px solid var(--line-2); background: transparent; border-radius: 5px; width: 18px; height: 18px; margin-top: 2px; }
 .q-opt.on .q-key { background: var(--accent-fill); color: var(--on-accent, #fff); border-color: var(--accent-fill); }
-.q-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.q-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .q-text b { font-size: 13px; font-weight: 600; color: var(--ink); }
 .q-text span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
 .q-other { display: flex; gap: 8px; }

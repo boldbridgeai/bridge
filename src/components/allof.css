@@ -1,4 +1,6 @@
-/* All of what a Yes is for, wherever it's shown small (AllOf.jsx: the one card, the inbox, Home). */
+/* All of what a Yes is for, wherever it's shown (AllOf.jsx: the one card, the inbox, Home, Chat, a cloud
+   agent, a subagent's check, a bot's change). Wrapped, however long a word: nothing out of sight to the side. */
+.gc-exact { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow-x: hidden; text-align: left; }
 /* Where there's more, what scrolls fades into the edge rather than cutting a line in half. */
 .gc-fade { --gc-up: 0px; --gc-down: 0px; }
 .gc-fade.up { --gc-up: 34px; }
@@ -8,9 +10,9 @@
 .gc-about { min-width: 0; padding: 6px 4px 6px 9px; border-radius: 8px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); }
 .gc-about code { display: block; max-height: 7.25em; padding-right: 5px; overflow: auto; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* (Its first line and its last, looked for on the screen.) */
-.gc-about code > i { display: block; height: 1px; }
-.gc-about code > i:first-child { margin-bottom: -1px; }
-.gc-about code > i:last-child { margin-top: -1px; }
+.gc-end { display: block; height: 1px; }
+.gc-end:first-child { margin-bottom: -1px; }
+.gc-end:last-child { margin-top: -1px; }
 .gc-about .cut { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .gc-about .up { --gc-up: 18px; }
 .gc-about .down { --gc-down: 26px; }

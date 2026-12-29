@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
 import { expectOf, inChat, lets, leftOut, markOf, newAt } from './questionParse.js'
-import { hasUnseen } from '../../shared/unseen.js'
+import { hasUnseen, shown as seenAs } from '../../shared/unseen.js'
 import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
@@ -11,7 +11,7 @@ import { consentAsked, settleConsent } from '../aiconsent.js'
 import { guardWhy } from './bots/access.js'
 import { split, reason, isQuiet, activeAt, projectOf, asItem, QUIET_DAYS, TOP, ASKS, HERE } from '../../shared/focus.js'
 import { howTo, isNo, LOST } from '../card/cardof.js'
-import { useStill, Whole } from './AllOf.jsx'
+import { useShown, useStill, Whole, Exact } from './AllOf.jsx'
 import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
@@ -490,11 +490,19 @@ export function PushItem({ it, onDone, setNote }) {
     </article>
   )
 }
+// A change to approve: its diff in a box that scrolls. onSeen(text): all of it has been on show, as its
+// Approve waits for (null: it's only to read).
+function Change({ text, onSeen = null }) {
+  const about = seenAs(text)
+  const all = useShown(about, { onSeen: () => onSeen?.(text), needs: !!onSeen })
+  return <><pre {...all.box} className={`ny-change ${all.cls}`} aria-label={t('The diff')}>{all.top}<Exact text={about} />{all.end}</pre>{all.hint}</>
+}
 // What a push would send, and Approve (by the head it would push: a branch that moved on is shown
 // again) or Deny: a card of its own, or part of a draft that waits too.
 function PushOf({ it, onDone, setNote }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)
+  const [shownAll, setShownAll] = useState(null) // the diff that has all been on show
   const p = it.push || {}
   const bot = it.bot?.name || t('Your bot')
   const go = async (approve) => {
@@ -513,11 +521,11 @@ function PushOf({ it, onDone, setNote }) {
       {p.summary && <p className="muted small ny-from">{p.summary}</p>}
       {p.branch && <p className="muted small ny-from mono"><Icon name="branch" size={11} /> {p.branch}</p>}
       {p.stat ? <p className="muted small ny-from mono">{p.stat}</p> : files.length > 0 && <p className="muted small ny-from mono">{files.slice(0, 6).join(', ')}{files.length > 6 ? ` ${t('and {n} more', { n: files.length - 6 })}` : ''}</p>}
-      {p.diff && <pre className="ny-change" aria-label={t('The diff')}>{p.diff}</pre>}
+      {p.diff && <Change text={p.diff} onSeen={setShownAll} />}
       <p className="muted small ny-from"><Icon name="info" size={11} /> {t('Approve, and Bridge AI pushes a branch and opens a draft pull request with your gh. It never merges.')}</p>
       {problem && <p className="ny-problem" role="alert"><Icon name="alert" size={12} />{problem}</p>}
       <div className="ny-acts">
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => go(true)}><Icon name="check" size={12} /> {t('Approve the push')}</button>
+        <button type="button" className="btn small primary" disabled={busy || (!!p.diff && shownAll !== p.diff)} onClick={() => go(true)}><Icon name="check" size={12} /> {t('Approve the push')}</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => go(false)}><Icon name="x" size={12} /> {t('Deny')}</button>
       </div>
     </div>
@@ -617,7 +625,7 @@ function ScreenItem({ it, onDone, setNote }) {
 // its diff; made already, Undo.
 // (whole: the whole diff, fetched when the record's is its start: a change waiting is approved only
 // once all of it is shown.)
-function WriteOf({ it, onUndo, busy, whole = null, onMore = null }) {
+function WriteOf({ it, onUndo, busy, whole = null, onMore = null, onSeen = null }) {
   const w = it.write
   if (!w) return null
   const files = (w.files || []).map((f) => `${f.path}${f.op === 'add' ? ` (${t('new')})` : f.op === 'remove' ? ` (${t('deleted')})` : f.op === 'move' ? ` (${t('moved from {from}', { from: f.from })})` : ''}`)
@@ -630,7 +638,7 @@ function WriteOf({ it, onUndo, busy, whole = null, onMore = null }) {
       {line && <p className="muted small ny-from"><Icon name="file" size={11} /> {line}</p>}
       {(w.held || []).map((h) => <p key={h.why} className="muted small ny-from ny-held"><Icon name="alert" size={11} /> {t('It waits for you whoever asks: {why}', { why: h.said })}</p>)}
       {(w.refused || []).slice(0, 5).map((r, i) => <p key={i} className="muted small ny-from ny-held"><Icon name="alert" size={11} /> {r.file}: {r.said}</p>)}
-      {w.diff && <pre className="ny-change" aria-label={t('The diff')}>{whole ?? w.diff}</pre>}
+      {w.diff && <Change text={whole ?? w.diff} onSeen={onSeen} />}
       {w.diffCut && whole == null && onMore && <div className="ny-acts"><button type="button" className="btn small" onClick={onMore}><Icon name="file" size={12} /> {t('Show the whole diff')}</button></div>}
       {w.state === 'applied' && onUndo && <div className="ny-acts"><button type="button" className="btn small" disabled={busy} onClick={onUndo}><Icon name="undo" size={12} /> {t('Undo the change')}</button></div>}
     </div>
@@ -707,7 +715,16 @@ function DraftItem({ it, onDone, setNote }) {
   const [whole, setWhole] = useState(null)
   const more = () => onDevice(null, `/bots/${encodeURIComponent(it.bot?.id || '')}/writes/${encodeURIComponent(it.write.id)}`).then((r) => setWhole(r.write?.diff ?? ''), (e) => setProblem(e.message))
   useEffect(() => { if (writes && it.write.diffCut && whole == null) more() }, [writes, it.write?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const unseen = writes && it.write.diffCut && whole == null
+  // (The same for a pull request's change, whose diff here may be only its start.)
+  const [prDiff, setPrDiff] = useState(null)
+  useEffect(() => {
+    if (approve && change.diffCut && prDiff == null) onDevice(null, `/bots/questions/${encodeURIComponent(it.id)}/change`).then((r) => setPrDiff(r.diff || ''), (e) => setProblem(e.message))
+  }, [approve, it.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const diff = prDiff ?? change?.diff
+  // (Approved only once all of what it changes has been on show, the change and the pull request both.)
+  const [shownAll, setShownAll] = useState(null)
+  const [writeShown, setWriteShown] = useState(null)
+  const unseen = (writes && ((it.write.diffCut && whole == null) || (!!it.write.diff && writeShown !== (whole ?? it.write.diff)))) || (approve && ((change.diffCut && prDiff == null) || (!!diff && shownAll !== diff)))
   const from = it.needsOwner ? t('Nothing could answer it: {why}. {name} was told it\'s passed on to you.', { why: it.why || '', name: who })
     : r?.to === 'agent' ? t('Answered by a read-only copy of {agent}\'s conversation.', { agent: r.name })
       : r?.to === 'throwaway' ? t('{bot} answered from what it knows: it reads no folders.', { bot })
@@ -755,10 +772,10 @@ function DraftItem({ it, onDone, setNote }) {
         <>
           <p className="muted small ny-from"><Icon name="branch" size={11} /> {change.pr?.url ? t('A draft pull request opened on {branch}:', { branch: change.branch || '' }) : approve ? t('It made a change on {branch}: approve the diff, and a draft pull request opens.', { branch: change.branch || '' }) : t('It made a change on {branch}.', { branch: change.branch || '' })}{change.pr?.url && <> <a href={change.pr.url} target="_blank" rel="noreferrer">{change.pr.url}</a></>}</p>
           {change.stat && <p className="muted small ny-from mono">{change.stat}</p>}
-          {change.diff && <pre className="ny-change" aria-label={t('The diff')}>{change.diff}</pre>}
+          {diff && <Change text={diff} onSeen={approve ? setShownAll : null} />}
         </>
       )}
-      <WriteOf it={it} onUndo={undo} busy={busy} whole={whole} onMore={more} />
+      <WriteOf it={it} onUndo={undo} busy={busy} whole={whole} onMore={more} onSeen={writes ? setWriteShown : null} />
       {it.push?.state === 'waiting' && <PushOf it={it} onDone={onDone} setNote={setNote} />}
       {it.share?.state === 'waiting' && <ShareOf it={it} onDone={onDone} setNote={setNote} />}
       {it.ownerAsked && <p className="muted small ny-from"><Icon name="chat" size={11} /> {t('Also in your {platform} direct messages: answer it there or here.', { platform: platformOf(it) })}</p>}

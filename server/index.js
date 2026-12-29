@@ -1050,7 +1050,7 @@ function effortFor(kind, o) {
 }
 
 // Cloud agents (cloud.js) answer the agent routes below for their own panes, so they go first.
-cloud.routes(app, { pushFleet: () => pushFleet(), onComputer: (req) => onComputer(req) })
+cloud.routes(app, { pushFleet: () => pushFleet(), onComputer: (req) => onComputer(req), hold: (req) => agentHold(req) })
 
 // ---------- Fleet ----------
 
@@ -2208,7 +2208,9 @@ app.post('/api/agents/:pane/discard', wrap(async (req) => {
   return changing(req, path.resolve(root, rel), () => (req.body?.hunk == null ? files.discardFile(root, rel) : files.discardHunk(root, rel, Number(req.body.hunk))))
 }))
 app.post('/api/agents/:pane/commit', wrap(async (req) => files.commit(await rootOf(req.params.pane), { message: req.body?.message, paths: req.body?.paths })))
-app.post('/api/agents/:pane/push', wrap(async (req) => files.push(await rootOf(req.params.pane))))
+// (What goes out under your name, pushed or as a pull request: while an agent has this screen, with
+// someone at it.)
+app.post('/api/agents/:pane/push', wrap(async (req) => { agentHold(req); return files.push(await rootOf(req.params.pane)) }))
 // The branch's pull request (cached; gh goes over the network), a drafted title and body, and opening one.
 app.get('/api/agents/:pane/pr', wrap(async (req) => pr.status(await rootOf(req.params.pane), { refresh: req.query.refresh === '1' })))
 // (A branch started on an issue (issues.js): its description says it fixes that issue.)
@@ -2218,7 +2220,7 @@ app.post('/api/agents/:pane/pr/draft', wrap(async (req) => {
   const closes = a ? await issues.closesFor(a.cwd, a.worktree?.branch || worktrees.describe(a.cwd)?.branch || null).catch(() => null) : null
   return onAccountOf(req.params.pane, () => pr.draft(root, { base: req.body?.base, route: (text) => pickFor('tidy', { text }), reply: replyFor('tidy'), closes }))
 }))
-app.post('/api/agents/:pane/pr', wrap(async (req) => { const out = await pr.create(await rootOf(req.params.pane), req.body || {}); counts.add('prs.opened'); return out }))
+app.post('/api/agents/:pane/pr', wrap(async (req) => { agentHold(req); const out = await pr.create(await rootOf(req.params.pane), req.body || {}); counts.add('prs.opened'); return out }))
 app.get('/api/agents/:pane/diff', wrap(async (req) => files.diffOf(await rootOf(req.params.pane), String(req.query.path || ''))))
 // A file in the agent's folder as it is: in parts when asked (Range: a video's player asks for the
 // part it's at, and a seek is one more ask), read from disk as it goes. ?download=1 saves it.
@@ -2841,6 +2843,7 @@ app.get('/api/talk', wrap(async (req) => {
 }))
 // A held send: stopped, sent now, waited for while you're talking, or heard to the end of what it is.
 app.post('/api/talk/sends/:id', wrap(async (req) => {
+  if (req.body?.do === 'now') agentHold(req) // (Send now: while an agent has this screen, with someone at it. Stop never waits.)
   talkPage(req)
   const what = String(req.body?.do || '')
   if (!['stop', 'now', 'wait', 'said'].includes(what)) throw Object.assign(new Error('Say stop, now, wait or said'), { status: 400 })
@@ -3167,7 +3170,7 @@ const autoHandoff = makeAutoHandoff({
   installed, adapter, accounts, chatModels, llm, transcript, preview, readsLog, queue, notify,
   spaceOf: spaceAccountsOf,
 })
-asks.routes(app, { wrap, findAgent, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
+asks.routes(app, { wrap, findAgent, hold: agentHold, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
 
 // ---------- From an issue to merged (issues.js) ----------
 // A message to an agent as one typed in goes: now, or held behind what's queued or while it works.
@@ -4043,6 +4046,7 @@ app.patch('/api/chief/tasks/:id', wrap((req) => { const was = taskAt(req.params.
 // Your answer to a task that waits on you (Home): to the chief of staff, now or after what it's doing.
 // Not running, it says so rather than leave the answer nowhere.
 app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
+  agentHold(req) // (an answer of yours: while an agent has this screen, with someone at it)
   const text = String(req.body?.text || '').trim().slice(0, 4000)
   if (!text) throw new Error('Say what to tell the chief of staff')
   const it = taskAt(req.params.id)
@@ -6090,12 +6094,13 @@ app.post('/api/meetings/:id/work/:key/done', wrap(async (req) => {
 }))
 // Where Chief of Staff put one, changed by you (meetitems.js): taken back, sent somewhere else (Chief
 // of Staff again, an agent, a new helper), or sent on to an agent that waits for your OK. From any of
-// your devices; none of it is a command the chief has.
+// your devices; none of it is a command the chief has. (Your OK, and your answer below: while an agent
+// has this screen, with someone at it.)
 app.post('/api/meetings/:id/work/:key/undo', wrap((req) => meetItems.undo(req.params.id, req.params.key)))
 app.post('/api/meetings/:id/work/:key/redirect', wrap((req) => meetItems.redirect(req.params.id, req.params.key, { to: req.body?.to, pane: req.body?.pane, role: req.body?.role, note: req.body?.note }, { allowed: aiConsent.allowedNow() })))
-app.post('/api/meetings/:id/work/:key/approve', wrap((req) => meetItems.approve(req.params.id, req.params.key)))
+app.post('/api/meetings/:id/work/:key/approve', wrap((req) => { agentHold(req); return meetItems.approve(req.params.id, req.params.key) }))
 // Your answer to Chief of Staff's question about one: it's placed with what you said.
-app.post('/api/meetings/:id/work/:key/answer', wrap((req) => meetItems.answer(req.params.id, req.params.key, req.body?.text, { allowed: aiConsent.allowedNow() })))
+app.post('/api/meetings/:id/work/:key/answer', wrap((req) => { agentHold(req); return meetItems.answer(req.params.id, req.params.key, req.body?.text, { allowed: aiConsent.allowedNow() }) }))
 // Its action items handed on again, as they would be by themselves (Try again).
 app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id, { by: 'you', allowed: aiConsent.allowedNow() })))
 app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req.params.id))))
@@ -6549,6 +6554,7 @@ app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] 
 app.post('/api/panes/:pane/text', wrap(async (req) => {
   const text = String(req.body?.text ?? '')
   const steps = [{ text }, ...(req.body?.enter ? [{ keys: ['enter'] }] : [])]
+  await inputHold(req, req.params.pane, { keys: req.body?.enter ? ['enter'] : [], text })
   await typesIn(origin.whose(req), req.params.pane, steps, async (as) => {
     origin.typing(as, req.params.pane, steps)
     if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
@@ -6573,6 +6579,7 @@ app.post('/api/panes/:pane/attach-pass', wrap((req) => {
 app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
+  await inputHold(req, req.params.pane, { keys }) // (as an agent's own keys, above)
   await typesIn(origin.whose(req), req.params.pane, [{ keys }], async (as) => { await rt.paneKeys(req.params.pane, keys); origin.pressed(as, req.params.pane, keys) })
   touched(req.params.pane)
   return { ok: true }
@@ -6582,7 +6589,7 @@ app.post('/api/panes/:pane/keys', wrap(async (req) => {
 
 app.get('/api/quota', wrap((req) => quota(req.query.refresh === '1')))
 // macOS keeps a second Claude account's login in its own Keychain item: let quota-axi read it.
-app.post('/api/quota/allow/:id', wrap((req) => quota.allow(req.params.id)))
+app.post('/api/quota/allow/:id', wrap((req) => { agentHold(req); return quota.allow(req.params.id) }))
 app.get('/api/weather', wrap(() => weather()))
 // Today's and tomorrow's events, without the calendars you hid (the Schedule, the top bar, Home).
 app.get('/api/calendar', wrap(async (req) => {
@@ -6970,7 +6977,9 @@ app.post('/api/agents/:pane/mute', wrap(async (req) => {
 }))
 // A notification's answer button (the token says which agent, question and answer), or another
 // kind's (Remote Screen's Stop and Block This Device), saying which device it was pressed on.
-app.post('/api/notify/answer', wrap(async (req) => { const r = await notify.answer(req.body?.token, { by: whoAsks(req), h: onBehalf(req) }); if (r?.ok && r.paneId) answeredFrom(req, r.paneId); return r }))
+// (An answer to an agent waits as Needs You's does, while an agent has this screen: hold. Another
+// kind's button is a Stop: that never waits.)
+app.post('/api/notify/answer', wrap(async (req) => { const r = await notify.answer(req.body?.token, { by: whoAsks(req), h: onBehalf(req), hold: () => agentHold(req) }); if (r?.ok && r.paneId) answeredFrom(req, r.paneId); return r }))
 // You're using Bridge AI on this computer: phones stay quiet meanwhile. Phones can't say this.
 app.post('/api/presence', wrap((req) => { if (fromHere(req)) notify.presence(req.body || {}); return { ok: true } }))
 
@@ -7044,6 +7053,7 @@ const askerOf = (req) => ({ here: fromHere(req), device: typeof req.headers['x-b
 app.get('/api/shares', wrap((req) => shares.list(askerOf(req))))
 const sharesGuard = (req, res, next) => (shares.on() ? next() : res.status(404).json({ error: shares.OFF, off: 'share-links', code: 'off' }))
 app.post('/api/shares', sharesGuard, wrap(async (req) => {
+  agentHold(req) // (a link others can open: while an agent has this screen, with someone at it)
   const b = req.body || {}
   const by = relay.deviceOf(req.headers['x-bridge-relay'])?.name || null
   const o = { kind: String(b.kind || ''), who: b.who, password: b.password, emails: b.emails, lasts: b.lasts, title: b.title, by, byDevice: askerOf(req).device, here: askerOf(req).here }
@@ -7426,6 +7436,7 @@ async function aiUses() {
 app.get('/api/ai-consent', wrap(async (req) => ({ allowed: aiConsent.list(), phone: isPhone(req), computer: relay.thisName(), ...(req.query.uses ? { uses: await aiUses() } : {}) })))
 // One provider ({ provider }), or every one the card at setup listed ({ providers }).
 app.post('/api/ai-consent', wrap((req) => {
+  agentHold(req) // (allowing one to get what you send: while an agent has this screen, with someone at it)
   const many = Array.isArray(req.body?.providers)
   const list = many ? req.body.providers : [req.body?.provider]
   if (!list.length || list.length > 40 || list.some((p) => !p || typeof p !== 'object')) throw Object.assign(new Error('Which provider?'), { status: 400 })
@@ -8609,6 +8620,7 @@ app.get('/api/crashes/sending', wrap(() => crashes.sending()))
 app.post('/api/crashes/sending', wrap(async (req) => { const out = await crashes.setSending(!!req.body?.send); countsChanged(); return out }))
 app.get('/api/crashes/sent/:id', wrap((req) => crashes.sentReport(req.params.id)))
 app.post('/api/crashes/send', wrap((req) => {
+  agentHold(req)
   const b = req.body || {}
   return crashes.send({ title: String(b.title || ''), what: String(b.what || ''), details: String(b.details || '') }, b.kind === 'last' ? (b.crashKind || 'server') : 'ui')
 }))
@@ -8616,7 +8628,7 @@ app.post('/api/crashes/send', wrap((req) => {
 // ({ available, to, id, report }); then Send, with the id it was shown under, sends exactly that.
 // Nothing goes without that click (crashes.js problemReport).
 app.post('/api/problems/preview', wrap((req) => crashes.previewProblem(String(req.body?.cause || ''))))
-app.post('/api/problems/send', wrap((req) => crashes.sendProblem(String(req.body?.id || ''))))
+app.post('/api/problems/send', wrap((req) => { agentHold(req); return crashes.sendProblem(String(req.body?.id || '')) }))
 // ui: the UI this server hands out now, by its entry file (dist/index.html's script, whose name
 // carries a hash of the build). A page that loaded another one is out of date, which a phone that
 // kept Bridge AI open through an update notices and acts on (src/fresh.js, relay/web/shell.js).
@@ -11569,6 +11581,12 @@ app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {
   const w = await desk.write(recordOr404(req.params.id).id, String(req.params.cid))
   if (!w) throw Object.assign(new Error('No such change'), { status: 404 })
   return { write: w }
+}))
+// ...and a change it proposes as a pull request, whole, to read before you approve it.
+app.get('/api/bots/questions/:id/change', botsGuard, wrapBot((req) => {
+  const diff = desk.changeDiff(req.params.id)
+  if (diff == null) throw Object.assign(new Error('That change isn\'t kept any more'), { status: 404 })
+  return { diff }
 }))
 app.post('/api/bots/:id/writes/:cid/undo', botsGuard, wrapBot((req) => { botsSaid(req, 'undo a change a bot made'); return desk.undoWrite(recordOr404(req.params.id).id, String(req.params.cid), { via: 'app', ...changedBy(req) }) }))
 // Your decision about a run at its time limit, from Needs You (on a computer, or the phone through

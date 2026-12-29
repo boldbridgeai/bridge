@@ -3,8 +3,9 @@ import Icon from './Icon.jsx'
 import { t } from '../i18n/index.js'
 import './allof.css'
 
-// What a Yes needs wherever it's given from a small view (the one card, the inbox, Home): all of what
-// it's for on show (Whole), and buttons that have been where they are for a moment (useStill).
+// What a Yes needs wherever it's given (the one card, the inbox, Home, an agent's Chat, a cloud agent, a
+// subagent's check, a bot's change): all of what it's for on show (useShown; Whole), and in the small views
+// buttons that have been where they are for a moment too (useStill).
 
 // What scrolls (what's going on, a long command) fades where there's more, above or below, so a line
 // cut there reads as more to come. Returns its ref and which edges have more.
@@ -76,39 +77,66 @@ export function useStill(key) {
   return { ref, hold, ok }
 }
 
-// All of what a Yes is for: its own box scrolls where it's long. onSeen: its first line and its last
-// have both been on the screen, past anything that hides them (its box, the card's or the list's own
-// scrolling, a phone on its side), so its Yes may be pressed (needs: whether one waits for that).
-export function Whole({ text, onSeen, needs = true, className = '' }) {
+// Text as it is, in its own order: words written from right to left keep to themselves, so nothing around
+// them changes places (a command would read in another order than it runs). What can't be seen at all
+// comes here as its code already (shared/unseen.js).
+const RTL = /([\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]+)/
+export function Exact({ text }) {
+  const parts = String(text ?? '').split(RTL)
+  return parts.length < 2 ? text : parts.map((x, i) => (i % 2 ? <bdi key={i}>{x}</bdi> : x))
+}
+
+// Whether all of a text a Yes is for has been on show: its first line and its last have both been on the
+// screen, past anything that hides them (its own box, the card's or the list's own scrolling, a phone on
+// its side). { seen, box (for what scrolls), top and end (its first thing and its last), hint (said under
+// it while there's more to see) }. onSeen(text): once it has. needs: whether a Yes waits for that. Its box
+// wraps (gc-exact), so nothing is out of sight to the side.
+export function useShown(text, { onSeen = null, needs = true } = {}) {
   const { ref, edge, onScroll } = useFade(text)
   const first = useRef(null), last = useRef(null)
-  const [seen, setSeen] = useState(false)
+  const [seen, setSeen] = useState(null) // the text that has been
   const [late, setLate] = useState(false) // still not seen a moment after it's drawn: say what to do
   const said = useRef(false)
   const done = useRef(null)
   done.current = onSeen
+  const has = text != null && text !== ''
   useEffect(() => {
-    setSeen(false)
+    if (!has || !first.current || !last.current) return undefined
+    setSeen(null)
     const on = new Set()
     const o = new IntersectionObserver((es) => {
       for (const e of es) if (e.isIntersecting) on.add(e.target)
       if (on.size < 2) return
       o.disconnect()
-      setSeen(true)
-      done.current?.()
+      setSeen(text)
+      done.current?.(text)
     })
     o.observe(first.current)
     o.observe(last.current)
     const id = setTimeout(() => setLate(true), 300)
     return () => { o.disconnect(); clearTimeout(id) }
-  }, [text])
-  const say = needs && !seen && (late || edge.includes('down'))
+  }, [text, has])
+  const all = !has || seen === text
+  const say = needs && !all && (late || edge.includes('down'))
   if (say) said.current = true
+  return {
+    seen: all,
+    box: { ref, onScroll, tabIndex: edge ? 0 : -1, role: 'region', dir: 'ltr', 'aria-label': t('What it would do') },
+    cls: `gc-exact gc-fade${edge}`,
+    top: <i ref={first} className="gc-end" />,
+    end: <i ref={last} className="gc-end" />,
+    // (Its line stays when it's done, so the buttons under it don't move as they come on.)
+    hint: said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>,
+  }
+}
+
+// All of what a Yes is for, as the one card and the inbox have it: its own box scrolls where it's long.
+export function Whole({ text, onSeen, needs = true, className = '' }) {
+  const all = useShown(text, { onSeen, needs })
   return (
     <div className="gc-whole">
-      <div className={`gc-about ${className}`}><code ref={ref} className={`gc-fade${edge}`} onScroll={onScroll} tabIndex={edge ? 0 : -1} role="region" aria-label={t('What it would do')}><i ref={first} />{text}<i ref={last} /></code></div>
-      {/* (Its line stays when it's done, so the buttons under it don't move as they come on.) */}
-      {said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>}
+      <div className={`gc-about ${className}`}><code {...all.box} className={all.cls}>{all.top}<Exact text={text} />{all.end}</code></div>
+      {all.hint}
     </div>
   )
 }

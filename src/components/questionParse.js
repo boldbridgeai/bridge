@@ -264,13 +264,17 @@ export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.above?.len
 // Whether an answer lets something happen (a permission, a plan), rather than chooses.
 export const lets = (q) => q?.kind === 'menu' && (!!q.shortcuts || q.options.some((o) => /^(?:yes|approve|allow|accept|run|proceed|trust|continue)\b/i.test(o.label)))
 
+// An answer that turns it down, which lets nothing happen.
+const DOWN = /^(?:no|deny|cancel|reject|decline)\b/i
+export const turnsDown = (q, o) => o.key === 'esc' || (!!q.roles?.deny && o.n === q.roles.deny) || DOWN.test(o.label)
+
 // A question as an agent's own Chat has it (Console.jsx): one that lets something happen with all of what
 // it's about, open. Where some of that is missing (cut: the agent left it out, or it's longer than what's
 // read), only its No is answered there, and the rest in its Terminal, where all of it can be read.
 // (A "(y/n)" line and a shortcut's banner have nothing over them to tell where they start: as they are.)
 export function inChat(q) {
   if (!lets(q) || q.shortcuts) return q
-  const no = (o) => /^(?:no|deny|cancel|reject|decline)\b/i.test(o.label)
+  const no = (o) => DOWN.test(o.label)
   const off = q.cut && !q.terminal ? { terminal: true, options: q.options.map((o) => (no(o) ? o : { ...o, terminal: true })) } : {}
   return { ...q, ...(q.roles ? {} : { context: q.shows?.text || aboutOf(q), full: true }), ...off }
 }

@@ -212,6 +212,7 @@ export async function answer(t, ctx = {}) {
   for (const [k, x] of used) if (x < now) used.delete(k)
   if (c.x < now) return { ok: false, why: 'expired', url }
   if (used.has(c.i)) return { ok: false, why: 'used', url }
+  ctx.hold?.() // (throws while an agent has this computer's screen with nobody at it: the button stays good)
   used.set(c.i, c.x)
   // (Its words were all of it: buttons.)
   return { ...(await pick(c.p, { seq: c.s, qid: c.h, n: c.k }, { all: true })), url, paneId: c.p }
