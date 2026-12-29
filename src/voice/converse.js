@@ -198,7 +198,7 @@ export function converse(o) {
   }
   function gone(why) {
     if (over || lost) return
-    dropTurn()
+    tried(dropTurn)
     letGo(why)
   }
   // The microphone let go of, with what's been said kept: Try again (Go on) has it back.
@@ -484,15 +484,18 @@ export function converse(o) {
   }
 
   // ---------- Now and then ----------
+  // What turns the microphone off is in here (nobody there, nobody talking, no connection), so whatever goes wrong in
+  // one part of it, the rest still comes: it's an error of the page's as ever, after.
+  function tried(f) { try { f() } catch (e) { queueMicrotask(() => { throw e }) } }
   const timer = setInterval(() => {
     if (over) return
     const now = Date.now()
-    if (pcm && !muted && !paused && now - soundAt > LOST_MS && document.visibilityState !== 'hidden') gone(t('The microphone has stopped sending any sound.'))
+    const unlinked = linkGone()
+    if (unlinked) goneAt = now
+    tried(() => { if (pcm && !muted && !paused && now - soundAt > LOST_MS && document.visibilityState !== 'hidden') gone(t('The microphone has stopped sending any sound.')) })
     // (Its hold on what waits to go lasts as long as their words do.)
-    if (turn) o.waitSends()
-    const gone = linkGone()
-    if (gone) goneAt = now
-    if (gone > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
+    if (turn) tried(o.waitSends)
+    if (unlinked > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
     if (still && now - still > ASK_MS + (turn ? 8000 : 0)) { o.end('still'); return }
     // (Nothing for longer than that: the computer was asleep, or the page.)
     if (!paused && !still && !turn && !voice.busy() && !reading && !o.working() && now - last > (muted ? AWAY_MS : quietMs * 2) + leaveMs) { o.end('quiet'); return }
@@ -500,10 +503,10 @@ export function converse(o) {
     const long = Math.max(now - there - stillMs, now - began - mostMs)
     // (Not with something about to go: a "no" then is for that. Nor with what they said still on its way there.)
     if (!still && !muted && !paused && !held && now - goneAt > BACK_MS && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
-      askStill()
+      tried(askStill)
     }
     // (Paused for something else, it waits for that to end; for a call, a few minutes for Talk Anyway.)
-    const busy = (paused && paused !== 'unseen' && paused !== 'call') || still || turn || held || voice.busy() || o.sends().length || gone
+    const busy = (paused && paused !== 'unseen' && paused !== 'call') || still || turn || held || voice.busy() || o.sends().length || unlinked
     if (busy) last = now
     const most = muted || paused ? AWAY_MS : o.working() || reading ? quietMs * 2 : quietMs
     const left = most + leaveMs - (now - last)

@@ -274,7 +274,8 @@ function startTalking(pcm) {
   if (!st.open) openCard()
   const c = converse({
     voice,
-    add: aloud,
+    // (Paused, the card says so already.)
+    add: (x) => { const ok = aloud(x); if (!ok && !conv?.paused()) unread(); return ok },
     overheard: () => talkingVoice()?.kind !== 'system',
     show: (s) => { if (conv === c) set({ conv: s }) },
     ask, chief: () => st.chief,
@@ -587,6 +588,13 @@ function answered(a, chief) {
     else if (!voice.busy()) afterSpeaking()
   }
 }
+// An answer that can't be read aloud now: the card, which has it, says why.
+function unread() {
+  if (inMeeting()) set({ note: t('A meeting is being recorded, so the answer is shown here, not read aloud.') })
+  else if (quiet() || elsewhere === 'talk') set({ note: t('You\'re talking on another device, so the answer is shown here, not read aloud.') })
+  else if (elsewhere === 'call') set({ note: t('{app} is using a microphone, as on a call, so the answer is shown here, not read aloud.', { app: st.call }) })
+  else if (elsewhere) set({ note: t('You\'re dictating, so the answer is shown here, not read aloud.') })
+}
 // Its sentences for the ear (ear.js), up to SAY_MAX of an answer, then where the rest is.
 function sayPart(list) {
   const out = []
@@ -596,7 +604,7 @@ function sayPart(list) {
     out.push(x)
   }
   // (You're talking: it's in the card, as an answer you talk over is.)
-  if (out.length && !aloud(out)) { turn.muted = true; if (inMeeting()) set({ note: t('A meeting is being recorded, so the answer is shown here, not read aloud.') }); else if (quiet()) set({ note: t('You\'re talking on another device, so the answer is shown here, not read aloud.') }); else if (elsewhere === 'call') set({ note: t('{app} is using a microphone, as on a call, so the answer is shown here, not read aloud.', { app: st.call }) }); else if (elsewhere) set({ note: t('You\'re dictating, so the answer is shown here, not read aloud.') }) }
+  if (out.length && !aloud(out)) { turn.muted = true; unread() }
 }
 
 // Once all of it has been heard, after one question: a send waiting, listened for "stop" till it goes; else
