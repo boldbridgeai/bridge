@@ -991,15 +991,21 @@ try {
     ok(!A.voice.asked.some((x) => /travel helper/.test(x)) && await reading() === '' , 'nor a report', A.voice.asked.slice(n))
     await A.close(); await B.ctx.close()
   })
-  // A send with "don't" in it, read aloud from a speaker the microphone hears: that's not you saying no.
-  await part('a send that says "don\'t"', async () => {
-    const T = await open({ name: 'a send that says "don\'t"', quickOff: true, sound: { leak: 0.9 } })
+  // A send with a "no" in it, read aloud from a speaker the microphone hears: that's not you saying no.
+  await part('a send with a "no" in it', async () => {
+    const T = await open({ name: 'a send with a "no" in it', quickOff: true })
     await T.tap(); await sleep(500)
     const c0 = chiefGot().length
     await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
     let how = null
-    bridge('send', pay, 'Don\'t touch staging, run the refund test here').then((r) => { how = r })
-    ok(!!(await until(() => how, 25000, 50)) && /Queued for|Sent to/.test(how.out), 'its own voice, back in the microphone, doesn\'t stop it', [how, T.voice.asked.slice(-2), standIn.heard.slice(-2).map((x) => x.text), (await kit.api('/fleet')).talkSends])
+    bridge('send', pay, 'Fix the api, no ui, then run the refund test again and tell me what it says').then((r) => { how = r })
+    await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
+    // (Two of its own words, come back a moment after it read them.)
+    await sleep(3200)
+    const h0 = standIn.heard.length
+    await T.say('no ui')
+    ok(!!(await until(() => standIn.heard.slice(h0).some((x) => /no ui/i.test(x.text || '')), 5000, 25)), '(the microphone has its own words, "no" among them)', standIn.heard.slice(h0).map((x) => x.text))
+    ok(!!(await until(() => how, 25000, 50)) && /Queued for|Sent to/.test(how.out), 'its own voice, back in the microphone, doesn\'t stop it', [how, T.voice.asked.slice(-2), (await kit.api('/fleet')).talkSends])
     for (const s of (await kit.api('/fleet')).talkSends || []) await person(`/talk/sends/${s.id}`, { do: 'stop' })
     await T.close()
   })
