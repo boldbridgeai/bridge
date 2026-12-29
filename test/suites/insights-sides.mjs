@@ -385,7 +385,7 @@ const held = async (name, { seed, write, spaces: at }, go) => {
     const disk = (side = 'main') => { const d = path.join(kit.data, 'insights', ...(side === 'main' ? [] : ['sides', side])); return { report: read(path.join(d, 'story.json')), notes: Object.keys(read(path.join(d, 'notes.json'))?.notes || {}).length } }
     const wrote = async (side, n) => { await until(async () => (await story(side)).reads >= n, 60000, 300); await me(`/insights/story?side=${side}`, { who: 'anthropic:claude-opus-4-5-20251101' }); await until(async () => !(await story(side)).job, 60000, 200) }
     // (The hourly look, every 1.5 s here, goes by too.)
-    const move = async (list) => { spaces = list; await kit.restart(() => put(kit.data)); await until(async () => !!(await story()).words, 20000, 300); await new Promise((r) => setTimeout(r, 5000)) }
+    const move = async (list, also) => { spaces = list; await kit.restart(() => { put(kit.data); also?.() }); await until(async () => !!(await story()).words, 20000, 300); await new Promise((r) => setTimeout(r, 5000)) }
     await go({ kit, me, story, disk, wrote, move })
   } finally { await kit.stop?.(); await model.close() }
 }
@@ -430,7 +430,7 @@ await part('a space with another name, and its own again', async () => {
     fs.writeFileSync(f, `${[line('session_meta', { id: sid, cwd: dir }), line('turn_context', { model: 'gpt-5.2-codex' }), ...[first, 'No, only the first', 'Good'].flatMap((x) => [msg('user', x), msg('assistant', 'Done.')])].join('\n')}\n`)
     return [`codex:${sid}`, { from, at, s: [['w1', 'Office', WORK]], out: [] }]
   }
-  await held('insights-sides-name', { spaces: [['w1', 'Office']], write: plainly, seed: (home) => Object.fromEntries([1, 2, 3].map((i) => codex(home, 1 + i, `Fix the crane list ${i}`))) }, async ({ story, disk, wrote, move }) => {
+  await held('insights-sides-name', { spaces: [['w1', 'Office']], write: plainly, seed: (home) => Object.fromEntries([1, 2, 3].map((i) => codex(home, 1 + i, `Fix the crane list ${i}`))) }, async ({ kit, me, story, disk, wrote, move }) => {
     await wrote(WORK, 3)
     const was = disk(WORK)
     ok(was.report?.areas.length === 3 && was.notes === 3, 'Work\'s report, from Codex in its space', [was.report?.areas.length, was.notes])
@@ -438,9 +438,21 @@ await part('a space with another name, and its own again', async () => {
     const v = await story(WORK), now = disk(WORK)
     ok(now.report?.areas.length === 3 && now.notes === 3, 'the space has another name: the report and its notes stay on the disk', [now.report?.areas.length, now.notes])
     ok(v.report || /isn't shown\. It's kept/.test(v.turned || ''), 'and when nothing of it is shown, the page says it\'s kept', { report: !!v.report, turned: v.turned })
+    // Each Week on, the report a week old, and a new conversation there: the one that's kept isn't written over.
+    await me(`/insights/story/weekly?side=${WORK}`, { on: true })
+    const file = path.join(kit.data, 'insights', 'sides', WORK, 'story.json'), old = new Date(Date.now() - 8 * DAY).toISOString()
+    await move([['w1', 'Dock']], () => {
+      fs.writeFileSync(file, JSON.stringify({ ...read(file), at: old }))
+      fs.rmSync(path.join(kit.data, 'insights', 'stats.json'), { force: true }) // (the logs are read again, not taken from ten minutes ago)
+      const a = path.join(kit.data, 'activity.json'), j = read(a), [key, x] = codex(kit.home, 1, 'Paint the crane rails')
+      fs.writeFileSync(a, JSON.stringify({ ...j, where: { ...j.where, [key]: { ...x, s: [['w1', 'Dock', WORK]] } } }))
+    })
+    const u = await until(async () => { const y = await story(WORK); return y.reads === 1 && y }, 20000, 300); await new Promise((r) => setTimeout(r, 5000))
+    ok(u && u.weekly && disk(WORK).report?.at === old && disk(WORK).report.areas.length === 3, 'and it isn\'t written over by itself, a week later', { reads: u?.reads, weekly: u?.weekly, at: disk(WORK).report?.at, areas: disk(WORK).report?.areas.map((x) => x.name) })
+    await me(`/insights/story/weekly?side=${WORK}`, { on: false })
     await move([['w1', 'Office']])
     const z = await story(WORK)
-    ok(z.report?.areas.length === 3 && !z.turned && z.report.at === was.report.at, 'its own name again: the same report', { areas: z.report?.areas.length, turned: z.turned })
+    ok(z.report?.areas.length === 3 && !z.turned && z.report.at === old, 'its own name again: the same report', { areas: z.report?.areas.length, turned: z.turned })
   })
 })
 
