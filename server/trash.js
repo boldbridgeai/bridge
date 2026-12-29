@@ -19,6 +19,9 @@
 // Deleted for good: its folder is renamed out of the list first, then goes (a crash in between
 // leaves nothing to restore, and the next start clears it).
 //
+// What goes for good takes with it all that was its own: what was deleted because of it, and what was
+// taken out of it before (owns). purged: what else was kept of it elsewhere.
+//
 // Who may see, restore or empty it is index.js's to ask: a person only, as for deleting.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +35,7 @@ const ID = /^[0-9a-z]{6,12}-[0-9a-f]{12}$/
 const GONE = /^[0-9a-z]{6,12}-[0-9a-f]{12}\.gone$/
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 
-// kind -> { root(), files(entry) -> [{ from, to }], finish(entry, dir), back(entry, dir), can(entry), view(entry) }
+// kind -> { root(), files(entry) -> [{ from, to }], finish(entry, dir), back(entry, dir), can(entry), view(entry), owns(entry, other), purged(entries) }
 const kinds = new Map()
 export const register = (kind, o) => { kinds.set(kind, o) }
 const roots = () => [...new Set([...kinds.values()].map((k) => k.root()))]
@@ -60,6 +63,7 @@ function need(id) {
 }
 export const find = (fn) => every().find((e) => e.state !== 'back' && fn(e)) || null
 export const folderOf = (e) => dirOf(e)
+export const waiting = (kind) => every().filter((e) => e.kind === kind)
 // What it takes to put one back, changed while it waits (a meeting's combined one came back without it).
 export function note(id, data) { const e = need(id); return save(dirOf(e), { ...e, data: { ...e.data, ...data } }) }
 
@@ -128,14 +132,33 @@ async function bringBack(id) {
   return { id, kind: e.kind, title: e.title, ...r }
 }
 
-// Deleted for good, with what went because of it.
+// All that goes for good with one: what went because of it, and what was taken out of it before.
+function withIt(e, all = every()) {
+  const out = [e]
+  const ids = new Set([e.id])
+  for (const x of out) for (const y of all) {
+    if (ids.has(y.id) || restoring.has(y.id) || !(y.because === x.id || kinds.get(x.kind).owns?.(x, y))) continue
+    ids.add(y.id); out.push(y)
+  }
+  return out
+}
+// Out of the list, by a rename: its folder, to clear.
+const aside = (e) => { const dir = dirOf(e); move(dir, `${dir}.gone`); sizes.delete(e.id); return `${dir}.gone` }
+function tellPurged(went) {
+  for (const [kind, k] of kinds) {
+    const of = went.filter((x) => x.kind === kind)
+    try { if (of.length) k.purged?.(of) } catch (e) { console.log(`Recently Deleted: what else was kept of one ${kind} deleted for good didn't all go (${e.code || 'no code'}).`) }
+  }
+}
+// Deleted for good, with all that goes with it (went: every one of them, by id).
 export async function purge(id) {
   await restoring.get(String(id))?.catch(() => {}) // (being put back just now: then it isn't here to delete)
   const e = need(id)
-  const all = [e, ...every().filter((x) => x.because === e.id)]
-  const aside = all.map((x) => { const dir = dirOf(x); move(dir, `${dir}.gone`); sizes.delete(x.id); return `${dir}.gone` })
-  await clear(aside)
-  return { id: e.id, kind: e.kind, title: e.title }
+  const all = withIt(e)
+  const dirs = all.map(aside)
+  tellPurged(all)
+  await clear(dirs)
+  return { id: e.id, kind: e.kind, title: e.title, went: all.map((x) => x.id) }
 }
 async function clear(dirs) {
   let left = null
@@ -184,7 +207,7 @@ export async function list() {
 // What's been there KEEP_DAYS goes, and what a crash left of one deleted for good. An entry.json that
 // can't be read (written by a later version, say) is left until the folder has been there as long.
 export async function sweep(now = Date.now()) {
-  const old = []
+  const old = [], went = []
   for (const root of roots()) for (const n of names(root)) {
     const dir = path.join(root, n)
     if (GONE.test(n)) { old.push(dir); continue }
@@ -193,8 +216,12 @@ export async function sweep(now = Date.now()) {
     let until = e ? Date.parse(e.until) : NaN
     if (!Number.isFinite(until)) { try { until = fs.statSync(dir).mtimeMs + KEEP_DAYS * DAY } catch { continue } }
     if (until > now || restoring.has(n)) continue
-    try { move(dir, `${dir}.gone`); old.push(`${dir}.gone`); sizes.delete(n) } catch { /* the next look */ }
+    try {
+      if (e) for (const x of withIt(e)) { old.push(aside(x)); went.push(x) }
+      else if (there(dir)) { move(dir, `${dir}.gone`); old.push(`${dir}.gone`) }
+    } catch { /* the next look */ }
   }
+  tellPurged(went)
   await clear(old).catch((e) => console.log(`Recently Deleted: ${e.message}`))
   return old.length
 }

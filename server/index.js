@@ -5022,7 +5022,16 @@ const withUndo = (r) => {
 }
 const byUndo = (req) => { const ids = trashIds(req); return ids.length > 0 && ids.every((id) => undoKeys.has(id) && undoKeys.get(id) === req.body?.keys?.[id]) }
 app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), (id) => trash.restore(id)) }))
-app.post('/api/trash/delete', wrap(async (req) => { trashPerson(req); return eachTrashed(req.body?.all === true ? (await trash.list()).map((x) => x.id) : trashIds(req), (id) => trash.purge(id)) }))
+app.post('/api/trash/delete', wrap(async (req) => {
+  trashPerson(req)
+  const went = new Set() // (with one before it: a picture of a meeting deleted for good just now)
+  return eachTrashed(req.body?.all === true ? (await trash.list()).map((x) => x.id) : trashIds(req), async (id) => {
+    if (went.has(id)) return { id }
+    const r = await trash.purge(id)
+    for (const x of r.went) went.add(x)
+    return r
+  })
+}))
 // The list without each meeting's pictures and files (counts only): they can be long. keepDays: how
 // long a deleted one is kept in Recently Deleted (an older Bridge AI says none: it goes for good).
 // canDelete: whether the one asking may delete (deletePerson), for the page to say where it's done instead
@@ -5968,7 +5977,7 @@ app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ 
 // What a Reduce Size left when Bridge AI closed in the middle of one goes as it starts (none is under
 // way yet). A meeting with a video being made smaller isn't merged or separated meanwhile.
 meetShrink.tidy().catch(() => {})
-meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir) })
+meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir), manyPurged: (ids, dirs) => meetSmart.purged(ids, dirs) })
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes.
 trash.recover().catch((e) => console.log(`Recently Deleted: ${e.message}`))

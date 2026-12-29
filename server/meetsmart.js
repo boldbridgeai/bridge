@@ -551,6 +551,15 @@ export function forget(id, dir = null) {
     fs.renameSync(path.join(MANY_DIR, f), path.join(dir, 'many', f))
   }
 }
+// Deleted for good (ids): every one they were in, those waiting with another deleted meeting too (dirs:
+// where the deleted ones wait).
+export function purged(ids, dirs = []) {
+  for (const at of [MANY_DIR, ...dirs.map((d) => path.join(d, 'many'))]) {
+    let names = []
+    try { names = fs.readdirSync(at).filter((f) => f.endsWith('.json')) } catch { continue }
+    for (const f of names) if (readJSON(path.join(at, f))?.ids?.some((x) => ids.includes(x))) fs.rmSync(path.join(at, f), { force: true })
+  }
+}
 // Put back: each one all of whose meetings are here again, unless one was made for them meanwhile.
 // One with a meeting still in Recently Deleted goes on waiting, with that one.
 export function comeBack(dir) {

@@ -2808,8 +2808,18 @@ trash.register('meeting', {
     throw Object.assign(new Error(away.length ? `Restore the meetings in it first: ${away.join(', ')}.` : 'It can\'t be put back: fewer than two of its meetings are still here.'), { status: 409, code: 'parts' })
   },
   back: comeBack,
+  // Its pictures, files and videos deleted before it: they can't come back without it, and hold your notes.
+  // (Unless the same meeting is here again, from a backup, or waits a second time.)
+  owns: (e, x) => x.data.meeting === e.data.id && !readMeta(e.data.id) && !trash.find((y) => y.id !== e.id && y.kind === 'meeting' && y.data.id === e.data.id),
+  purged: (all) => forGood(all.map((e) => e.data.id)),
   view: (e) => ({ startedAt: e.data.startedAt || null, seconds: e.data.seconds || 0, ...(e.data.parts ? { parts: e.data.parts.length } : {}) }),
 })
+// Deleted for good: the Smart Summaries across meetings that name one go too, wherever they wait.
+function forGood(all) {
+  const waits = trash.waiting('meeting')
+  const ids = all.filter((id) => !readMeta(id) && !waits.some((e) => e.data.id === id))
+  if (ids.length) helpers.manyPurged?.(ids, waits.map(trash.folderOf))
+}
 // The meetings of a combined one that are here, and in no other.
 const free = (d) => partsOf({ parts: d.parts }).filter((p) => { const c = combinedOf(p); return !c || c.id === d.id })
 async function comeBack(e, dir) {

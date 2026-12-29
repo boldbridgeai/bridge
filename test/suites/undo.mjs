@@ -5,7 +5,8 @@
 // and Bridge AI Sync are told, a folder backup), then restored and compared file by file; in a
 // combined meeting, which it leaves, comes back into, or takes with it when it's one of two; a crash
 // at each step of deleting and of restoring; a move that fails, which deletes nothing; its id taken
-// meanwhile, which keeps both; 30 days passing. Who may: the app's window and a kept phone, never a
+// meanwhile, which keeps both; one deleted for good, with nothing of it left anywhere; no way to what's
+// there through Files, a Place or a link; 30 days passing. Who may: the app's window and a kept phone, never a
 // program with the key, a browser tab, an agent or a phone not kept. On the page: the note with
 // Undo, ⌘Z ten steps back across kinds and ⇧⌘Z again, a text field, a whiteboard and a terminal
 // keeping their own ⌘Z; Recently Deleted in Meetings and in Settings with Restore, Delete Now and
@@ -13,8 +14,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, spills, phoneFaults, asPerson, kitCookie, tapPlace, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, spills, phoneFaults, asPerson, kitCookie, tapPlace, rawFetch, ROOT, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, done } = checks('undo')
 const { b, which } = await browser()
@@ -333,6 +335,104 @@ try {
     fs.rmSync(saved, { force: true })
   })
 
+  // ---------- For good: nothing of it stays ----------
+  await part('For good', async () => {
+    const walk = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : [])) } catch { return [] } }
+    const holds = (at, re) => walk(at).filter((f) => { try { return re.test(fs.readFileSync(f, 'utf8')) } catch { return false } }).map((f) => path.relative(kit.data, f))
+    const MANY = path.join(kit.data, 'meeting-smart'), CACHE = path.join(kit.data, 'cache')
+    const goneIn = () => JSON.parse(fs.readFileSync(path.join(MEET, 'gone.json'), 'utf8'))
+    const mine = /quuxify|Zorblatt/i
+    const [A, B] = [await withThings('Zorblatt layoffs', 'We let the quuxify team go in March.'), await meeting('Another one', 'The wumpus clause.')]
+    fs.writeFileSync(path.join(dirOf(A), 'summary.md'), '## Summary\n- **quuxify** team goes.\n\n### Quuxify plan\n')
+    await api(`/meetings/${A}/notes`, { text: 'quuxify margin\n\n![cover](captures/c1.png)\n\nthe quuxify severance' }, 'PUT')
+    fs.mkdirSync(MANY, { recursive: true })
+    fs.writeFileSync(path.join(MANY, 'both.json'), JSON.stringify({ ids: [A, B], markdown: 'The quuxify team and the wumpus clause' }))
+    // Deleted before it: the other one (the summary of both waits with that), and all that was in it.
+    const kb = (await app(`/meetings/${B}`, null, 'DELETE')).kept
+    await settled(kb)
+    const out = [await app(`/meetings/${A}/captures/c1`, null, 'DELETE'), await app(`/meetings/${A}/links/l1`, null, 'DELETE'), await app(`/meetings/${A}/videos/1`, null, 'DELETE')].map((x) => x.kept)
+    await api('/meetings/insights?days=all')
+    ok(holds(CACHE, mine).length === 1 && holds(TRASH, mine).length >= 3 && fs.existsSync(path.join(TRASH, kb, 'many', 'both.json')), 'before: its words are in what Insights read, and wait with what was taken out of it', [holds(CACHE, mine), holds(TRASH, mine)])
+    let ka = (await app(`/meetings/${A}`, null, 'DELETE')).kept
+    await settled(ka)
+    ok(await until(() => !holds(CACHE, mine).length, 3000, 50), 'deleted: its words leave what Insights read then, not at the next look', holds(CACHE, mine))
+    ok(goneIn()[A]?.title === 'Zorblatt layoffs', 'Bridge AI Sync is told, by name while it can come back', goneIn()[A])
+    await app('/trash/restore', { ids: [ka] })
+    await api('/meetings/insights?days=all')
+    ok(holds(CACHE, mine).length === 1, 'restored: Insights reads it again', holds(CACHE, mine))
+    ka = (await app(`/meetings/${A}`, null, 'DELETE')).kept
+    await settled(ka)
+    const r = await app('/trash/delete', { ids: [ka, out[0]] })
+    await sleep(300)
+    ok(!holds(TRASH, mine).length && !entries().some((x) => x === ka || out.includes(x)), 'deleted for good: the picture, the file and the video taken out of it before go with it, and your notes in them', [holds(TRASH, mine), entries()])
+    ok(!holds(MANY, mine).length && !holds(TRASH, /both|"ids"/).length && entries().includes(kb), 'and the summary across meetings that names it, while the other meeting still waits', entries())
+    ok(r.failed.length === 0, 'with nothing said to have failed', r.failed)
+    ok(goneIn()[A] && !goneIn()[A].title && goneIn()[B]?.title === 'Another one', 'its name leaves what Bridge AI Sync is told: only that it went', goneIn())
+    ok(!holds(kit.data, mine).length, 'nowhere in the data folder is a word of it left', holds(kit.data, mine))
+    await app('/trash/restore', { ids: [kb] })
+    ok(fs.existsSync(dirOf(B)), 'the other one still comes back')
+  })
+
+  // ---------- Not through Files ----------
+  await part('Not through Files', async () => {
+    const id = await meeting('Private one', 'The gryphon clause.')
+    const k = (await app(`/meetings/${id}`, null, 'DELETE')).kept
+    await settled(k)
+    // A program with the key makes itself a browser tab.
+    const hop = await rawFetch((await api('/browser-link', {})).url, { redirect: 'manual' })
+    const cookie = String(hop.headers.get('set-cookie') || '').split(';')[0]
+    const tab = async (p, body, method = body ? 'POST' : 'GET') => { const r = await rawFetch(`${kit.url}/api${p}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, text: (await r.text()).slice(0, 5000) } }
+    const work = path.join(kit.home, 'Work'), link = path.join(kit.home, 'Shortcut'), later = path.join(kit.home, 'Later')
+    for (const d of [work, later]) fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(work, 'Plan.md'), 'A plan')
+    fs.symlinkSync(kit.data, link, 'junction')
+    const other = kit.data.replace(/[^/\\]+$/, (x) => x.toUpperCase())
+    const spelled = [kit.data, MEET, TRASH, path.join(link, 'meetings'), `${work}/../../${path.relative(path.dirname(kit.home), MEET).split(path.sep).join('/')}`,
+      ...(other !== kit.data && fs.existsSync(other) ? [other, path.join(other, 'Meetings')] : []),
+      ...(process.platform === 'darwin' ? [path.join('/System/Volumes/Data', fs.realpathSync(MEET))] : [])]
+    const said = []
+    for (const p of spelled) said.push([p, await tab('/places', { path: p })])
+    ok(said.every(([, x]) => x.status >= 400 && /Bridge AI's own folder/.test(x.text)), `a Place can't be Bridge AI's own folder or in it, however it's spelled (${spelled.length} ways)`, said.filter(([, x]) => !(x.status >= 400 && /own folder/.test(x.text))))
+    const [p1, p2] = [await tab('/places', { path: work }), await tab('/places', { path: later })].map((x) => JSON.parse(x.text).place?.id)
+    const at = (x) => `/agents/${encodeURIComponent(`place:${x}`)}`
+    ok(/A plan/.test((await tab(`${at(p1)}/file?path=Plan.md`)).text), 'any other folder still can')
+    fs.rmdirSync(later); fs.symlinkSync(MEET, later, 'junction')
+    const swapped = await tab(`${at(p2)}/file?path=${encodeURIComponent(`.trash/${k}/meeting/transcript.jsonl`)}`)
+    ok(swapped.status >= 400 && !/gryphon/.test(swapped.text), 'nor one made a link to it since', swapped)
+    // One somebody has already.
+    const file = path.join(kit.data, 'places.json')
+    fs.writeFileSync(file, JSON.stringify({ places: [...JSON.parse(fs.readFileSync(file, 'utf8')).places, { id: 'feedbeef', path: MEET, name: 'meetings', addedAt: new Date().toISOString() }] }))
+    await kit.restart()
+    const had = [await tab(`${at('feedbeef')}/files`), await tab(`${at('feedbeef')}/file?path=${encodeURIComponent(`.trash/${k}/meeting/transcript.jsonl`)}`), await tab(`${at('feedbeef')}/fileop`, { op: 'rename', path: `.trash/${k}`, name: 'gone-from-the-list' })]
+    ok(had.every((x) => x.status >= 400 && /Bridge AI's own folder/.test(x.text) && !/gryphon/.test(x.text)), 'one there already stops working, and says why', had)
+    ok(/feedbeef/.test((await tab('/places')).text) && (await tab('/places/feedbeef', null, 'DELETE')).status === 200 && !/feedbeef/.test((await tab('/places')).text), 'and can be taken out of Files')
+    ok((await bin()).some((x) => x.id === k), 'what was deleted is still there to restore')
+    // Linked to a meeting by its path, which a page can then download.
+    const C = await meeting('Still here')
+    const l = await tab(`/meetings/${C}/links`, { path: path.join(TRASH, k, 'meeting', 'transcript.jsonl') })
+    ok(l.status >= 400 && /Recently Deleted/.test(l.text) && !metaOf(C).links?.length, 'nor linked to another meeting, to be read from there', l)
+    // Files itself, with an agent working in Bridge AI's folder.
+    const js = `import * as f from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'files.js')).href)}
+      const [data, k, sys] = process.argv.slice(1); const out = {}
+      const t = async (n, fn) => { try { out[n] = { ok: await fn() } } catch (e) { out[n] = { code: e.code || null, why: e.message } } }
+      await t('list', () => f.listDir(data, 'meetings/.trash', { showHidden: true }))
+      await t('read', () => f.readFile(data + '/meetings', '.trash/' + k + '/meeting/transcript.jsonl'))
+      await t('in', () => f.readFile(data + '/meetings/.trash', k + '/meeting/transcript.jsonl'))
+      await t('rename', () => f.rename(data, 'meetings/.trash', 'x'))
+      await t('above', () => f.rename(data, 'meetings', 'x'))
+      await t('copy', () => f.duplicate(data, 'meetings'))
+      await t('send', () => f.copyList(data, 'meetings'))
+      if (sys) await t('sys', () => f.readFile('/', sys + '/config.json'))
+      await t('own', () => f.listDir(data, 'meetings').then((x) => x.entries.length > 0))
+      console.log(JSON.stringify(out)); process.exit(0)`
+    const run = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', js, kit.data, k, process.platform === 'darwin' ? path.join('System/Volumes/Data', fs.realpathSync(kit.data)) : ''], { encoding: 'utf8', env: { ...process.env, HOME: kit.home, BRIDGE_HOME: kit.data, NODE_OPTIONS: '' } }).trim().split('\n').pop())
+    const { own, ...no } = run
+    ok(own?.ok === true && Object.values(no).every((x) => x.code === 'keptOut'), 'nor by Files, whatever folder it opens: read, renamed or copied', run)
+    ok(fs.existsSync(path.join(TRASH, k, 'meeting', 'transcript.jsonl')) && !fs.existsSync(path.join(kit.data, 'meetings copy')), 'all of it where it was')
+    fs.unlinkSync(later); fs.unlinkSync(link)
+    await app('/trash/delete', { all: true })
+  })
+
   // ---------- 30 days ----------
   await part('30 days', async () => {
     // (The app's own window, by a header that has no time in it: the server's clock is weeks ahead.)
@@ -342,6 +442,8 @@ try {
     const [A, B] = [await meeting('Old one', 'Long ago.'), await meeting('Newer one', 'Not so long ago.')]
     const k1 = (await app(`/meetings/${A}`, null, 'DELETE')).kept
     await settled(k1)
+    const nameIn = (id) => JSON.parse(fs.readFileSync(path.join(MEET, 'gone.json'), 'utf8'))[id]?.title
+    ok(nameIn(A) === 'Old one', 'its name is with Bridge AI Sync\'s list while it waits', nameIn(A))
     fs.writeFileSync(clock, String(20 * 864e5)); await sleep(200)
     const k2 = (await app(`/meetings/${B}`, null, 'DELETE')).kept
     await settled(k2)
@@ -351,6 +453,7 @@ try {
     fs.writeFileSync(clock, String(30.1 * 864e5)); await sleep(200)
     await kit.restart()
     ok(await until(() => !entries().includes(k1), 5000, 100) && (await bin()).map((x) => x.id).join() === k2, 'past 30 days the first is gone by itself, and the newer one stays', await bin())
+    ok(await until(() => !nameIn(A), 3000, 60) && nameIn(B) === 'Newer one', 'and its name with it', [nameIn(A), nameIn(B)])
     await app('/trash/delete', { all: true })
     } finally { fs.writeFileSync(clock, '0'); await sleep(200); await kit.restart() }
   })
@@ -477,6 +580,7 @@ try {
     const at0 = await now.boundingBox(), kept0 = (await bin()).length
     await now.click()
     ok(await reads(/^Delete for Good$/) && JSON.stringify(await now.boundingBox()) === JSON.stringify(at0) && /for good/.test(await now.getAttribute('aria-label')), 'Delete Now, pressed once: Delete for Good in the same place, the same size', [at0, await now.boundingBox(), await now.innerText()])
+    ok(await p.locator('.rd-row', { hasText: 'Interview' }).getByText('Notes you saved to your notes folder stay.').isVisible().catch(() => false), 'and that notes saved to your notes folder stay')
     await shot(p, `${tag}undo-sure`)
     await p.locator('.rd-head p').click()
     ok(await reads(/^Delete Now$/), 'a press elsewhere puts it back')
@@ -504,6 +608,8 @@ try {
     await shot(p, `${tag}undo-settings`)
     await inSet.locator('.rd-all').click()
     ok(/Delete all 2 for good\?/.test(await p.locator('.mt-dialog').innerText()) && /can't be undone/.test(await p.locator('.mt-dialog').innerText()), 'Delete All Now asks once')
+    ok(/Notes you saved to your notes folder stay\./.test(await p.locator('.mt-dialog').innerText()), 'and says the same of saved notes')
+    await shot(p, `${tag}undo-all`)
     await p.locator('.mt-dialog .btn.danger').click()
     ok(await until(() => !entries().length, 6000, 60) && await inSet.locator('.rd-none').waitFor({ timeout: 5000 }).then(() => true, () => false), 'then it is empty')
     ok(errors.length === 0, 'no errors on the page', errors)
