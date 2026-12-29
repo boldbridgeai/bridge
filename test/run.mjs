@@ -391,6 +391,8 @@ const SUITES = [
   // Every route that answers, allows, sends or approves for you waits while an agent has the screen.
   { name: 'agent-hold', build: null, covers: [/^server\/.*\.js$/, /^shared\/cloud\/.*\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },
+  // Each file the app's main process loads is in the packed app.
+  { name: 'packed', build: null, covers: [/^desktop\/[^/]+\.(js|json|html)$/] },
   // Enter in a message box: the rule (src/enter.js), and that every box that sends on Enter takes it from there.
   { name: 'smart-enter', build: null, covers: [/^src\/enter\.js$/, /^src\/components\/.*\.jsx$/] },
   { name: 'float-card-window', build: 'dist', covers: [/^desktop\/(floatfit|floatshare|main|preload|package)\.js(on)?$/, /^src\/components\/meetings\/(FloatCard|prep|recording|assist)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/i18n\//, /^src\/styles\.css$/, /^test\/stand-ins\/float-window\.cjs$/] },

@@ -45,6 +45,7 @@
 //                        looked through for those bytes (as they are, and in base64, base64url and
 //                        hex); GET /_test/state's watched says how many messages and bytes were
 //                        looked through and how many had each label's. /_test/watch alone: none
+//   GET  /_test/state?by=<ms>   by: the bytes that had gone to the phones by then, since counting began
 //   GET  /_test/state    how many computers and phones are connected, the phones' messages each way
 //                        (up, down and their bytes) and the bytes of the page's files (page), and
 //                        each of the phone page's own files asked for (asked: its path, when, and
@@ -156,7 +157,8 @@ const resent = (host) => {
   return Math.max(200, 4 * net.ms)
 }
 // Phones' messages only: to the phone (down) and from it (up).
-function count(end, way, m) { if (isHost(end)) return; sent[way]++; sent[`${way}Bytes`] += size(m) }
+const went = [] // { at, bytes }: to the phones, since counting began
+function count(end, way, m) { if (isHost(end)) return; sent[way]++; sent[`${way}Bytes`] += size(m); if (way === 'down') went.push({ at: Date.now(), bytes: size(m) }) }
 function look(m) {
   if (!needles.length) return
   const b = typeof m === 'string' ? Buffer.from(m) : Buffer.from(ArrayBuffer.isView(m) ? new Uint8Array(m.buffer, m.byteOffset, m.byteLength) : new Uint8Array(m))
@@ -254,7 +256,7 @@ const server = http.createServer(async (req, res) => {
     else if (what.startsWith('tamper')) tamper = Object.fromEntries(new URL(req.url, 'http://x').searchParams)
     else if (what.startsWith('forge')) { const q = new URL(req.url, 'http://x').searchParams; forge = { as: q.get('as') || 'refuse', why: q.get('why') || 'not-paired' } }
     else if (what === 'honest') { tamper = null; forge = null }
-    else if (what === 'count') Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 })
+    else if (what === 'count') { went.length = 0; Object.assign(sent, { up: 0, down: 0, upBytes: 0, downBytes: 0, page: 0, lost: 0 }) }
     else if (what.startsWith('watch')) {
       const q = new URL(req.url, 'http://x').searchParams
       const raw = q.get('for') ? Buffer.from(q.get('for'), 'base64url') : null
@@ -263,7 +265,8 @@ const server = http.createServer(async (req, res) => {
     }
     else if (what.startsWith('drop')) { const phones = what === 'drop?who=phones'; for (const w of sockets) if (!phones || !isHost(w)) try { w.real?.terminate() } catch { /* gone */ } }
     res.setHeader('content-type', 'application/json')
-    return res.end(JSON.stringify({ frozen, net, sent, watched, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
+    const by = Number(new URL(req.url, 'http://x').searchParams.get('by')) || 0
+    return res.end(JSON.stringify({ ...(by ? { by: went.reduce((n, x) => n + (x.at <= by ? x.bytes : 0), 0) } : {}), frozen, net, sent, watched, computers: ctx.getWebSockets('host').length, phones: ctx.getWebSockets('phone').length, asked }))
   }
   await serve(req, res, env, port)
 })

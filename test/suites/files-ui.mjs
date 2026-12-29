@@ -781,7 +781,7 @@ try {
   await part('a deep folder\'s path', async () => {
     // Six folders down, long names: the one you're in shows whole at the bar's end, the ones above
     // cut to fit (the bar showed its start, the folder you're in out of sight past its right edge).
-    for (const width of [1440, 950]) {
+    for (const width of [1440, 1100, 950]) {
       const o = await page(b, desk.url, { width, store: { 'cc-mtab': 'studio', 'cc-ws': { tabs: ['view:studio'], active: 'view:studio', side: null, split: false, group: 'main' }, 'cc-fx-view': 'list', 'cc-fx-where:here': { root: 'home', path: DEEP } } })
       await o.p.locator('.fx-row[data-name="leaf.txt"]').waitFor({ timeout: 15000 })
       await sleep(300)

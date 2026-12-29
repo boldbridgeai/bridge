@@ -23,6 +23,9 @@
 //   tries the top bar says a part didn't load, with Reload; asked for on, at most 5 s apart while
 //   it's on the screen, it opens within seconds of its code coming (it could be 30 s), and that
 //   goes. A page not on the screen asks less often, but at once when the live feed is back.
+//   On a phone, what opens over the page (New Agent, search, a sign-in) isn't in its first open:
+//   pressed before its code is here, or with the link gone, it says it's opening, with Cancel, and
+//   opens by itself once it comes.
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, startKit, startRelay, checks, until, browser, page, shot, tapPlace, noServiceWorker, phoneNotes, phoneSaw, withoutLinkDrop } from '../lib/harness.mjs'
@@ -268,6 +271,52 @@ try {
   await wide.p.evaluate(() => window.__shown(true))
   ok(!withoutLinkDrop(wide.errors).length, 'no page errors on the computer', wide.errors)
   await wide.ctx.close()
+
+  // ---------- On a phone: what opens over the page, its code not here yet ----------
+  // New Agent, search, a sign-in: no part of a phone's first open, fetched once it's at rest. Pressed
+  // before then, or with the link gone, each says it's opening, with a way out, and opens when it comes.
+  const late = { NewAgent: {}, SignInSheet: {} }
+  for (const x of Object.values(late)) { x.asked = 0; x.how = 'hold'; x.held = new Promise((go) => { x.let = go }) }
+  const small = await page(b, kit.url, {
+    phone: true,
+    before: async (c) => {
+      await noServiceWorker(c)
+      for (const [name, x] of Object.entries(late)) {
+        await c.route(fileOf(name), async (r) => { x.asked++; if (x.how === 'away') return r.abort(); await x.held; return x.how === 'away' ? r.abort() : r.fallback() })
+      }
+    },
+  })
+  await small.p.waitForSelector('.tabbar button', { timeout: 20000 })
+  const fire = (name, detail) => small.p.evaluate(([n, d]) => window.dispatchEvent(new CustomEvent(n, { detail: d })), [name, detail])
+  const coming = small.p.locator('.part-coming')
+  const broken = () => small.p.locator('.crash, .crash-screen').count()
+  // Slow: said, and Cancel puts it away for good (it doesn't come up later by itself).
+  await fire('bridge-new-agent', {})
+  const slow = await until(async () => /Opening…\s*Cancel/.test(await coming.innerText().catch(() => '')), 5000, 50)
+  if (slow) await shot(small.p, `${tag}lazy-retry-opening-phone`)
+  await coming.getByRole('button', { name: 'Cancel' }).click({ timeout: 3000 }).catch(() => {})
+  const gone = await until(async () => !(await coming.count()), 3000, 50)
+  late.NewAgent.let()
+  await small.p.waitForTimeout(800)
+  const dialog = small.p.locator('.modal', { has: small.p.getByText('New Agent', { exact: true }) }).first()
+  ok(!!slow && !!gone && !(await small.p.locator('.modal').count()), "a phone: New Agent pressed before its code is here: it says it's opening, with Cancel, which puts it away for good", { slow, gone, asked: late.NewAgent.asked })
+  await fire('bridge-new-agent', {})
+  ok(!!(await until(() => small.p.locator('.modal:not(.part-coming)').count(), 8000, 50)) && !(await coming.count()), 'and pressed again, it opens', { dialog: await dialog.count(), late: await coming.count() })
+  // Gone: it goes on saying so, nothing is broken, and it opens by itself once its code can come.
+  const sheet = late.SignInSheet
+  sheet.how = 'away'
+  sheet.let()
+  await small.p.keyboard.press('Escape')
+  await small.p.reload()
+  await small.p.waitForSelector('.tabbar button', { timeout: 20000 })
+  await fire('bridge-sign-in', { kind: 'claude' })
+  const tried = await until(() => sheet.asked >= 3, 15000, 100)
+  const waits = /Opening…\s*Cancel/.test(await coming.innerText().catch(() => ''))
+  sheet.how = 'let'
+  const opens = await until(async () => !(await coming.count()) && await small.p.locator('.modal, .sheet').first().isVisible(), 12000, 100)
+  ok(!!tried && waits && !!opens && !(await broken()), "a phone: a sign-in pressed with the link gone: it goes on saying it's opening, and opens by itself once its code can come", { asked: sheet.asked, waits, opens, broken: await broken(), text: (await small.p.locator('body').innerText()).slice(0, 200) })
+  ok(!withoutLinkDrop(small.errors).length, 'no page errors there', small.errors)
+  await small.ctx.close()
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-2000))

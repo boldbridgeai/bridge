@@ -20,7 +20,7 @@ import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, TEST, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('rail-ui')
-const kit = await startKit('rail-ui')
+const kit = await startKit('rail-ui', { window: true })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
@@ -125,7 +125,8 @@ try {
   // Every Beta Feature on, as the owner has it (and Home in the sidebar, as for everyone), and a space with an agent in
   // it under Spaces.
   const trials = [...fs.readFileSync(path.join(ROOT, 'src', 'trials.js'), 'utf8').matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1])
-  await kit.api('/settings', { trials: Object.fromEntries(trials.map((x) => [x, true])), home: { on: true } }, 'PATCH')
+  // (As the person at the app's own window: Ask From Any App is turned on only from there.)
+  await kit.you('/settings', { trials: Object.fromEntries(trials.map((x) => [x, true])), home: { on: true } }, 'PATCH')
   const work = path.join(kit.home, 'code', 'bit')
   fs.mkdirSync(work, { recursive: true })
   await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Payments', newSpace: 'BIT', prompt: 'idle' })
