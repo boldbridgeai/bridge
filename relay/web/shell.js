@@ -720,10 +720,17 @@ function activity(agents, view) {
 
 // The lock screen card was tapped: show that agent.
 let openOnLoad = null
+let talkOnLoad = false
 window.bridgeOpenAgent = (paneId) => {
   const w = appShown && $('app').contentWindow
   if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
   else openOnLoad = paneId
+}
+// Talk, listening at once (bridgeai://talk: a widget, the lock screen, a shortcut).
+window.bridgeOpenTalk = () => {
+  const w = appShown && $('app').contentWindow
+  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-talk'))
+  else talkOnLoad = true
 }
 
 // ---------- the link ----------
@@ -1139,6 +1146,7 @@ async function onData(buf) {
     try { done = await phoneFinish(state, paired.device, msg, { hostKey: paired.hostKey, pair }) } catch (e) { return refused(paired.hostKey ? 'not-checked' : e.message) }
     clearTimeout(helloTimer)
     session = done.session
+    linkChanged()
     // First, sealed: what this phone says about itself (the computer believes nothing in the clear).
     send(K.ABOUT, 0, { name: deviceName() }).catch(() => {})
     answers = msg.ping === 1
@@ -1405,8 +1413,12 @@ function movedAway(m) {
   $('pair-again').hidden = false
 }
 
+// Whether the computer can be reached, for what's going on in Bridge AI's page (a conversation: src/voice/link.js).
+const linkSubs = new Set()
+function linkChanged() { for (const f of [...linkSubs]) try { f() } catch { linkSubs.delete(f) /* its page is gone */ } }
 function dropSession(msg) {
   session = null
+  linkChanged()
   waiting = null
   clearTimeout(holding)
   holding = null
@@ -1762,6 +1774,8 @@ const computersApi = {
 }
 window.bridgeRelay = {
   WebSocket: RelaySocket,
+  // up(): connected to it now. ask(): it seems to have gone quiet, so it's asked now, not in a while.
+  link: { up: () => !!session, ask: () => askComputer(), subscribe: (f) => { linkSubs.add(f); return () => linkSubs.delete(f) } },
   activity,
   unpair: async () => { await pairing.del(); await offline.clear(); reloadPage() },
   // What this phone sent while the computer was offline, and how each is doing (offline.js).
@@ -1928,8 +1942,9 @@ function showApp() {
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
-  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : `/${location.search}`
+  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
   openOnLoad = null
+  talkOnLoad = false
   const n = ++shown
   const load = () => {
     if (!appShown || n !== shown) return

@@ -66,6 +66,7 @@ export async function startPcm(stream, { onLevel, onPcm, every = 0 } = {}) {
   await addWorklet(ctx)
   const node = new AudioWorkletNode(ctx, 'bridge-pcm', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
   const chunks = []
+  let next = null // who has it from here on (handTo)
   let flushed = null
   let heard
   const sounding = new Promise((resolve) => { heard = resolve })
@@ -77,7 +78,7 @@ export async function startPcm(stream, { onLevel, onPcm, every = 0 } = {}) {
       levelAt = now
       onLevel?.(e.data.level)
     }
-    else if (e.data.pcm) { const c = new Int16Array(e.data.pcm); chunks.push(c); onPcm?.(c) }
+    else if (e.data.pcm) { const c = new Int16Array(e.data.pcm); if (next) { next(c); return } chunks.push(c); onPcm?.(c) }
     else if (e.data.flushed) flushed?.(e.data.flushed)
   }
   input.connect(node)
@@ -95,6 +96,17 @@ export async function startPcm(stream, { onLevel, onPcm, every = 0 } = {}) {
   }
   return {
     sounding,
+    track: stream.getAudioTracks()[0] || null,
+    // Listened to on and on by another (Talk's conversation, voice/converse.js): what's been heard so far, then
+    // each piece as it comes, `samples` at a time. Nothing is kept here from then on; cancel() still ends it.
+    handTo(fn, samples) {
+      onLevel = null
+      clearInterval(tick)
+      for (const c of chunks.splice(0)) fn(c)
+      next = fn
+      node.port.postMessage({ every: samples })
+      node.port.postMessage('flush')
+    },
     get seconds() { return (performance.now() - started) / 1000 },
     async stop() {
       if (done) return new Int16Array(0)

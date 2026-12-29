@@ -123,8 +123,8 @@ export default function Voice() {
   )
 }
 
-// Settings › Meetings & Voice › Spoken Answers (speaking): Talk to Chief of Staff (its key, listening
-// for a follow-up, reports said aloud: voice/talk.js), then the voice that reads its answers aloud,
+// Settings › Meetings & Voice › Spoken Answers (speaking): Talk to Chief of Staff (its key, conversations,
+// reports said aloud: voice/talk.js), then the voice that reads its answers aloud,
 // where a robotic one is swapped for a natural one.
 export function Spoken() {
   return <div className="st-sections st-spoken"><Talk /><div data-setting="spoken-answers"><SpokenAnswers /></div></div>
@@ -156,19 +156,19 @@ function Talk() {
     <section className="st-sec st-talk" data-setting="talk">
       <SaveNote note={note} />
       <h4>{t('Talk to Chief of Staff')}</h4>
-      <p className="muted small">{touch ? t('Hold the Chief tab, or Talk on Home or in the Chief of Staff\'s chat, and say what you need. Your Chief of Staff answers out loud.') : t('Hold Talk in the top bar, or the Talk key anywhere in Bridge AI, and say what you need. Your Chief of Staff answers out loud.')} <More>{t('It hears what you say on this computer, as dictation does, and is told what your agents are doing, so it answers at once. Work it gives an agent while you talk is said first and waits a moment, with Stop and Send now. Nothing new leaves this computer: the voice is this device\'s own or the natural voice your computer makes. On a phone, hold the Chief tab.')}</More></p>
+      <p className="muted small">{touch ? t('Tap Talk at the top of any tab and say what you need. Your Chief of Staff answers out loud. Hold the Chief tab to ask one thing.') : t('Tap Talk in the top bar, or the Talk key anywhere in Bridge AI, and say what you need. Your Chief of Staff answers out loud. Hold it to ask one thing.')} <More>{t('It hears what you say on this computer, as dictation does, and is told what your agents are doing, so it answers at once. Work it gives an agent while you talk is said first and waits a moment, with Stop and Send now. Nothing new leaves this computer: the voice is this device\'s own or the natural voice your computer makes.')}</More></p>
       {!touch && c && (
         <div className="st-dict-opts" data-setting="talk-key">
           <KeyPicker value={value} usual={TALK_KEY} canOff status={status} clash={value && CLASH[c.clash] ? t(CLASH[c.clash], { key: label }) : null} background={typeof talk.background === 'boolean' ? talk.background : c.background === true} feature="talk" appKeys={!!desktopApp()?.talkKey}
             onChange={set} refresh={() => keyStatus()} retry={() => keyStatus('retry')} words={{
-              hold: t('Hold {key} in any app and talk: your Chief of Staff answers out loud, and you stay where you are.', { key: label }),
+              hold: talk.follow !== false ? t('Tap {key} in any app and just talk, or hold it to ask one thing. Your Chief of Staff answers out loud, and you stay where you are.', { key: label }) : t('Hold {key} in any app and talk: your Chief of Staff answers out loud, and you stay where you are.', { key: label }),
               tap: t('Tap {key} in any app to start talking, and again when you\'re done. Your Chief of Staff answers out loud, and you stay where you are.', { key: label }),
               altgr: t('Right Alt is AltGr on many keyboards: a character typed with it isn\'t taken for talking.'),
             }} />
         </div>
       )}
       <label className="st-check" data-setting="talk-follow"><input type="checkbox" checked={talk.follow !== false} onChange={(e) => set({ follow: e.target.checked })} />
-        <span><b>{t('Listen for a follow-up')}</b> <span className="muted small">{t('After an answer, it listens a few seconds more, so you can just keep talking. Say "that\'s all" or "thanks" to end.')}</span></span></label>
+        <span><b>{t('Conversations')}</b> <span className="muted small">{t('Tap Talk once and talk back and forth, breaking in whenever you like. The microphone stays on until you say "that\'s all" or "thanks", press End, or it\'s been quiet for a minute. Off, a tap asks one thing.')}</span></span></label>
       <label className="st-check" data-setting="talk-reports"><input type="checkbox" checked={talk.reports !== false} onChange={(e) => set({ reports: e.target.checked })} />
         <span><b>{t('Say reports aloud')}</b> <span className="muted small">{t('While you\'re talking, and for a few minutes after, it tells you out loud when work it handed out finishes or gets stuck. Otherwise you get a notification.')}</span></span></label>
     </section>

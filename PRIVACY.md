@@ -283,6 +283,29 @@ Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for 
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
 NG on your computer.
 
+Tapping Talk opens a conversation, and the microphone of the device you tapped it on stays on until it ends:
+you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and
+gets no yes (after five minutes in which you haven't answered it or touched anything, or fifteen in
+all). Holding Talk listens only while you hold it. While the microphone is on, Bridge AI shows it: on
+Talk's card or screen, on Talk in the top bar, and, in the desktop app with another app in front, on a small card over
+that app; where that card can't be shown, a conversation doesn't open there or stops listening. The
+microphone is off while a meeting is being recorded, while you dictate, or while Talk is held on another of your
+devices, as far as this computer knows of them, and a new conversation ends the one before it.
+
+What the microphone hears in a conversation goes to your computer as you say it (from a phone,
+end-to-end encrypted) and is turned into text there, by the speech model on it, never by a speech
+service. That's everything said near it, not only by you: Bridge AI leaves out its own voice, and voices
+much quieter than yours, which aren't turned into text at all, but it can't tell another person as close as
+you from you. The sound is held in memory for the turn and let go of; it's kept only if you keep recordings of
+your dictations (below), and the words of each turn are kept in Dictations, as a dictation's are.
+
+The words go to the Chief of Staff's own provider. When the Chief of Staff runs on Claude Code, a small Claude model on the same
+account is asked first, with the same summary and what was said earlier in the conversation, in a process of its own with
+no tools that keeps nothing on disk. It's asked at a pause that sounds like the end of what you're saying,
+so now and then before you've finished. When the Chief of Staff runs on anything else, or a model on this computer,
+there's no such model: your words go only to the Chief of Staff. This computer's log has how long each answer took, never
+the words.
+
 Ask From Any App (a beta feature, off until you turn it on) reads what's open and selected in the
 app you're in when you press its key there, on your computer: the app and its window's title, a
 browser's page, the file it has open and the text selected (on a Mac through Accessibility for
@@ -1192,8 +1215,9 @@ and, through it, end to end to your computer. Tools on the phone (below) send no
   you send it or let it go, and deleted then (or after a day). Sent, it goes end-to-end encrypted to
   the computer you pick, into its Bridge AI Inbox (in the home folder there) or the folder you pick,
   for a tool or Chief of Staff there if you ask. Nothing is sent anywhere else.
-- **Microphone**: only while you dictate a message, record a voice note or take notes in a
-  meeting. The sound goes end-to-end encrypted to your computer, which turns it into text there
+- **Microphone**: only while you dictate a message, record a voice note, take notes in a
+  meeting or talk to the Chief of Staff. A conversation (Talk, tapped) keeps it on until you end it, or it
+  ends by itself, as above, with Talk's screen or its bar showing that it's on. The sound goes end-to-end encrypted to your computer, which turns it into text there
   (or, for a meeting, with the speech service you picked on it). The phone asks for the microphone
   the first time you use one of them.
 - **AI providers**: what you send an agent from the phone, and what AI Assist works on there, goes on

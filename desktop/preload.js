@@ -229,6 +229,9 @@ if (!own) {
   // is heard till it's done.
   talkKey: (op) => ipcRenderer.invoke('bridge:talk-key', { op: op === 'look' || op === 'retry' ? op : 'status' }),
   restKeys: (on) => ipcRenderer.invoke('bridge:keys-rest', on === true),
+  // Talk over other apps (desktop/talkcard.js): what its small card shows, from the main window (null: nothing any
+  // more), answered with { seen }; from the card, what was pressed ({ do: 'end' | 'stop' | 'stay', id }), or its height.
+  talkCard: (o) => ipcRenderer.invoke('bridge:talk-card', o && typeof o === 'object' ? o : null),
   hudReady: () => ipcRenderer.invoke('bridge:hud-ready'),
   hudSize: (w, h) => ipcRenderer.send('bridge:hud-size', w, h),
   hudPhase: (phase) => ipcRenderer.send('bridge:hud-phase', String(phase)),

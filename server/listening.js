@@ -4,19 +4,21 @@
 const STALE_MS = 10_000 // a page that went away without a word (it says so again every four seconds)
 
 export function makeListening({ meeting = () => null, changed = () => {}, now = Date.now } = {}) {
-  const pages = new Map() // id -> when it last said so
+  const pages = new Map() // id -> { at (when it last said so), what }
   let told = null
   const what = () => {
-    for (const [id, at] of pages) if (now() - at > STALE_MS) pages.delete(id)
-    return meeting()?.status === 'recording' ? 'meeting' : pages.size ? 'dictation' : null
+    for (const [id, p] of pages) if (now() - p.at > STALE_MS) pages.delete(id)
+    return meeting()?.status === 'recording' ? 'meeting' : [...pages.values()].at(-1)?.what || null
   }
   const look = () => { const w = what(); if (w !== told) { told = w; changed(w) } return w }
   return {
     now: what,
+    by: () => { const w = what(); return w && w !== 'meeting' ? [...pages.keys()].at(-1) : null },
     look, // (asked every second: a meeting started or stopped, a page gone)
-    dictating(id, on) {
+    dictating(id, on, kind = 'dictation') {
       if (!/^[\w-]{6,64}$/.test(String(id || ''))) throw Object.assign(new Error('Which page?'), { status: 400 })
-      if (on) { pages.set(id, now()); if (pages.size > 50) pages.delete(pages.keys().next().value) } else pages.delete(id)
+      look()
+      if (!on) pages.delete(id); else if (pages.has(id) || pages.size < 50) pages.set(id, { at: now(), what: kind === 'talk' ? 'talk' : 'dictation' }) // (never one forgotten for another)
       return look()
     },
   }

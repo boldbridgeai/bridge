@@ -14,7 +14,10 @@ class Pcm extends AudioWorkletProcessor {
     this.acc = 0
     this.cnt = 0
     this.pos = 0
-    this.port.onmessage = (e) => { const f = e.data === 'flush' || e.data?.flush; if (f) { this.send(); this.port.postMessage({ flushed: f }) } }
+    // How many samples go at once: a second's, or fewer for one who listens as it comes ({ every }), sent from
+    // here, as a page's own timers slow down once it's behind another window.
+    this.every = this.buf.length
+    this.port.onmessage = (e) => { if (e.data?.every) { this.every = Math.min(this.buf.length, e.data.every); return } const f = e.data === 'flush' || e.data?.flush; if (f) { this.send(); this.port.postMessage({ flushed: f }) } }
   }
   send() {
     if (!this.n) return
@@ -24,7 +27,7 @@ class Pcm extends AudioWorkletProcessor {
   }
   put(v) {
     this.buf[this.n++] = v < 0 ? v * 0x8000 : v * 0x7fff
-    if (this.n === this.buf.length) this.send()
+    if (this.n >= this.every) this.send()
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0]
