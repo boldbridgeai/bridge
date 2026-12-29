@@ -133,7 +133,8 @@ function aloud(what, opts) {
   return true
 }
 function canSay() {
-  if (inMeeting() || elsewhere || quiet()) return false
+  // (Talk held somewhere from before this conversation gives way to it, or its page has gone without a word.)
+  if (inMeeting() || (elsewhere && !(conv && talkWas)) || quiet()) return false
   const m = micState()
   return m.target?.auto || (m.phase !== 'opening' && m.phase !== 'listening')
 }
