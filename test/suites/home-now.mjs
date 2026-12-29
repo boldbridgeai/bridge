@@ -14,7 +14,7 @@
 //   the order or size of the other tiles; the phone shows the same.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, phoneFaults, IS_MAC, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, press, browser, page, shot, changeAnswer, noServiceWorker, phoneFaults, IS_MAC, TEST } from '../lib/harness.mjs'
 import { nowOf, SOON, STUCK } from '../../shared/now.js'
 
 const { ok, done } = checks('home-now')
@@ -205,7 +205,7 @@ try {
     await p2.waitForSelector('[data-tile="now"] [data-now="stuck"]', { timeout: 30000 })
     const text = await p2.locator('[data-tile="now"] .ht-b').innerText()
     ok(/Waiting on you for 1[12] min/.test(text) && /Yes/.test(text), 'an agent stopped on you: its question, answered right in Now', text)
-    await p2.locator('[data-tile="now"] button', { hasText: /^Yes/ }).first().click()
+    await press(p2.locator('[data-tile="now"] button', { hasText: /^Yes/ }).first())
     ok(!!(await until(async () => !stuckOf((await kit.api('/home')).items), 20000)), 'Yes answers it, there')
     await ctx2.close()
   })

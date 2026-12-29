@@ -38,7 +38,7 @@
 // test, both servers and every page from then (testClock in the harness).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, testClock, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, press, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, testClock, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('home')
 const clock = testClock()
@@ -436,7 +436,8 @@ try {
     await taskCard.locator('button', { hasText: 'Send' }).click()
     ok(!!(await until(async () => /chief of staff isn't running/i.test(await hm.locator('.hm-toast').innerText().catch(() => '')), 6000)), "a reply with no Chief of Staff running says it isn't", await hm.locator('.hm-toast').innerText().catch(() => ''))
     // Yes, right there: the agent gets it and goes on.
-    await ask.locator('button', { hasText: 'Yes' }).click()
+    // (Pressed once it's still: the line that says why has just moved it down.)
+    await press(ask.locator('button', { hasText: 'Yes' }))
     ok(!!(await until(async () => !(await hm.locator('.ny-item.t-permission').count()) && /2 things need you/.test(await hm.innerText()), 15000)), 'Yes answers the agent in place, and it leaves the list', await hm.innerText().catch(() => ''))
     // To Chief of Staff: the meeting's two action items go on its list.
     // (On a computer, what you'd do with a row is on it while the pointer is.)
