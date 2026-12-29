@@ -319,7 +319,7 @@ export const foldTalk = (on) => set({ small: !!on })
 // It ended by itself, or by what was said: with nothing going on, the card says why and goes; with an answer
 // still to come, it stays for it, the microphone off.
 function ended(why) {
-  if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(); return }
+  if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(why); return }
   conv?.stop()
   conv = null
   set({ conv: null, ended: why })
@@ -370,7 +370,10 @@ function openCard() {
 }
 // End: the voice and the listening stopped, the card closed, the next conversation a new one.
 // Reports go aloud a while yet.
-export function endTalk() {
+// why: 'bye', they said so ("thanks", "that's all"). What they'd heard was about to go then goes, as it would have:
+// that isn't a no. Any other end holds it.
+export function endTalk(why = null) {
+  const bye = why === 'bye'
   // (Something said that may never have got to the computer: not let go of without a word.)
   const lost = unsent ?? conv?.unheard() ?? null
   const how = unsent != null ? 'unsure' : 'unsent'
@@ -381,10 +384,12 @@ export function endTalk() {
   conv = null
   pressed = 0
   later = []
+  const goes = (s) => bye && announced.has(s.id) && !askedToWait.has(s.id)
+  if (bye) saidNow()
   voice.stop()
   heardOut.clear()
   // (What was about to go doesn't, by itself: it's in every window, with Send now and Stop.)
-  if (st.open) { if (!isOver() && !quiet()) for (const s of st.sends) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
+  if (st.open) { if (!isOver() && !quiet()) for (const s of st.sends) if (!goes(s)) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
@@ -420,7 +425,7 @@ async function heard(text, said) {
   // instead"), the rest is for the Chief of Staff.
   voice.stop()
   if (noTo(text) === 'only') return
-  if (saysEnd(text)) { endTalk(); return }
+  if (saysEnd(text)) { endTalk('bye'); return }
   run++
   turn = null
   await ask(text, { onGone: (r) => { if (r.queued && said) amend(said, { how: 'queued' }) } })

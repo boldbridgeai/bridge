@@ -1304,6 +1304,36 @@ try {
     await sent
     await T.close()
   })
+  // "Thanks" after hearing what's about to go: that's no "stop". Before it's been heard to its end, it waits.
+  await part('"thanks", with a send', async () => {
+    const T = await open({ name: '"thanks", with a send', quickOff: true })
+    const go = async (brief) => {
+      await T.tap(); await sleep(500)
+      const c0 = chiefGot().length
+      const k = T.voice.asked.length
+      await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
+      await until(() => T.voice.asked.slice(k).includes('Noted.'), 9000, 50); await T.hush()
+      const x = { how: null }
+      x.sent = bridge('send', pay, brief).then((r) => { x.how = r })
+      await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
+      return x
+    }
+    const a = await go('Run the refund test on staging')
+    await T.hush(await T.now() - 100, 9000)
+    await T.say('thanks')
+    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 6000, 50)), 'it ends')
+    await until(() => a.how, 9000, 50)
+    ok(/^Queued/.test(a.how?.out || ''), 'heard, then "thanks": it goes', a.how || (await kit.api('/fleet')).talkSends)
+    const z = await go('Run the refund test on staging, then write down in the notes what failed and what passed, one line for each of them')
+    await sleep(300)
+    await T.say('thanks')
+    await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 8000, 50); await sleep(5000)
+    const s = ((await kit.api('/fleet')).talkSends || [])[0]
+    ok(!z.how && s?.waits === true, '"thanks" said over it, before its end: it waits for a press', [z.how, s])
+    if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+    await z.sent
+    await T.close()
+  })
   // On a call nobody's recording: the others' voices aren't yours.
   if (process.platform !== 'win32') await part('a call meanwhile', async () => {
     const T = await open({ name: 'a call meanwhile', quickOff: true })
