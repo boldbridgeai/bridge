@@ -2839,6 +2839,7 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talkPage(req)
   const id = talkConv(req)
   if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); return { ok: true } }
+  if (!mayConverse(req)) throw notHere()
   talk.open()
   const n = talk.conversation(id, true, req.body?.first === true)
   saidNames().catch(() => {})
@@ -2846,6 +2847,11 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
+// Whether this device may have a conversation: at this computer, where the page and Bridge AI are on one machine. A phone
+// (or another computer's window) asks one thing at a time, with conversations or without. TALKS_AWAY: those too.
+const TALKS_AWAY = false
+const mayConverse = (req) => TALKS_AWAY || atThisComputer(req)
+const notHere = () => Object.assign(new Error('Conversations with Chief of Staff are on your computer. Here, Talk asks one thing at a time.'), { status: 403, code: 'one' })
 const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id) }
 // A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
 // words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
@@ -2876,6 +2882,7 @@ const talkTurns = makeTurns({
 app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try {
     talkPage(req)
+    if (!mayConverse(req)) throw notHere()
     const conv = talkConv(req)
     const { head, sound } = readAsk(req.body)
     const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before, chief: mainChief(f) }) } })
@@ -8763,7 +8770,7 @@ app.get('/api/config', (req, res) => res.json({
   ask: cfg.ask || {},
   // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
   // ('off', or the key), the other of your keys it is too (it isn't used then), whether it's heard from other apps, listening for a follow-up, and reports said aloud.
-  talk: { key: talkPicked() || 'off', clash: talkClash(), background: talkBackground(), follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false, ...(Number(process.env.BRIDGE_TALK_QUIET_MS) ? { quietMs: Number(process.env.BRIDGE_TALK_QUIET_MS) } : {}) },
+  talk: { key: talkPicked() || 'off', clash: talkClash(), background: talkBackground(), follow: cfg.talk?.follow !== false && mayConverse(req), ...(mayConverse(req) ? {} : { one: true }), reports: cfg.talk?.reports !== false, ...(Number(process.env.BRIDGE_TALK_QUIET_MS) ? { quietMs: Number(process.env.BRIDGE_TALK_QUIET_MS) } : {}) },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones

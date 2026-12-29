@@ -62,7 +62,8 @@ export const talkState = () => st
 
 // Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, clash, background,
 // follow, reports }.
-let cfg = { follow: true, reports: true }
+// (Till the computer has said, a page through the relay, a phone's, asks one thing at a time: server/index.js mayConverse.)
+let cfg = { follow: typeof window === 'undefined' || window.parent === window, reports: true }
 export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
 // The main Chief of Staff, as the fleet says (App.jsx), until the computer says which it talked to.
 export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
@@ -283,7 +284,7 @@ export function startTalk() {
 // an address, and then play words at an open microphone, so the microphone never opens by one.
 export function openTalk() {
   if (conv) return
-  set({ full: true, small: false, ended: null, phase: 'ready' })
+  set({ full: cfg.follow !== false, small: false, ended: null, phase: 'ready' })
   openCard()
 }
 export const foldTalk = (on) => set({ small: !!on })

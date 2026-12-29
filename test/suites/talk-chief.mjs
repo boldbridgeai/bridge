@@ -1127,6 +1127,25 @@ try {
     const o = await c
     ok(/said stop, so it wasn't sent/.test(o.out), 'a held send stopped from the phone', o.out)
     ok(await f.locator('.talk-card .talk-btn').isVisible(), 'Talk on the card, to say more')
+    // Talk in the top bar, tapped: one thing at a time on a phone. Conversations are at the computer.
+    await f.locator('.talk-card .talk-end').tap(); await until(async () => !(await f.locator('.talk-card').count()), 4000, 50)
+    const n1 = chiefGot().length
+    said.push('is anything blocked')
+    await f.locator('.topbar .pt-btn').tap()
+    await until(() => f.locator('.talk-card[data-mic="listening"]').count(), 8000, 50)
+    await sleep(1300)
+    ok(!(await f.locator('.pt, .pt-bar, .talk-card[data-state]').count()) && !(await kit.api('/fleet')).talking, 'Talk tapped on a phone: it listens for one thing, and no conversation opens', [await f.locator('.pt, .pt-bar, .talk-card[data-state]').count(), (await kit.api('/fleet')).talking])
+    await f.locator('.topbar .pt-btn, .talk-card .talk-btn').first().tap()
+    ok(!!(await until(() => chiefGot().slice(n1).find((x) => x.text.startsWith('(Said out loud) Is anything blocked')), 20000, 200)), 'tapped again: that goes to the Chief of Staff', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
+    const talk = await f.evaluate(async () => (await (await fetch('/api/config')).json()).talk)
+    const post = (path) => f.evaluate(async (u) => { const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"open":true,"first":true}' }); return [r.status, (await r.json().catch(() => ({}))).code] }, path)
+    const asked = [await post('/api/talk/quick/conv-phone-1'), await post('/api/talk/turn/conv-phone-1/t1')]
+    ok(talk.follow === false && talk.one === true && asked.every((x) => x[0] === 403 && x[1] === 'one') && !(await kit.api('/fleet')).talking, 'and the computer opens none for it, whatever its page asks', [talk, asked])
+    const here = (await kit.you('/config')).talk
+    const mine = await person('/talk/quick/conv-here-1', { open: true, first: true })
+    const on = (await kit.api('/fleet')).talking?.id
+    await person('/talk/quick/conv-here-1', { close: true })
+    ok(here.follow === true && !here.one && mine?.n > 0 && on === 'conv-here-1', 'at the computer, a conversation as ever', [here, mine, on])
     ok(real(errors).length === 0, 'no page errors on the phone', errors)
     await ctx.close()
   })
