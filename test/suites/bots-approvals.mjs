@@ -253,7 +253,7 @@ try {
     ok(integrity?.ok && integrity.blanked > 3, 'and the record\'s chain still holds', integrity)
     ok((await convs('b1')).some((c) => c.from?.id === 'U0DANA' && !c.asked), 'Activity still lists her conversations, without her words')
     // And what you had deleted of it, which waits in Recently Deleted: counted; when it can't go, she's told so.
-    const bin = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory')
+    const bin = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory' && x.title === 'Dana is moving house') // (not the ones about anything else)
     const drop = async (text) => { const x = await kit.app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text }); await kit.app(`/bots/b1/memory/${x.id || x.item?.id}`, null, 'DELETE') }
     const forget = async () => { const q = await slack.ask({ user: 'U0DANA', text: `${M} !forget me` }); return (await until(async () => (await inThread(q.ts))[0], 10000))?.text }
     const last = () => events().filter((e) => e.type === 'forgotten').at(-1)
