@@ -145,7 +145,7 @@ function textOf(buf) {
 // Whether words (an answer, a file as text) look like they hold a key, a password or a token: why, or null.
 export function secretInText(s) {
   const t = String(s || '')
-  return inFile(t) || told(t) ? HOLDS : null
+  return looks(t) || told(t) ? HOLDS : null // (told has all of certain in it)
 }
 const HOLDS = 'it holds what looks like a key, a password or a token'
 const looks = (t) => LOOKS.some((re) => re.test(t)) || looksSet(t)
