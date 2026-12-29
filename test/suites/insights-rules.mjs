@@ -248,11 +248,11 @@ await part('what is written down', async () => {
 await part('what is kept of your words', async () => {
   const keep = (text) => { const f = nothing(); said(f, NOW, text); return f.said.map((x) => x[1]) }
   ok(keep('Always run the tests first.').length === 1, 'a standing rule is kept')
-  const KEYS = ['Always use sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 for the calls', 'Never use ghp_abcdefghijklmnopqrstuvwxyz0123456789 there', 'Always log in with password hunter2xyz', 'From now on the token is 9f8e7d6c5b4a', 'Always connect with postgres://admin:s3cretpass@db.example.com/shop']
+  const KEYS = ['Always use sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 for the calls', 'Never use ghp_abcdefghijklmnopqrstuvwxyz0123456789 there', 'Always log in with password hunter2xyz', 'From now on the token is 9f8e7d6c5b4a', 'Always connect with postgres://admin:s3cretpass@db.example.com/shop'] // private-ok: made-up keys, to be left out
   ok(KEYS.every((k) => !keep(k).length), 'one with a key, a token or a password in it isn\'t', KEYS.filter((k) => keep(k).length))
   const f = nothing()
-  answered(f, NOW - H, NOW, { questions: [{ question: 'Which API key should I use?' }], answers: { 'Which API key should I use?': 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' } })
-  wall(f, NOW, 'psql: could not connect to postgres://admin:s3cretpass@db.example.com: Connection refused')
+  answered(f, NOW - H, NOW, { questions: [{ question: 'Which API key should I use?' }], answers: { 'Which API key should I use?': 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' } }) // private-ok: made-up keys, to be left out
+  wall(f, NOW, 'psql: could not connect to postgres://admin:s3cretpass@db.example.com: Connection refused') // private-ok: made-up keys, to be left out
   ok(!/sk-ant|s3cretpass/.test(JSON.stringify(f)), 'nor an answer or an error\'s line, whole', f)
   ok(plain('Deploy to staging first') === 'Deploy to staging first' && plain('the password is hunter2xyz') === null, 'and what has none is as it was said')
   const g = () => ({ ...nothing(), said: [[NOW - 5 * DAY, 'a'], [NOW - DAY, 'b']], asked: [[NOW - DAY, 'q', 'a', 1]], walls: [[NOW - 5 * DAY, 'w']], clash: [[NOW, 'x.js']] })
