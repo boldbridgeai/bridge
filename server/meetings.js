@@ -3318,6 +3318,7 @@ function inviteLinks(event) {
   return (Array.isArray(event?.links) ? event.links : []).filter((l) => /^https?:\/\//.test(String(l?.url || ''))).slice(0, 8)
     .map((l) => ({ id: linkId(), kind: 'url', url: String(l.url).slice(0, 2000), name: String(l.name || l.url).slice(0, 120), from: 'invite', addedAt: new Date().toISOString() }))
 }
+export const filePath = (file) => expand(String(file || '').trim().replace(/^file:\/\//, ''))
 export function addLink(id, { path: file, url, name, from = 'you', mail } = {}) {
   const m = meta(id)
   const links = m.links || []
@@ -3335,7 +3336,7 @@ export function addLink(id, { path: file, url, name, from = 'you', mail } = {}) 
     if (links.some((x) => x.url === u.href)) throw new Error('That link is here already')
     l = { kind: 'url', url: u.href.slice(0, 2000), name: String(name || '').trim().slice(0, 120) || u.hostname.replace(/^www\./, '') }
   } else {
-    const given = expand(String(file || '').trim().replace(/^file:\/\//, ''))
+    const given = filePath(file)
     if (!file || !path.isAbsolute(given)) throw new Error('Which file? Its full path, like ~/Documents/Deck.pptx')
     const p = path.resolve(given)
     let st

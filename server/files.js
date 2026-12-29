@@ -13,6 +13,7 @@ import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
 import { git, files as onFiles, withFiles, yours, SKIPPED_WHY, remoteName, NOT_REPO } from './gitsafe.js'
 import { DATA } from './paths.js'
+import { holding } from './holding.js'
 import { openToRead } from './openread.js'
 import { tally } from './perf.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -30,11 +31,13 @@ export const typeOf = (name) => { const ext = path.extname(String(name)).toLower
 // Kept out whatever the root (Files' home folder and drives too): Bridge AI's own folder, which
 // holds the keys your devices' links are made with, and your keys' folders. An agent working in one
 // of them (the chief of staff's folder is in Bridge AI's) still has its own folder.
-// Compared as their real paths (links followed), as what's asked for is.
+// Asked of the disk, so no other way to spell one gets in (holding.js).
+// And what you deleted (Recently Deleted, trash.js), from any root at all: only you see that, there.
 const HOME = os.homedir()
-let keptOut = null
-const keptOutDirs = () => (keptOut ||= Promise.all([DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(HOME, d))]
-  .map((d) => fsp.realpath(d).catch(() => path.resolve(d)))))
+const KEPT_OUT = [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(HOME, d))]
+const DELETED = path.join(DATA, 'meetings', '.trash')
+const keepsOut = (message) => Object.assign(new Error(message), { code: 'keptOut' })
+export const isDeleted = async (p) => (await holding(p, [DELETED])).length > 0
 const within = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 
 export async function safePath(root, rel = '') {
@@ -45,7 +48,12 @@ export async function safePath(root, rel = '') {
   try { real = await fsp.realpath(target) } catch (e) { throw e.code === 'EPERM' || e.code === 'EACCES' ? e : new Error('Not found') }
   // A drive's root (/, C:\) already ends in its separator.
   if (!within(real, realRoot)) throw new Error('Outside the agent folder')
-  if ((await keptOutDirs()).some((k) => within(real, k) && !within(realRoot, k))) throw Object.assign(new Error('Bridge AI keeps out of this folder: it holds keys'), { code: 'keptOut' })
+  const kept = await holding(real, [DELETED, ...KEPT_OUT])
+  if (kept.includes(DELETED)) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
+  if (kept.length) {
+    const own = await holding(realRoot, kept)
+    if (kept.some((k) => !own.includes(k))) throw keepsOut('Bridge AI keeps out of this folder: it holds keys')
+  }
   return { real, realRoot, rel: path.relative(realRoot, real) }
 }
 const exists = (p) => fsp.access(p).then(() => true, () => false)
@@ -158,6 +166,7 @@ export async function copyList(root, rel) {
   const st = await fsp.stat(real)
   const name = path.basename(real)
   if (!st.isDirectory()) return { name, dir: false, files: [{ rel: '', size: st.size, mtime: st.mtimeMs }], dirs: [], total: st.size, links: 0 }
+  await holdsDeleted(real)
   const files = []
   const dirs = []
   let links = 0
@@ -377,6 +386,7 @@ async function repoOf(root, rel) {
   // A path that no longer exists (deleted) can't go through realpath; check it lexically.
   const abs = path.resolve(realRoot, String(rel || '').replace(/^\/+/, ''))
   if (rel && abs !== realRoot && !abs.startsWith(realRoot + path.sep)) throw new Error('Outside the agent folder')
+  if (rel && await isDeleted(abs)) throw keepsOut('Bridge AI keeps out of this folder: it holds what you deleted. Restore it in Recently Deleted first.')
   return { realRoot, top, abs, relTop: rel ? path.relative(top, abs) : null }
 }
 // Undoing a change writes the file as git would check it out. One that goes through a program only
@@ -504,9 +514,14 @@ function pushError(out, remote, branch) {
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 30000, windowsHide: true }, (err, _o, stderr) => (err ? reject(new Error(String(stderr || err.message).trim().split('\n')[0])) : resolve())))
+// A folder with Recently Deleted in it isn't renamed, moved or copied: that would take it out of there.
+async function holdsDeleted(real) {
+  if ((await holding(DELETED, [real])).length) throw keepsOut('This folder holds what you deleted (Recently Deleted), so Bridge AI leaves it as it is.')
+}
 async function inside(root, rel) {
   const r = await safePath(root, rel)
   if (r.real === r.realRoot) throw new Error("That's the agent's own folder")
+  await holdsDeleted(r.real)
   return r
 }
 function checkName(name) {

@@ -1695,7 +1695,7 @@ const rootOf = async (pane) => {
   if (String(pane).startsWith('place:')) {
     const pl = places.placeOf(String(pane).slice(6))
     if (!pl) throw new Error('That place isn\'t in Files any more')
-    return pl.path
+    return places.openPlace(pl)
   }
   // A folder Studio's home found one of your files in (studiofound.js).
   if (String(pane).startsWith('found:')) return studioFound.foundDir(String(pane).slice(6))
@@ -6056,8 +6056,9 @@ app.get('/api/meetings/:id/sound/file', async (req, res) => {
 // A file by its path only from this computer, or one of Mail's attachments that Bridge AI found:
 // a phone can't read the computer's files by linking them. From there, files are sent as copies.
 const hereOnly = (req, what) => { if (!fromHere(req)) throw Object.assign(new Error(`${what} from Bridge AI on your computer`), { status: 403 }) }
-app.post('/api/meetings/:id/links', wrap((req) => {
+app.post('/api/meetings/:id/links', wrap(async (req) => {
   if (req.body?.path && !meetings.mailFile(req.body.path)) hereOnly(req, 'Link a file by its path')
+  if (req.body?.path && await files.isDeleted(meetings.filePath(req.body.path))) throw Object.assign(new Error('That\'s in Recently Deleted: restore it first'), { status: 403 })
   return meetings.addLink(req.params.id, { path: req.body?.path, url: req.body?.url, name: req.body?.name, from: req.body?.from, mail: req.body?.mail })
 }))
 app.post('/api/meetings/:id/files', express.raw({ type: () => true, limit: '60mb' }), wrap((req) => meetings.keepFile(req.params.id, String(req.query.name || 'File'), req.body)))

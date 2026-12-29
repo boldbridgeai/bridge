@@ -69,11 +69,12 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
     }
     throw why('Addresses look like bridge://boards/<name>, bridge://files/<place>/<path> or bridge://meetings/<id>, as bridge_find gives them.')
   }
+  const inPlace = async (p, rel) => files.safePath(await places.openPlace(p), rel)
   // A file in a place, as files.js finds it: inside it (links followed), and never in a folder
   // with keys (Bridge AI's own, .ssh). rel: its path in the place.
   async function fileOf(place, rel) {
     let at
-    try { at = await files.safePath(place.path, rel) } catch (e) { throw why(/outside/i.test(e.message) ? 'That address leads outside the Place.' : e.code === 'keptOut' ? 'Bridge AI keeps out of that folder: it holds keys.' : `There's no ${clean(rel)} in ${place.name}.`) }
+    try { at = await inPlace(place, rel) } catch (e) { throw why(/outside/i.test(e.message) ? 'That address leads outside the Place.' : e.code === 'keptOut' ? 'Bridge AI keeps out of that folder: it holds keys.' : `There's no ${clean(rel)} in ${place.name}.`) }
     const st = await fsp.stat(at.real).catch(() => null)
     if (!st?.isFile()) throw why(`There's no file ${clean(rel)} in ${place.name}.`)
     if (!studio.opens(at.real)) throw why(`${path.basename(at.real)} isn't a kind of file Bridge AI shares (documents, sheets, decks, PDFs and pages).`)
@@ -98,7 +99,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
     const all = placeList()
     if ((kind === 'any' || kind === 'file') && all.length) {
       for (const p of all) {
-        const root = await files.safePath(p.path, '').then((x) => x.realRoot, () => null)
+        const root = await inPlace(p, '').then((x) => x.realRoot, () => null)
         if (!root) continue
         for (const f of await walk(root)) {
           if (q && !hit(f.rel)) continue
@@ -316,7 +317,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
       const x = parse(a)
       if (x.type !== 'file') throw why(`${clean(a).slice(0, 100)} isn't a file in a Place.`)
       let at
-      try { at = await files.safePath(x.place.path, x.rel) } catch (e) { throw why(/outside/i.test(e.message) ? 'That address leads outside the Place.' : e.code === 'keptOut' ? 'Bridge AI keeps out of that folder: it holds keys.' : `There's no ${clean(x.rel)} in ${x.place.name}.`) }
+      try { at = await inPlace(x.place, x.rel) } catch (e) { throw why(/outside/i.test(e.message) ? 'That address leads outside the Place.' : e.code === 'keptOut' ? 'Bridge AI keeps out of that folder: it holds keys.' : `There's no ${clean(x.rel)} in ${x.place.name}.`) }
       inputs.push({ root: `place:${x.place.id}`, path: at.rel })
     }
     let j
