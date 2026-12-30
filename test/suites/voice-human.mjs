@@ -329,6 +329,7 @@ try {
   // A device with only a basic voice; what's said to it, and the sounds its mixer is given; the Chief of Staff's answer.
   let answer = 'Two agents need you. Billing asks if it can change the invoice table today.'
   let prompts = 0
+  let held = [] // messages about to be sent
   const open = (o = {}) => page(b, kit.url, { ...o, before: async (ctx) => {
     await noServiceWorker(ctx)
     await o.before?.(ctx)
@@ -347,7 +348,7 @@ try {
     await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: true, model: true, missing: [] } }))
     await ctx.route(/\/api\/talk(\?.*)?$/, (r) => {
       if (r.request().method() === 'POST') { prompts++; return r.fulfill({ json: { ok: true, paneId: 'w9:1', turn: `t${prompts}`, at: Date.now() } }) }
-      return r.fulfill({ json: { chief: { paneId: 'w9:1', status: 'idle', queued: 0 }, sends: [], ...(/[?&]turn=/.test(r.request().url()) && prompts ? { answer: { found: true, texts: [answer], doing: null } } : {}) } })
+      return r.fulfill({ json: { chief: { paneId: 'w9:1', status: 'idle', queued: 0 }, sends: held, ...(/[?&]turn=/.test(r.request().url()) && prompts ? { answer: { found: true, texts: [answer], doing: null } } : {}) } })
     })
   } })
   const desk = createRequire(import.meta.url)('../../desktop/talkcard.js')
@@ -381,8 +382,8 @@ try {
     const lines = (e) => { const q = document.createRange(); q.selectNode([...e.childNodes].findLast((n) => n.nodeType === 3 && n.data.trim())); return new Set([...q.getClientRects()].map((y) => Math.round(y.top))).size }
     const high = (e) => Math.round(e.getBoundingClientRect().height)
     return {
-      names: b.map((e) => e.innerText.trim()), high: b.filter((e) => e.classList.contains('btn')).map(high), own: high(c.querySelector('.fc-acts .btn')), lines: b.map(lines),
-      cut: [...c.querySelectorAll('.talk-better, .talk-better *')].filter((e) => { const q = e.getBoundingClientRect(); return q.right > r.right - 8 || q.left < r.left + 8 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' }).map((e) => e.className || e.tagName),
+      names: b.map((e) => e.innerText.trim()), high: b.filter((e) => e.classList.contains('btn')).map(high), own: high(c.querySelector('.fc-acts .btn')), no: high(c.querySelector('.talk-better-no')), lines: b.map(lines),
+      cut: [...c.querySelectorAll('.talk-better, .talk-better *')].filter((e) => e.getClientRects().length).filter((e) => { const q = e.getBoundingClientRect(); return q.right > r.right - 8 || q.left < r.left + 8 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' }).map((e) => e.getAttribute('class') || e.tagName),
       scrolls: more.scrollHeight > more.clientHeight + 1, inside: r.top >= 0 && r.bottom <= innerHeight, stage: high(c.querySelector('.tkf-stage')),
     }
   })
@@ -435,8 +436,6 @@ try {
       ok(told.join() === 'hear,later,better', `${mode}: what's pressed there gets to the window with the conversation`, told)
       await tell({ better: { ...better, downloading: 40 } })
       ok(/Downloading the new voice: 40%\./.test(await x.p.locator('.talk-better').innerText()), `${mode}: how far its download is, there too`)
-      await tell({ better, sends: [{ id: 's1', to: 'Payments', brief: 'Run it on staging' }] })
-      ok(!(await x.p.locator('.talk-better').count()), `${mode}: with a message about to be sent, it waits`)
       await tell({ better, small: true })
       await x.p.mouse.move(340, 612)
       ok(!!(await until(() => x.p.locator('.talk-card.slim').count(), 3000, 50)) && !(await x.p.locator('.talk-better').count()) && !(await x.p.locator('.tkf-more').count()), `${mode}: and on its one line it isn't there`)
@@ -452,6 +451,10 @@ try {
     if (mode === 'dark') {
       await talk(p)
       await line.waitFor({ timeout: 10000 })
+      held = [{ id: 's1', to: 'Payments', brief: 'Run it on staging', waits: true }]
+      ok(!!(await until(async () => await card(p).locator('.talk-send').count() && !(await line.count()), 8000, 50)), 'with a message waiting to be sent, the offer isn\'t there', await card(p).innerText())
+      held = []
+      ok(!!(await until(async () => await line.count(), 8000, 50)), 'and it\'s back once that\'s gone')
       // (Pressed on the card over other apps, it's told so here.)
       await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'later' } })))
       ok(!!(await until(async () => !(await line.count()), 3000, 50)), 'Not now: it goes')
@@ -478,7 +481,7 @@ try {
       const tall = await p.evaluate(() => [...document.querySelectorAll('.talk-better button')].map((x) => { const r = document.createRange(); r.selectNode([...x.childNodes].findLast((n) => n.nodeType === 3 && n.data.trim())); return new Set([...r.getClientRects()].map((y) => Math.round(y.top))).size }))
       ok(w[0] <= w[1] && w[2] <= w[1] && tall.length === 3 && tall.every((n) => n === 1), `${width} px: the offer fits the phone, each choice on one line`, [w, tall])
       const at = await fits(p)
-      ok(at.high.every((h) => h === 40 && h === at.own) && !at.cut.length && at.inside && !at.scrolls, `${width} px: its buttons a thumb's size, as the card's are, and all of the card there with no scrolling`, at)
+      ok(at.high.every((h) => h === 40 && h === at.own) && at.no === 40 && !at.cut.length && at.inside && !at.scrolls, `${width} px: its buttons a thumb's size, as the card's are, and all of the card there with no scrolling`, at)
       await shot(p, `${tag}talk-better-voice-${width}`)
     }
     // The smallest phone there is.

@@ -83,8 +83,9 @@
 .talk-card.phone .tkf-stage.tall { height: 210px; }
 .talk-card.phone .fc-said p { font-size: 14px; }
 .talk-card.phone .fc-acts .btn, .talk-card.phone .fc-acts .talk-btn, .talk-card.phone .talk-send .btn, .talk-card.phone .talk-voice-acts .btn { height: 40px; padding: 0 16px; font-size: 14px; }
-/* (On a narrow one its three still fit a line; on a short one the voice it offers leaves them on the screen.) */
-@media (max-width: 340px) { .talk-card.phone .fc-acts .btn, .talk-card.phone .fc-acts .talk-btn { padding: 0 13px; } }
+.talk-card.phone .talk-voice-acts .fc-link { height: 40px; }
+/* (On a narrow one each row still fits a line; on a short one the voice it offers leaves them on the screen.) */
+@media (max-width: 340px) { .talk-card.phone .fc-acts .btn, .talk-card.phone .fc-acts .talk-btn { padding: 0 13px; } .talk-card.phone .talk-voice-acts .btn { padding: 0 12px; } .talk-card.phone .talk-voice-acts svg { display: none; } }
 @media (max-height: 640px) { .talk-card.phone .tkf-stage.tall:has(~ .fc-banner .talk-better) { height: 118px; } }
 
 /* Over other apps (MiniTalk.jsx): a window of its own, the card all that shows of it. */
