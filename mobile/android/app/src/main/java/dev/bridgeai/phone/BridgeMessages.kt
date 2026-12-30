@@ -40,38 +40,36 @@ class BridgeMessages : FirebaseMessagingService() {
     companion object {
         // Beside the agents at work and their alert (AgentsService), and Cloud agents (CloudCheck).
         private const val CHANNEL = "from-computer"
-        private const val UNOPENED = "from-computer-unopened"
         private const val ID = 4
         private const val KIND = "bridge.kind"
         private const val NEEDS_YOU = "needs-you"
 
+        // One no key here opens says nothing at all: it's from a computer you forgot on this phone, or
+        // turned these off for, that hasn't heard, or from nobody it knows.
         fun came(context: Context, b: String) {
-            // (Turned off since, for every computer: one of them hadn't heard.)
-            if (!PushVault.any(context)) return
             for (c in PushVault.all(context)) {
                 val note = PushOpen.open(b, c.keys)?.let(PushNote::of) ?: continue
                 // On the screen already.
                 if (!MainActivity.looking(c.relay)) show(context, c.relay, note)
                 return
             }
-            // From a computer this phone let go of, say, or from nobody it knows: quietly, in words of its own.
-            show(context, null, PushNote("Bridge AI", "Open Bridge AI to see what's new", "/", "unopened", "", true, emptyList()))
         }
 
-        private fun show(context: Context, relay: String?, n: PushNote) {
+        private fun show(context: Context, relay: String, n: PushNote) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            channels(nm)
-            val channel = if (relay == null) UNOPENED else CHANNEL
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "From your computer", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "While the app is closed: an agent that needs you or finished, and what else your computer tells you"
+            })
             // A newer one about the same thing, from the same computer, takes its place.
             val tag = tagOf(relay, n.tag ?: UUID.randomUUID().toString())
             val needsYou = n.kind == NEEDS_YOU
-            val note = NotificationCompat.Builder(context, channel)
+            val note = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_agents)
                 .setColor(Color.parseColor(if (needsYou) "#FFA833" else "#61A6FF"))
                 .setContentTitle(n.title)
                 .setContentText(n.body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(n.body))
-                .setSubText(relay?.let { nameOf(context, it) })
+                .setSubText(nameOf(context, relay))
                 .setContentIntent(NoteActivity.tap(context, tag, relay, n.url))
                 .setAutoCancel(true)
                 .setSilent(n.silent)
@@ -79,7 +77,7 @@ class BridgeMessages : FirebaseMessagingService() {
                 .addExtras(Bundle().apply { putString(KIND, n.kind) })
                 // On a lock screen set to hide what's private, only that there's something.
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_agents).setContentTitle("Bridge AI").build())
+                .setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_agents).setContentTitle("Bridge AI").build())
             for (a in n.actions) note.addAction(NotificationCompat.Action.Builder(0, a.title, NoteActivity.tap(context, tag, relay, n.url, a)).setAuthenticationRequired(!a.safe).build())
             runCatching { nm.notify(tag, ID, note.build()) }
         }
@@ -90,16 +88,7 @@ class BridgeMessages : FirebaseMessagingService() {
             return CloudCheck.allowed(context) && nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
-        private fun channels(nm: NotificationManager) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "From your computer", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "While the app is closed: an agent that needs you or finished, and what else your computer tells you"
-            })
-            nm.createNotificationChannel(NotificationChannel(UNOPENED, "Couldn't be opened", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "One this phone has no key for, from a computer you forgot here, say"
-            })
-        }
-
-        private fun tagOf(relay: String?, tag: String) = "$relay $tag"
+        private fun tagOf(relay: String, tag: String) = "$relay $tag"
 
         // The computer's name, with more than one paired.
         private fun nameOf(context: Context, relay: String): String? {
@@ -127,15 +116,14 @@ class BridgeMessages : FirebaseMessagingService() {
 // way to the app. It isn't exported, so only this app's own notifications open it, and it tells
 // MainActivity what was tapped inside the app, never in an intent, which any app could send there.
 class NoteActivity : Activity() {
-    // relay: the computer it's from (none for one that couldn't be opened). token: a button's, for that
-    // computer alone; label: what it said.
-    class Tap(val relay: String?, val url: String, val token: String?, val label: String) {
+    // relay: the computer it's from. token: a button's, for that computer alone; label: what it said.
+    class Tap(val relay: String, val url: String, val token: String?, val label: String) {
         val id: String = UUID.randomUUID().toString()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val relay = intent.getStringExtra(RELAY)
+        val relay = intent.getStringExtra(RELAY) ?: return finish()
         val url = intent.getStringExtra(URL)?.takeIf(PushNote::isPage) ?: "/"
         val token = intent.getStringExtra(TOKEN)
         val go = { t: String? ->
@@ -168,7 +156,7 @@ class NoteActivity : Activity() {
         private const val SAFE = "safe"
 
         // Each its own (by its data), and nobody can change what it carries.
-        fun tap(context: Context, note: String, relay: String?, url: String, button: PushNote.Action? = null): PendingIntent {
+        fun tap(context: Context, note: String, relay: String, url: String, button: PushNote.Action? = null): PendingIntent {
             val intent = Intent(context, NoteActivity::class.java).setData(Uri.parse("bridge-note:${UUID.randomUUID()}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(NOTE, note).putExtra(RELAY, relay).putExtra(URL, url)
             if (button != null) intent.putExtra(TOKEN, button.token).putExtra(LABEL, button.title).putExtra(SAFE, button.safe)
