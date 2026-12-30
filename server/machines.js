@@ -1033,6 +1033,17 @@ export const whenHeard = (fn) => { onHeard = fn }
 // asked for then rather than at the next look, says what. One from before this has no such route (404),
 // or doesn't let this computer in: it's asked every 15 s, as ever, and this again as it next connects.
 const LISTEN_AGAIN = 5000
+// However often it says so, it's asked at most once a second, and once in three when it keeps on (ten in the last
+// half minute). What it says meanwhile is one more ask, once that's up: so its last word is always asked for.
+const ASK_GAP = { ms: 1000, most: 10, within: 30_000, then: 3000 }
+function heard(m, l) {
+  if (l.soon) return
+  const now = Date.now()
+  l.asks = (l.asks || []).filter((at) => now - at < ASK_GAP.within)
+  const gap = l.asks.length < ASK_GAP.most ? ASK_GAP.ms : ASK_GAP.then
+  l.soon = setTimeout(() => { l.soon = null; l.asks.push(Date.now()); refresh(m, Date.now()).catch(() => {}) }, Math.max(0, (l.asks.at(-1) || 0) + gap - now))
+  l.soon.unref?.()
+}
 function listen(m, again = false) {
   const l = links.get(m.id)
   if (!l?.session || l.listening || m.state !== 'linked') return
@@ -1046,8 +1057,8 @@ function listen(m, again = false) {
   }
   l.listening = it
   l.request({ m: 'GET', u: '/api/machines/waits', h: [['x-bridge-machine', relay.thisName()], [ITSELF, '1']] }, {
-    onHead: (x) => { status = x?.s; if (again && status === 200) refresh(m, Date.now()).catch(() => {}) },
-    onChunk: (c) => { if (status === 200 && c.includes('changed')) refresh(m, Date.now()).catch(() => {}) },
+    onHead: (x) => { status = x?.s; if (again && status === 200) heard(m, l) },
+    onChunk: (c) => { if (status === 200 && c.includes('changed')) heard(m, l) },
     onEnd: () => over(status === 200),
     onError: () => over(true),
   }).started.catch(() => over(true))

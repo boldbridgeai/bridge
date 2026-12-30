@@ -18,6 +18,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST, ROOT, openNeeds, press } from '../lib/harness.mjs'
 
 const { ok, done } = checks('needs-you')
@@ -438,7 +439,7 @@ const relays = []
 const kits = []
 const kitWith = async (name, rel) => {
   const k = await startKit(`needs-you-${name.toLowerCase()}`, {
-    env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500' } },
+    env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'says-changed.mjs')).href}`, BRIDGE_TEST_SAYS: path.join(data, 'says-changed') } },
   })
   kits.push(k)
   k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -567,6 +568,23 @@ try {
     stop.abort()
     ok(took.every(([on, off]) => on < 6000 && off < 6000), 'a question on Desk, and its answer in its own terminal there, reach Studio in moments with no window open', took)
     ok(took.every(([, , t]) => t), "and Studio's desktop app is told each time, for its icon", took)
+    // One that says so without stopping is asked at a pace, slower as it goes on, and its last word still counts.
+    const says = path.join(c.data, 'says-changed')
+    const asked = (from, to) => fs.readFileSync(`${says}.asked`, 'utf8').split('\n').filter((x) => x && Number(x) >= from && Number(x) < to).length
+    fs.writeFileSync(says, '')
+    const from = Date.now()
+    await new Promise((r) => setTimeout(r, 22000))
+    const pace = [asked(from, from + 8000), asked(from + 14000, from + 22000)]
+    fs.rmSync(says)
+    // (Its summary is asked for every 15 s too, whatever it says; and what was just asked above counts, so it may be slow at once.)
+    ok(pace[0] >= 2 && pace[0] <= 11 && pace[1] >= 1 && pace[1] <= 5, 'one that says it changed every few milliseconds is asked about once a second, and less often as it goes on', pace)
+    const last = await launch(c, 'told', 'ask npm run last', 'npm run last')
+    await itemFor(c, last.paneId, (i) => i.qid)
+    const since = Date.now()
+    await until(() => known(last.paneId), 20000, 50)
+    ok(Date.now() - since < 8000, 'and what it asks after that is known here in moments', Date.now() - since)
+    const lastTab = (await c.api('/fleet')).tabs.find((t) => t.panes.some((p) => p.paneId === last.paneId))?.tabId
+    if (lastTab) await c.api(`/tabs/${encodeURIComponent(lastTab)}/close`, {})
     const no = await fetch(`${a.url}/api/machines/waits`)
     ok(no.status === 403, 'only another of your computers may wait for that word', no.status)
     await until(async () => !(await a.api(`/needs-you?fresh=${desk.id}`)).items.some((i) => i.agent?.project === 'told'), 10000, 300)

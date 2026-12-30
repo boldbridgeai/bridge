@@ -7361,13 +7361,16 @@ app.post('/api/machines/:id/check', wrap((req) => { notByMachine(req); return ma
 // one a second; between them a dot now and then, so nothing on the way takes it for a dead one.
 const WAITS_ALIVE = 60_000
 app.get('/api/machines/waits', (req, res) => {
-  if (!computerItself(req)) return res.status(403).json({ error: 'For another of your computers' })
+  const by = computerItself(req)
+  if (!by) return res.status(403).json({ error: 'For another of your computers' })
+  for (const x of waitsHeld) if (x.waitsFor === by.id) { x.over(); x.end() } // (one for each: this is it now)
   res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' })
   res.flushHeaders()
   const alive = setInterval(() => res.write('.\n'), WAITS_ALIVE)
+  Object.assign(res, { waitsFor: by.id, over: () => { clearInterval(alive); waitsHeld.delete(res) } })
   waitsHeld.add(res)
   wakeFleet()
-  req.on('close', () => { clearInterval(alive); waitsHeld.delete(res) })
+  req.on('close', res.over)
 })
 // f: the fleet as just looked at; none: something else of it changed (an answer to a question whose agent
 // asks the next one in the same wait, one cleared). Home's list, kept a few seconds, is read again too.
