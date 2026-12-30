@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.31.1
+## 3.31.2
 
 Files, Changes and Preview are tabs of an agent again, and Insights is a tab of Meetings again.
 
@@ -12,7 +12,7 @@ Files, Changes and Preview are tabs of an agent again, and Insights is a tab of 
 - **Beside Chat**, at the top of Files and Changes, puts that view beside the chat, and its tab opens it there from then on, for that agent. Full size puts it back. A file opened from a message opens beside the chat where there's room.
 - **Meetings has its Insights tab**, after To-dos. The same numbers are in the Meetings tab of Insights. `⌘K`'s Meeting Insights, Home's Meeting Insights tile and Show, when Meeting Insights turns itself on, open the tab in Meetings.
 
-## 3.31.0
+## 3.31.1
 
 Talk with your Chief of Staff out loud, run open models on your own computer, get a written report on your work, keep what your projects decide, and undo what you delete.
 

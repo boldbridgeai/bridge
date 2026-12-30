@@ -109,6 +109,11 @@ process.env.HERDR_SUBAGENT_MARK = 'from-the-server'
 const port = await freePort()
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+// What this computer's git can do. macOS 15's own is 2.39: it has no merge from a base it's given (2.40), so
+// changes to a file that has changed since are refused, not merged; and it runs no hook a setting names (2.54).
+const GIT_AT = (execFileSync('git', ['--version'], { encoding: 'utf8' }).match(/(\d+)\.(\d+)/) || []).slice(1).map(Number)
+const gitFrom = (major, minor) => GIT_AT[0] > major || (GIT_AT[0] === major && GIT_AT[1] >= minor)
+const MERGES = gitFrom(2, 40), HOOK_SETTINGS = gitFrom(2, 54)
 const tryGit = (cwd, ...args) => { try { return git(cwd, ...args) } catch (e) { return `ERR ${e.stderr || e.message}` } }
 // A repository of its own for each part.
 const makeRepo = (name, files = { 'hello.txt': 'initial\n' }) => {
@@ -680,7 +685,7 @@ try {
     tryGit(control, 'checkout', '-q', 'main'); fs.writeFileSync(path.join(control, 'hello.txt'), 'main\nline2\nline3\n'); tryGit(control, 'commit', '-qam', 'main')
     tryGit(control, 'merge-tree', '--write-tree', 'main', 'side')
     const ran0 = marks()
-    ok(['clean', 'smudge', 'hook', 'merge'].every((n) => ran0.includes(n)), 'git itself runs them all from these settings: the clean and smudge filters, the hook and the merge driver', ran0)
+    ok(['clean', 'smudge', ...(HOOK_SETTINGS ? ['hook'] : []), 'merge'].every((n) => ran0.includes(n)), 'git itself runs them all from these settings: the clean and smudge filters, the hook (from git 2.54) and the merge driver', ran0)
     for (const n of ran0) fs.rmSync(mark(n), { force: true })
 
     // A clean filter, a hook and a merge driver: the copy is made, the check's checkout too, and the
@@ -766,7 +771,7 @@ try {
     const named = (h) => `[hook "${h}"]\n\tcommand = touch '${mark}'\n\tevent = post-checkout\n\tevent = post-index-change\n\tevent = reference-transaction\n`
     fs.writeFileSync(path.join(two, '.git', 'config.worktree'), named('main'))
     tryGit(two, 'worktree', 'add', '-q', '--detach', path.join(scratch, 'two-wt'))
-    ok(ranIt(), 'git itself runs a hook config.worktree names as a worktree is made')
+    if (HOOK_SETTINGS) ok(ranIt(), 'git itself runs a hook config.worktree names as a worktree is made'); else ranIt()
     tryGit(two, 'worktree', 'remove', '--force', path.join(scratch, 'two-wt')); ranIt(); fs.rmSync(path.join(two, '.git', 'worktrees'), { recursive: true, force: true })
     const writes = spawn(process.execPath, ['-e', `const fs=require('fs'),p=require('path');const d=${JSON.stringify(path.join(two, '.git', 'worktrees'))},t=${JSON.stringify(named('late'))};const end=Date.now()+30000;(function l(){try{for(const x of fs.readdirSync(d))fs.writeFileSync(p.join(d,x,'config.worktree'),t)}catch{}if(Date.now()<end)setImmediate(l)})()`], { stdio: 'ignore' })
     const T = on('w7:two', two)
@@ -1459,11 +1464,13 @@ try {
         const h1 = await okd(E, { kind: 'claude', role: 'Both', prompt: 'odd ["hello.txt","ONE\\ntwo\\nthree\\nfour\\nfive\\n"]', mode: 'worktree', verifyCommand: 'true' })
         fs.writeFileSync(path.join(five, 'hello.txt'), 'one\ntwo\nthree\nfour\nFIVE\n')
         const h2 = await apply(E, h1.id)
-        ok(h2.applied === 'applied' && read(path.join(five, 'hello.txt')) === 'ONE\ntwo\nthree\nfour\nFIVE\n' && h2.merged?.join() === 'hello.txt' && /hello\.txt had been changed in the folder since it started, so it has both changes now/.test(h2.message) && item(E, h1.id).steps.at(-1).text.includes('both changes'), 'the same file changed on other lines since: applied with both, and said', h2)
+        // (An older git can't merge them: none of it applied, the file as you left it, and it says which.)
+        const refused = (x, repo, file, was) => x.applied !== 'applied' && x.overlap?.join() === file && read(path.join(repo, file)) === was
+        if (!MERGES) { ok(refused(h2, five, 'hello.txt', 'one\ntwo\nthree\nfour\nFIVE\n'), 'the same file changed on other lines since, with a git before 2.40: none of it applied, and said', h2); await apply(E, h1.id, { discard: true }) } else ok(h2.applied === 'applied' && read(path.join(five, 'hello.txt')) === 'ONE\ntwo\nthree\nfour\nFIVE\n' && h2.merged?.join() === 'hello.txt' && /hello\.txt had been changed in the folder since it started, so it has both changes now/.test(h2.message) && item(E, h1.id).steps.at(-1).text.includes('both changes'), 'the same file changed on other lines since: applied with both, and said', h2)
         const i1 = await change(E, 'odd ["hello.txt","1\\ntwo\\nthree\\nfour\\nFIVE\\n"]')
         fs.writeFileSync(path.join(five, 'hello.txt'), 'ONE\ntwo\nthree\nfour\n5\n')
         await apply(E, i1.id)
-        ok(item(E, i1.id).merged?.join() === 'hello.txt' && !item(E, i1.id).overlap, 'and on a card that waits for you, before you answer', item(E, i1.id).merged)
+        ok(MERGES ? item(E, i1.id).merged?.join() === 'hello.txt' && !item(E, i1.id).overlap : item(E, i1.id).overlap?.join() === 'hello.txt', 'and on a card that waits for you, before you answer', [item(E, i1.id).merged, item(E, i1.id).overlap])
         await apply(E, i1.id, { discard: true })
       }
       // (Whatever git makes of it: what would be, held against what was shown.)
@@ -1534,7 +1541,7 @@ try {
         const c1 = await work(C, { readDraft: opened }, passed)
         put(three, top)
         const c2 = await apply(C, c1.id)
-        ok(c2.applied === 'applied' && guarded(three) === 'admin+ readPublic+ readDraft readPrivate+ readSecret+' && c2.merged?.join() === 'api.js', 'every line moved down since: the function that was shown is the one that changes', { c2, now: guarded(three) })
+        if (!MERGES) { ok(c2.applied !== 'applied' && c2.overlap?.join() === 'api.js' && read(path.join(three, 'api.js')) === top, 'every line moved down since, with a git before 2.40: none of it applied, and said', c2); await apply(C, c1.id, { discard: true }) } else ok(c2.applied === 'applied' && guarded(three) === 'admin+ readPublic+ readDraft readPrivate+ readSecret+' && c2.merged?.join() === 'api.js', 'every line moved down since: the function that was shown is the one that changes', { c2, now: guarded(three) })
       }
 
       // The gap between the comparing and the writing: Bridge AI's own last look, then git's.

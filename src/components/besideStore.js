@@ -18,9 +18,9 @@ export const isAlone = (v) => v === 'preview'
 const KEY = 'cc-beside'
 const MOST = 200 // agents kept: the last ones
 const NONE = Object.freeze({ at: null, over: null, side: Object.freeze([]), w: null, t: 0 })
-// Kept by 3.31.0 (no side), where Changes and Files opened beside the chat for everyone, so that wasn't
-// anyone's choice: one that had the chat's place is its tab now, and one beside the chat is put away, the
-// chat as it was in front of you. The width is kept, for when you put one there.
+// Kept by 3.31.0 or 3.31.1 (no side), where Changes and Files opened beside the chat for everyone, so that
+// wasn't anyone's choice: one that had the chat's place is its tab now, and one beside the chat is put away,
+// the chat as it was in front of you. The width is kept, for when you put one there.
 const upToDate = (e) => (Array.isArray(e?.side) ? e : { ...NONE, ...e, ...(!e?.at || isAlone(e.at) ? { over: null } : e.over ? { over: 'full' } : { at: null }) })
 const kept = () => Object.fromEntries(Object.entries(store.get(KEY, {}) || {}).map(([id, e]) => [id, upToDate(e)]))
 let all = null
