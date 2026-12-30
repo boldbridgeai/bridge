@@ -1787,6 +1787,13 @@ try {
       sends.now = [{ id: 'p1', to: 'The quarterly reconciliation', brief: 'Check the March invoices against the ledger', left: 3000 }]
       await until(() => p.locator('.pt-bar .talk-send').count(), 6000, 50); await snap('7-bar-send')
       await p.locator('.pt-bar-open').click(); await p.locator('.pt').waitFor({ timeout: 10000 }); await sleep(300); await snap('8-send')
+      // (Two held at once, each with why: the list is scrolled, and Mute and End stay on the screen.)
+      sends.now = ['p2', 'p3'].map((id) => ({ id, to: 'The quarterly reconciliation', brief: 'Check the March invoices against the ledger', waits: true, left: 0 }))
+      await until(async () => await p.locator('.pt .talk-send-why').count() === 2, 6000, 50); await pic('9-two-held')
+      const acts = await p.evaluate(() => [...document.querySelectorAll('.pt-act')].map((e) => Math.round(e.getBoundingClientRect().bottom - innerHeight)))
+      ok(acts.length === 2 && acts.every((x) => x <= 1), `${look}: two messages held: Mute and End are on the screen`, acts)
+      const now = await p.evaluate(() => { const b = document.querySelector('.pt .talk-send .btn.primary').getBoundingClientRect(); const l = document.querySelector('.pt > .talk-sends').getBoundingClientRect(); return Math.round(l.bottom - b.bottom) })
+      ok(now >= 0, `${look}: and the first one's Send now, whole`, now)
       sends.now = []
       await T.close()
     }

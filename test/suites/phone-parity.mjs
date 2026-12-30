@@ -65,7 +65,7 @@ const PATHS = {
   // Transcribe a file: in Meetings' ⋯, which opens the phone's picker (several files at once).
   'a:transcribe': { phone: 'Meetings › ⋯', shows: '.m-meetings .menu-item:has-text("Transcribe a file")' },
   'a:transcribe-folder': { none: 'A phone picks files, not folders: Meetings › Transcribe a file takes several at once' },
-  'a:insights': { phone: 'More › Insights', shows: '.ip.phone .pane-head [data-view="meetings"]' },
+  'a:insights': { phone: 'Meetings › Insights', shows: '.m-meetings .mt-view .mi-sum' },
   'a:people': { phone: 'Meetings › People', shows: '.m-meetings .mi-people' },
   'a:dictations': { phone: 'Meetings › Dictations', shows: '.dc-home, .dc-empty, .dc-body' },
   'a:memory': { phone: 'More › Memory', shows: '.m-meetings .mt-view .mm-page' },

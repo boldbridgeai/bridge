@@ -169,6 +169,18 @@ export function useWidth() {
   return [ref, w]
 }
 
+// A row of tabs by the keyboard (its onKeyDown): the arrows go from one to the next, round at the ends,
+// Home and End to the first and last. Enter or Space opens the one you're at.
+export function tabKeys(e) {
+  if (e.altKey || e.metaKey || e.ctrlKey) return
+  const list = [...e.currentTarget.querySelectorAll('[role="tab"]')]
+  const i = list.indexOf(document.activeElement)
+  const j = { ArrowRight: (i + 1) % list.length, ArrowLeft: (i - 1 + list.length) % list.length, Home: 0, End: list.length - 1 }[e.key]
+  if (i < 0 || j == null) return
+  e.preventDefault()
+  list[j].focus()
+}
+
 // What an empty place says: what goes here and what to do next (start one, try a sample, ask Chief
 // of Staff), under its place's icon, with the buttons that do it (actions). Its words: a line, or
 // paragraphs of their own. inline: a row in a list or a card rather than the middle of a pane.

@@ -117,6 +117,7 @@
 
 /* ---------- The numbers under them ---------- */
 .nm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 26px; border-top: 1px solid var(--line-2); min-width: 0; }
+.mi-sum > .nm:first-child { padding-top: 0; border-top: 0; } /* (Meetings' Insights tab: nothing over them.) */
 .nm-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .nm-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .nm-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 28px; margin: 0; }
@@ -159,9 +160,9 @@
 .ip.phone :is(.evi-chain, .evi-since) button { min-height: 44px; align-content: start; width: 100%; }
 .ip.phone .evi-chain li::before { top: 6px; bottom: -6px; left: 5px; right: auto; width: 2px; height: auto; }
 .ip.phone .evi-chain li:last-child::before { display: none; }
-.ip.phone .nm-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ip.phone .ch-btn { height: 40px; font-size: 14px; }
-.ip.phone .ch .menu-item { height: 44px; font-size: 14px; }
+:is(.ip.phone, .app.narrow .mi-sum) .nm-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(.ip.phone, .app.narrow .mi-sum) .ch-btn { height: 40px; font-size: 14px; }
+:is(.ip.phone, .app.narrow .mi-sum) .ch .menu-item { height: 44px; font-size: 14px; }
 /* The numbers are quieter than what's over them: lower, thinner columns and no boxes. */
 .nm .in-plot { height: 92px !important; }
 .nm .in-stack { max-width: 14px; }

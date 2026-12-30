@@ -6,8 +6,9 @@
    chart is about, a lighter strength of it (--in-other, 3:1 on the pane) for the other part, and
    neutrals of the text's for the rest, so a theme or an accent of your own shows here at once (suites/insights-theme.mjs). What a thing is
    goes by a colour of its own only where the app gives it one: a model and an account, in Usage. */
-.ip { --in-agents: var(--accent); --in-other: color-mix(in srgb, var(--accent) 72%, var(--pane)); --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane));
-  height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+/* (Its Meetings tab is a tab of Meetings too, outside .ip: .mi-sum, meetings/insights.jsx.) */
+.ip, .mi-sum { --in-agents: var(--accent); --in-other: color-mix(in srgb, var(--accent) 72%, var(--pane)); --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane)); }
+.ip { height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 .ip .pane-head .seg button { height: 28px; }
 .ip .pane-sub .sub-where { max-width: none; flex: 0 1 auto; }
 /* Three short names: they stay beside a Today panel, where other panes' tabs are icons alone. */
@@ -16,8 +17,8 @@
 /* (scroll, not auto: its bar has no track, so nothing more shows, and a tab short enough not to need
    one is as wide as the others. scrollbar-gutter isn't kept by every browser here.) */
 .ip-body { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 26px max(24px, calc((100% - 980px) / 2)) 48px; container: insights / inline-size; }
-.ip-body p { margin: 0; }
-.in-page, .ip .mi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
+.ip-body p, .mi-sum p { margin: 0; }
+.in-page, .mi.mi-sum { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */
 .in-range { font-variant-numeric: tabular-nums; }
 .in-bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -52,7 +53,7 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-share { height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
 .in-share i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--in-agents); }
 /* (People, without the colours of their own Meetings gives them.) */
-.ip .mi-av { background: color-mix(in srgb, var(--accent) 14%, var(--pane)); }
+:is(.ip, .mi-sum) .mi-av { background: color-mix(in srgb, var(--accent) 14%, var(--pane)); }
 .in-rows[data-tone="you"] .in-share i { background: var(--in-other); }
 [data-nobar] .in-share { visibility: hidden; }
 .in-val { text-align: right; white-space: nowrap; font-weight: 500; }
@@ -166,23 +167,23 @@ button.us-row:hover { background: var(--pane-2); }
 .app.narrow .ip .pane-head .seg { order: 5; flex: 1 0 100%; min-width: 0; display: flex; padding: 3px; border-radius: 11px; }
 .app.narrow .ip .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
 .app.narrow .ip .pane-head .seg button span { display: block; max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
-.app.narrow .ip .small-seg button { font-size: 12.5px; }
+.app.narrow :is(.ip, .mi-sum) .small-seg button { font-size: 12.5px; }
 .ip.phone .ip-body { padding: 12px 16px 32px; }
-.ip.phone :is(.in-page, .mi) { gap: 24px; }
-.ip.phone .in-period { flex: 1 1 auto; display: flex; }
-.ip.phone .in-period button { flex: 1 1 0; justify-content: center; padding: 0 6px; white-space: nowrap; }
-@media (max-width: 359px) { .ip.phone .in-period { flex-basis: 100%; } }
+.ip.phone .in-page, .app.narrow .mi.mi-sum { gap: 24px; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-period { flex: 1 1 auto; display: flex; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-period button { flex: 1 1 0; justify-content: center; padding: 0 6px; white-space: nowrap; }
+@media (max-width: 359px) { :is(.ip.phone, .app.narrow .mi-sum) .in-period { flex-basis: 100%; } }
 .ip.phone .ip.phone .in-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ip.phone .in-stat { padding: 10px 12px; }
 .ip.phone .in-stat-val { font-size: 20px; }
-.ip.phone .in-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; min-height: 44px; }
-.ip.phone .in-share { grid-row: 2; grid-column: 1 / -1; height: 4px; }
-.ip.phone [data-nobar] .in-share { display: none; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; min-height: 44px; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-share { grid-row: 2; grid-column: 1 / -1; height: 4px; }
+:is(.ip.phone, .app.narrow .mi-sum) [data-nobar] .in-share { display: none; }
 .ip.phone .in-try { grid-template-columns: minmax(0, 1fr); padding: 14px 0; gap: 8px; }
 .ip.phone .in-try-acts { justify-content: space-between; }
-.ip.phone .in-more-btn { min-height: 44px; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
-.ip.phone .in-more-btn .muted { flex-basis: 100%; }
-.ip.phone .in-pick { height: 40px; font-size: 16px; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-more-btn { min-height: 44px; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-more-btn .muted { flex-basis: 100%; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-pick { height: 40px; font-size: 16px; }
 .ip.phone .us-bar .seg { flex: 1 1 100%; display: flex; order: 2; }
 .ip.phone .us-bar .seg:first-child { flex: 1 1 0; order: 0; }
 .ip.phone .us-bar-end { order: 1; }
@@ -190,7 +191,7 @@ button.us-row:hover { background: var(--pane-2); }
 .ip.phone .us-bar .seg button { flex: 1 1 0; justify-content: center; }
 .ip.phone .ustats .us-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px 10px; padding: 6px 4px; }
 .ip.phone .ustats .us-row-bar { grid-row: 2; grid-column: 1 / -1; height: 4px; }
-.ip.phone .in-empty { padding: 32px 4px; }
+:is(.ip.phone, .app.narrow .mi-sum) .in-empty { padding: 32px 4px; }
 .ip.phone .in-empty.quiet { padding: 14px; }
 .ip.phone .iy-lines li { align-items: flex-start; }
 .ip.phone :is(.iy-lines select, .iy-num) { height: 40px; font-size: 16px; }

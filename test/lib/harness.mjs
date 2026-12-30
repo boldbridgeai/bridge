@@ -753,7 +753,7 @@ export function showView(pg, paneId, view, { path: at = null, ms = 15000 } = {})
   const file = at && !at.endsWith('/') ? at.split('/').pop() : null
   return until(() => pg.evaluate(({ paneId, view, at, label, file }) => {
     const pane = document.querySelector(`textarea[data-composer="${CSS.escape(paneId)}"]`)?.closest('section.console')
-    // (On a computer Files, Changes and Preview are buttons, which open beside the chat: Beside.jsx.)
+    // (On a computer Files, Changes and Preview are drawn over the chat or beside it: Beside.jsx.)
     const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label || !!pane?.querySelector(`aside.beside[data-view="${view}"]`)
     const there = !file || [...(pane?.querySelectorAll('.viewer .crumbs b, .viewer .crumb b') || [])].some((b) => b.textContent.includes(file))
     if (on && there) return true
@@ -1234,11 +1234,12 @@ export async function advanced(p) {
   return d
 }
 
-// An agent's Files, Changes or Preview, by name: beside its chat from its header (left as it is when
-// it's open already), or on a phone in its place, from the header or under its ⋯.
+// An agent's Files, Changes or Preview, by name: its tab in the header (left as it is when it's open
+// already, also beside the chat), or on a phone under its ⋯.
 export async function openView(p, name, timeout = 15000) {
-  const tab = p.locator(`section.console .seg [role="tab"][title="${name}"], section.console [data-beside="${name.toLowerCase()}"]:not([aria-expanded="true"])`).first()
-  if (await p.locator(`section.console [data-beside="${name.toLowerCase()}"][aria-expanded="true"]`).count()) return
+  const its = `section.console .seg [data-tab="${name.toLowerCase()}"]`
+  const tab = p.locator(its).first()
+  if (await p.locator(`${its}:is([aria-selected="true"], [aria-expanded="true"])`).count()) return
   const more = p.locator('section.console .pane-head [aria-label="More actions"]').first()
   await tab.or(more).first().waitFor({ timeout })
   if (await tab.count()) return tab.click({ timeout })
