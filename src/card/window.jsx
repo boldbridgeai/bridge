@@ -67,7 +67,7 @@ function Live({ open }) {
   const [note, setNote] = useState(null) // { text, act }
   const say = useCallback((n) => setNote(n && { ...n, close: () => setNote(null) }), [])
   // (One that wasn't taken, said by the app once the card has closed.)
-  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why) => bridge()?.do('lost', { ...whose(it), why }) })
+  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why, moved) => bridge()?.do('lost', { ...whose(it), why, moved }) })
   const [focus, setFocus] = useState(null) // as just switched here, until /api/calls says so too
   const [no, setNo] = useState(null) // a call said Not This One to, by when it started
   const at = map || s.map
@@ -109,6 +109,7 @@ function Live({ open }) {
 
   const d = cardOf({ calls: c && (no && c.prompt?.at === no ? { ...c, prompt: null } : c), needs: ny.data || s.needs, map: at, jobs: jobs || s.jobs, usage, kinds: kinds || s.kinds, focus, gone: ans.gone, lost: ny.failed, heard: ny.at || open.at, lostCalls, now })
   d.needs.items = ans.dress(d.needs.items)
+  d.needs.told = ans.told
 
   // Screenshot: what's in the way is said here, as it's pressed, never before.
   const shot = async () => {

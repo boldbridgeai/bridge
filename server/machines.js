@@ -1049,14 +1049,16 @@ async function reachOf(m) {
 power.repeat(() => { for (const m of conf.machines) if (m.state === 'linked') refresh(m).catch(() => {}) }, 15000)
 // Fresher news while you're looking (the needs-you inbox): each device online whose last word is
 // older than maxAge (or only the one named, after you answered something there) is asked again,
-// waiting at most `wait` for the answers so a slow device doesn't hold up the rest.
+// waiting at most `wait` for the answers so a slow device doesn't hold up the rest. Returns whether each
+// that was due has said since.
 export async function fresh({ only = null, maxAge = 6000, wait = 1500 } = {}) {
   const now = Date.now()
   const due = conf.machines.filter((m) => m.state === 'linked' && links.get(m.id)?.session && (!only || m.id === only) && now - (kept.get(m.id)?.at || 0) > maxAge)
-  if (!due.length) return
+  if (!due.length) return !only
   let t
   await Promise.race([Promise.allSettled(due.map((m) => refresh(m, maxAge === 0 ? now : 0))), new Promise((r) => { t = setTimeout(r, wait) })])
   clearTimeout(t)
+  return due.every((m) => (kept.get(m.id)?.asked || 0) >= now)
 }
 
 // ---------- a file to or from that device (transfers.js) ----------

@@ -4,7 +4,7 @@ import { AgentIcon } from '../components/settings/ProviderIcon.jsx'
 import { t, locale } from '../i18n/index.js'
 import { needWords } from '../needs.js'
 import { howTo, isNo, near } from './cardof.js'
-import { SETTLE, useFade, useStill, Whole } from '../components/AllOf.jsx'
+import { SETTLE, drawnOf, useFade, useStill, Whole } from '../components/AllOf.jsx'
 import '../components/settings/providers.css'
 import './card.css'
 
@@ -22,7 +22,8 @@ import './card.css'
 // nothing until you've moved to something; and an answer's buttons take a click only once they've
 // been where they are for a moment (AllOf.jsx useStill), so the second click of a double click, or one
 // meant for what was there before, answers nothing. While the pointer is in the card, nothing new comes in
-// over the open question either (useHeld). A Yes also waits until all of what it's about has been on show
+// over the open question either, and one that's gone (answered somewhere else, say) loses its answers at once
+// but keeps its place for as long, saying so (useHeld). A Yes also waits until all of what it's about has been on show
 // (Whole): a command of a few lines is, a longer one once you've scrolled to its end, and one that can't
 // be shown whole here is read where the agent is (cardof.js howTo). No is there from the start.
 //
@@ -32,6 +33,7 @@ import './card.css'
 // answered from here (the inbox, which has the same rule for a Yes, stays as it is).
 const ANSWERS = true
 const ROWS = 3 // what needs you: up to this many, else one fewer and the rest counted (at work: four, or two under those)
+const rowsOf = (total) => (total > ROWS ? ROWS - 1 : ROWS)
 
 const clock = (s) => { const n = Math.max(0, Math.floor(s)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), ss = String(n % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
 const timeOf = (at) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
@@ -94,8 +96,14 @@ function Call({ c, act }) {
 // ---------- what needs you ----------
 const NeedDot = ({ it }) => <span className="gc-dot">{it.type === 'failed' ? <Icon name="alert" size={14} /> : <StatusDot status="blocked" size={8} />}</span>
 const wordsOf = (it) => it.text || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you'))
+// What became of one that's gone, quietly (useHeld): with its name in a row, or under what it asked.
+const Over = ({ it, name = false }) => <p className="gc-over" role="status"><Icon name="check" size={13} /><b>{it.over.said}</b>{name && <span>{it.agent.title}</span>}</p>
 function NeedOpen({ it, act }) {
   const key = `${it.uid}|${it.whole || ''}`
+  // (As tall as it was, so nothing under it moves as its answers go.)
+  const own = useRef(null)
+  const tall = useRef(0)
+  useLayoutEffect(() => { if (!it.over) tall.current = own.current?.offsetHeight || 0 })
   const { ref, hold } = useStill(key)
   const [text, setText] = useState('')
   const [seen, setSeen] = useState(null) // what has been on show to its end
@@ -105,16 +113,29 @@ function NeedOpen({ it, act }) {
   // (Its words are all in what's shown whole: said once.)
   const twice = h.all && !it.about
   if (it.sending) return (
-    <article className="gc-need open" aria-label={it.agent.title} aria-busy="true"><p className="gc-sent"><Icon name="check" size={13} /><b>{it.sending}</b><span>{it.agent.title}</span></p></article>
+    <article ref={own} className="gc-need open" aria-label={it.agent.title} aria-busy="true"><p className="gc-sent"><Icon name="check" size={13} /><b>{it.sending}</b><span>{it.agent.title}</span></p></article>
+  )
+  if (it.over) return (
+    <article ref={own} className="gc-need open over" aria-label={it.agent.title} style={{ minHeight: tall.current || undefined }}>
+      <div className="gc-need-top">
+        <span className="gc-dot" aria-hidden="true"><StatusDot status="idle" size={8} /></span>
+        <b title={it.agent.title}>{it.agent.title}</b>
+        {it.device && <span className="gc-on">{it.device}</span>}
+      </div>
+      {!twice && <p className="gc-ask">{wordsOf(it)}</p>}
+      {(h.all || it.about) && <div className="gc-about"><code>{drawnOf(h.all || it.about)}</code></div>}
+      <Over it={it} />
+    </article>
   )
   return (
-    <article className="gc-need open" aria-label={it.agent.title}>
+    <article ref={own} className="gc-need open" aria-label={it.agent.title}>
       <div className="gc-need-top">
         <NeedDot it={it} />
         <b title={it.agent.title}>{it.agent.title}</b>
         {it.device && <span className="gc-on">{it.online === false ? t('{name} (offline)', { name: it.device }) : it.device}</span>}
         {h.how !== 'off' && <button type="button" className="gc-round quiet" onClick={() => act.need(it)} aria-label={t('Open {name}', { name: it.agent.title })} title={t('Open')}><Icon name="open" size={13} /></button>}
       </div>
+      {it.note && <p className="gc-hint" role="status">{it.note}</p>}
       {!twice && <p className={`gc-ask${h.how === 'pick' ? ' all' : ''}`}>{wordsOf(it)}</p>}
       {h.all ? <Whole key={key} text={h.all} onSeen={() => setSeen(key)} /> : it.about && <div className="gc-about"><code className="cut">{it.about}</code></div>}
       {h.how === 'off' && <p className="gc-hint">{t('It can be answered once {name} is back.', { name: it.device })}</p>}
@@ -141,8 +162,11 @@ function NeedOpen({ it, act }) {
   )
 }
 
-// A part's name and how many, which opens all of them.
-const Head = ({ n, run, children }) => <h3><button type="button" className="gc-head" onClick={run}>{children}<span className="gc-n">{n}</span><Icon name="chevron" size={11} /></button></h3>
+// A part's name and how many, which opens all of them. (fresh: how many came while they were held back.)
+const Head = ({ n, run, children, fresh = 0, show = null }) => (
+  <h3><button type="button" className="gc-head" onClick={run}>{children}{n > 0 && <span className="gc-n">{n}</span>}<Icon name="chevron" size={11} /></button>
+    {fresh > 0 && <button type="button" className="gc-new" onClick={show}>{t('Show {n} new', { n: fresh })}</button>}</h3>
+)
 
 // Finished work to look over, in Needs You too: said, never counted as something that needs you.
 const Review = ({ n, act }) => n > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{t('{n} to review', { n })}<Icon name="chevron" size={12} /></button>
@@ -168,15 +192,15 @@ function OtherAsk({ ask, act }) {
 }
 
 function Needs({ needs, act }) {
-  const { items, total: all } = needs
+  const { items, total: all, fresh = 0 } = needs
   const [at, setAt] = useState(items[0]?.uid)
   const on = items.some((i) => i.uid === at) ? at : items[0]?.uid
-  const show = all > ROWS ? ROWS - 1 : ROWS
-  const rest = all - Math.min(show, items.length) - (needs.ask ? 1 : 0)
+  const list = items.slice(0, needs.rows || rowsOf(all))
+  const rest = all - fresh - list.filter((i) => !i.over).length - (needs.ask ? 1 : 0)
   return (
-    <section className="gc-sec gc-needs" aria-label={needWords(all)}>
-      <Head n={all} run={() => act.need(null)}>{t('Needs You')}</Head>
-      {items.slice(0, show).map((it) => (it.uid === on ? <NeedOpen key={it.uid} it={it} act={act} /> : (
+    <section className="gc-sec gc-needs" aria-label={all ? needWords(all) : t('Nothing needs you')}>
+      <Head n={all} run={() => act.need(null)} fresh={fresh} show={needs.show}>{t('Needs You')}</Head>
+      {list.map((it) => (it.uid === on ? <NeedOpen key={it.uid} it={it} act={act} /> : it.over ? <div key={it.uid} className="gc-need over"><Over it={it} name /></div> : (
         <button key={it.uid} type="button" className="gc-need" onClick={(e) => { if (e.detail <= 1) setAt(it.uid) }} aria-expanded="false">
           <NeedDot it={it} />
           <span className="gc-two"><b>{it.agent.title}</b><span>{it.device ? `${it.device} · ${wordsOf(it)}` : wordsOf(it)}</span></span>
@@ -326,9 +350,14 @@ const Unsure = ({ d, act }) => (d.check === 'first' ? <p className="gc-calm aski
 
 // While the pointer is in the card and a question is open, what's over its buttons stays as it was: a
 // recording or a call that starts, or a new question, comes in once the pointer has left (it's on the
-// icon at once). What was there may go, and says what's new of it. For a moment after anything is pressed
+// icon at once, in the number here, and one press away: Show New). For a moment after anything is pressed
 // here, all of it shows, so you see what you did.
+// A question on show that's gone since, wherever it was answered, is never left as if it were asked: it says
+// so in its place (over), for OVER ms at least and as long as the pointer is in the card, so nothing moves
+// under a click, and the number leaves it out at once. told: why, of one answered here too late (live.js).
 const PRESSED = 2500
+const OVER = 2500
+const byAgent = (i) => `${i.machine || 'here'}|${i.paneId || i.id}`
 function useHeld(d, box) {
   const kept = useRef(d)
   const at = useRef({ in: false, free: 0 })
@@ -345,11 +374,35 @@ function useHeld(d, box) {
     return () => { el.removeEventListener('pointermove', over); el.removeEventListener('pointerleave', out); el.removeEventListener('click', press, true) }
   }, [box])
   const was = kept.current
-  if (at.current.in && Date.now() > at.current.free && was.needs.items.length) {
-    const items = was.needs.items.flatMap((i) => { const now = d.needs.items.find((x) => x.uid === i.uid); return now ? [now] : i.sending ? [] : [i] })
-    d = { ...d, recording: was.recording && d.recording ? { ...d.recording, callEnded: was.recording.callEnded, endWhy: was.recording.endWhy } : null, call: was.call ? d.call : null, needs: { ...was.needs, items } }
+  const now = Date.now()
+  const { items: live, told = {} } = d.needs
+  // (One whose question hadn't been read yet is the same one once it has.)
+  const nowOf = (i) => live.find((x) => x.uid === i.uid || (!i.qid && !i.over && x.id === i.id && byAgent(x) === byAgent(i)))
+  const wasOn = was.needs.items.slice(0, was.needs.rows || rowsOf(was.needs.total))
+  // (An answer given here to one that was gone already: what's asked now shows with it.)
+  if (wasOn.some((i) => !i.over && !nowOf(i) && told[i.uid])) at.current.free = now + PRESSED
+  const holds = at.current.in && now > at.current.free && was.needs.items.length > 0
+  const overOf = (i) => {
+    if (i.over) return holds || (now - i.over.at < OVER && !live.some((x) => byAgent(x) === byAgent(i))) ? i : null
+    const again = live.some((x) => byAgent(x) === byAgent(i)) // (it asks something else)
+    if (!wasOn.includes(i) || (i.sending && !told[i.uid]) || (!holds && again)) return null
+    return { ...i, sending: null, said: null, note: null, over: { at: now, said: told[i.uid] || (again ? t('It has changed since') : t('No longer needs you')) } }
+  }
+  if (holds) {
+    const items = was.needs.items.map((i) => nowOf(i) || overOf(i)).filter(Boolean)
+    const more = Math.min(was.needs.more, d.needs.more)
+    const fresh = Math.max(0, d.needs.total - items.filter((i) => !i.over).length - more)
+    d = { ...d, recording: was.recording && d.recording ? { ...d.recording, callEnded: was.recording.callEnded, endWhy: was.recording.endWhy } : null, call: was.call ? d.call : null,
+      needs: { ...d.needs, items, more, ask: was.needs.ask && d.needs.ask, rows: was.needs.rows || rowsOf(was.needs.total), fresh, show: () => { at.current.free = Date.now() + PRESSED; again((n) => n + 1) } } }
+  } else {
+    const items = [...live]
+    was.needs.items.forEach((i, n) => { const o = !nowOf(i) && overOf(i); if (o) items.splice(Math.min(n, items.length), 0, o) })
+    if (items.length > live.length) d = { ...d, needs: { ...d.needs, items } }
   }
   kept.current = d
+  // (A place that says so goes by itself once the pointer isn't in the card.)
+  const over = d.needs.items.reduce((n, i) => Math.max(n, i.over?.at || 0), 0)
+  useEffect(() => { if (!over) return undefined; const id = setInterval(() => { if (!at.current.in) again((n) => n + 1) }, 500); return () => clearInterval(id) }, [over])
   return d
 }
 
@@ -364,20 +417,21 @@ export default function CardView({ d: latest, act, phone = false, now = Date.now
   const box = boxRef || own
   const d = useHeld(latest, box)
   const busy = d.working.length + d.jobs.length
-  const quiet = !d.needs.total && !d.recording && !d.call && !d.first
+  const asks = d.needs.total > 0 || d.needs.items.length > 0 // (or just did: useHeld)
+  const quiet = !asks && !d.recording && !d.call && !d.first
   const fade = useFade('')
   return (
     <div ref={box} className={`gcard ${phone ? 'phone' : ''}`} role="dialog" aria-label={sayOf(d)} tabIndex={-1}>
       <div ref={fade.ref} className={`gc-body gc-fade${fade.edge}`} onScroll={fade.onScroll}>
         {d.recording && <Recording key={d.recording.id} r={d.recording} act={act} old={d.recOld} />}
         {d.call && <Call c={d.call} act={act} />}
-        {d.needs.total > 0 && <Needs needs={d.needs} act={act} />}
+        {asks && <Needs needs={d.needs} act={act} />}
         {d.check ? (d.check !== 'first' || quiet) && <Unsure d={d} act={act} />
           : quiet && <p className="gc-calm"><Icon name="check" size={14} /><span className="gc-calm-of">{t('Nothing needs you')}{d.away.length > 0 && <small>{d.away.length === 1 ? t('{name} is offline', { name: d.away[0] }) : t('{n} computers are offline', { n: d.away.length })}</small>}</span><Review n={d.needs.review} act={act} /></p>}
         {d.first && <FirstDay act={act} />}
         {d.meeting && !d.call && <Meeting m={d.meeting} act={act} now={now} recording={!!d.recording} />}
         {d.calendarOut && <button type="button" className="gc-sec gc-out" onClick={() => act.calendar(null)}><Icon name="alert" size={14} /><span>{t("Couldn't read your calendar")}</span><Icon name="chevron" size={12} /></button>}
-        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} most={d.needs.total ? 2 : 4} awake={d.awake} />}
+        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} most={asks ? 2 : 4} awake={d.awake} />}
       </div>
       {note && <div className="gc-note" role="alert"><p>{note.text}</p>{note.act && <button type="button" className="btn small primary" onClick={note.act.run}>{note.act.label}</button>}<button type="button" className="gc-round quiet" onClick={note.close} aria-label={t('Close')}><Icon name="x" size={13} /></button></div>}
       <div className="gc-do">

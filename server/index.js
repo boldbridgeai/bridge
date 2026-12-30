@@ -1353,8 +1353,11 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
   const expect = req.body?.expect && typeof req.body.expect === 'object' ? req.body.expect : null
-  const same = async () => !expect || sameQuestion(parseScreen(await askRead(rt, req.params.pane, { fresh: true })), expect)
-  if (!(await same())) return { ok: false, changed: true }
+  let asks = null
+  const same = async () => !expect || sameQuestion(asks = parseScreen(await askRead(rt, req.params.pane, { fresh: true })), expect)
+  // (what: whether it asks something else now, or nothing, as notify.js says it.)
+  const moved = () => ({ ok: false, changed: true, what: asks ? 'another question' : 'nothing' })
+  if (!(await same())) return moved()
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
     if (was?.setup === req.body.setup && Date.now() - was.at < 4000) return { ok: false, already: true }
@@ -1369,7 +1372,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
-  if (!(await same())) return { ok: false, changed: true } // (again, right before it's typed)
+  if (!(await same())) return moved() // (again, right before it's typed)
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
   // (setup: what a first-run screen asks, answered by the page itself or its card, isn't a line of yours,
   // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
@@ -8003,7 +8006,7 @@ app.get('/api/agent-map', wrap(async (req) => {
 const waiting = needsYou.make({ rt, fleet: fleetView, engaged, exhaustedOf: (paneId) => autoHandoff.exhaustedOf(paneId) })
 app.get('/api/needs-you', wrap(async (req) => {
   const fresh = String(req.query.fresh || '')
-  await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
+  const heard = await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
   const name = relay.thisName()
   const here = (await waiting.items()).map((i) => ({ ...i, machine: null, device: name, online: true }))
   // (What a computer that keeps the asking device out said is left out for it: machines.js list.)
@@ -8018,6 +8021,7 @@ app.get('/api/needs-you', wrap(async (req) => {
   const more = featureOn('home') ? await homeOf(req).then((h) => h.items.filter((i) => i.kind !== 'agent'), () => []) : []
   const pins = featureOn('home') ? homeList.pins() : []
   return {
+    ...(fresh ? { fresh: heard } : {}), // (whether that computer has said since)
     items: needsYou.order(all.filter((i) => one.has(`${i.machine || HERE}|${i.id}`))),
     onHome: needsOf({ items: more, pins }).by, pins,
     devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
@@ -8221,9 +8225,12 @@ async function homeOf(req) {
   return { name, linked, items: home.tidy([...mine, ...there]) }
 }
 app.get('/api/home', featureOff('home'), wrap(async (req) => {
-  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+  // (fresh: one of your computers asked again at once, as Needs You does after an answer to it.)
+  const fresh = String(req.query.fresh || '')
+  const heard = await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 8000 })
   const { name, linked, items } = await homeOf(req)
   return {
+    ...(fresh ? { fresh: heard } : {}),
     items,
     devices: [{ id: null, name, os: machines.OS, online: true, here: true }, ...linked.map((m) => ({ id: m.id, name: m.name, os: m.os, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.home), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     pins: homeList.pins(),

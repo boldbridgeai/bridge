@@ -466,6 +466,8 @@ try {
   ok(through.ok === true && answers(c).some((x) => x.command === 'npm run migrate' && x.key === '1'), "answered from Studio, it's typed on Desk", { through, typed: answers(c) })
   const fresh = await a.api(`/needs-you?fresh=${desk.id}`)
   ok(!fresh.items.some((i) => i.paneId === migrate.paneId && i.type === 'permission'), 'and asking Studio for Desk\'s news again shows it answered at once', fresh.items.map((i) => `${i.device} ${i.type} ${i.paneId}`))
+  ok(fresh.fresh === true && (await a.api('/needs-you')).fresh === undefined, "and says it's heard from Desk since", fresh.fresh)
+
 
   // ---------- in the app ----------
   const four = await launch(c, 'web', 'ask npm run build', 'Build site')
@@ -543,10 +545,12 @@ try {
     const all = [one(1, { about: 'npm test', whole: 'npm test', answers: yes }), one(2, { about: long, whole: long, answers: yes }), one(3, { about: 'node import.mjs', whole: null, answers: [yes[1]] }), one(4, { about: 'npm run lint', answers: yes, machine: desk.id, device: 'Desk' }),
       one(5, { text: 'Claude wants to use bash', about: 'bash', whole: null, answers: null, qid: null, agent: { title: 'Task 5', kind: 'cloud', cloud: 'Claude' } }),
       one(6, { text: 'Claude wants to use bash', about: 'bash\nnpm ci', whole: 'bash\nnpm ci', answers: [{ n: 'approve', title: 'Allow' }], qid: 'use_1', agent: { title: 'Task 6', kind: 'cloud', cloud: 'Claude' } })]
-    let items = all, down = false
-    const sent = []
+    let items = all, down = false, reply = () => ({ ok: true })
+    const sent = [], looks = []
     const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
+      await cx.route(/\/api\/needs-you(\?|$)/, (r) => (looks.push(new URL(r.request().url()).search), down ? r.fulfill({ status: 502, json: { error: 'Not answering' } }) : r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] } })))
+      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: reply() }) })
     } })
     if (phone) await v.p.setViewportSize({ width: 390, height: 760 })
     const pn = v.p.locator('.ny-panel')
@@ -596,6 +600,35 @@ try {
     await press(btn(6, /^Allow$/))
     await until(() => sent.length === 2, 3000, 50)
     ok(/\/approve$/.test(sent[1]?.[0]) && sent[1][1].key === 'use_1', `${on}: a cloud agent's Allow is for the call on show`, sent[1])
+    // Pressed on one that was answered somewhere else meanwhile, on another computer: said as that, and not as
+    // a mistake; that computer asked again at once.
+    const far = one(7, { about: 'npm run far', whole: 'npm run far', answers: yes, machine: desk.id, device: 'Desk' })
+    items = [far, ...all]
+    await task(7).waitFor({ timeout: 8000 })
+    reply = () => { items = all; return { ok: false, why: 'changed', what: 'done' } }
+    await v.p.waitForTimeout(700)
+    looks.length = 0
+    await press(btn(7, /^Yes$/))
+    const said = await until(async () => { const x = await pn.locator('.ny-note').innerText().catch(() => ''); return /Already answered · Task 7/.test(x) && x }, 4000, 50)
+    ok(!!said && !(await task(7).count()) && !(await pn.locator('[role=alert]').count()) && looks.includes(`?fresh=${desk.id}`), `${on}: an answer to what was answered already says so, not as a mistake, with the question gone and its computer asked again at once`, { said, looks, alert: await pn.locator('[role=alert]').allInnerTexts() })
+    await shot(v.p, `${tag}needs-you-already-${phone ? 'phone' : 'desktop'}`)
+    // Its agent asks the next thing, in the same wait: there to answer, though the one before is off the list.
+    items = [far, ...all].map((i) => (i === far ? { ...i, qid: 'q-7a' } : i))
+    await task(7).waitFor({ timeout: 8000 })
+    const next = { ...far, qid: 'q-7b', about: 'npm run farther', whole: 'npm run farther' }
+    reply = () => { items = [next, ...all]; return { ok: false, why: 'changed', what: 'another question' } }
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    ok(!!(await until(async () => /npm run farther/.test(await task(7).innerText().catch(() => '')) && /It has changed since/.test(await pn.locator('.ny-note').innerText().catch(() => '')) && await btn(7, /^Yes$/).count() === 1, 4000, 50)), `${on}: and one that asks the next thing shows that, with its answers`, await pn.locator('.ny-list').innerText())
+    // What really went wrong stays with it.
+    reply = () => ({ ok: false, why: 'not-taken' })
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    await task(7).locator('.ny-problem').waitFor({ timeout: 4000 }).catch(() => {})
+    await v.p.waitForTimeout(6500)
+    ok(/didn't take/.test(await task(7).locator('.ny-problem').innerText().catch(() => '')) && await btn(7, /^Yes$/).count() === 1, `${on}: an answer that didn't take stays said, with the question`, await task(7).innerText().catch(() => ''))
+    await shot(v.p, `${tag}needs-you-not-taken-${phone ? 'phone' : 'desktop'}`)
+    reply = () => ({ ok: true })
     // Not known is said, never shown as nothing.
     items = []
     await until(async () => !(await pn.locator('.ny-item').count()), 8000, 100)
@@ -659,7 +692,7 @@ try {
       await shows(claude(['npm run gone-by']), 'gone-by')
       gone = true
       await card.locator('.q-opt').first().click({ timeout: 3000 }).catch(() => {})
-      const now = await until(async () => { const x = await card.innerText().catch(() => ''); return /It isn't asking that any more\./.test(x) && /npm run chat-card/.test(x) && x }, 6000, 150)
+      const now = await until(async () => { const x = await card.innerText().catch(() => ''); return /It has changed since\. This is what it asks now\./.test(x) && /npm run chat-card/.test(x) && x }, 6000, 150)
       ok(!!now && answers(a).length === steps0, `${on}: an answer to a question it has moved on from: the card says so, over what it asks now, and nothing is typed`, { card: await card.innerText().catch(() => ''), typed: answers(a).length - steps0 })
       ok(await card.locator('.qcard').evaluate((c) => c.scrollTop === 0 && !!c.querySelector('.q-context pre') && c.querySelector('.q-context pre').getBoundingClientRect().top >= c.getBoundingClientRect().top - 1), `${on}: with the new one's command in sight, not where the last one was scrolled to`)
       await shot(v.p, `${tag}needs-you-chat-moved-${phone ? 'phone' : 'desktop'}`)
