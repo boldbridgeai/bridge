@@ -70,6 +70,7 @@ const { ready: levelled, LOUD } = await import('../../server/voicesound.js')
     [`Due ${year}-12-30.`, 'Due December 30.'],
     ['**BLOCKED**: `payments (w1:2)` needs you ✅', 'Blocked: payments needs you.'],
     ['Is it done? No. No. 7 is left.', 'Is it done? No. Number 7 is left.'],
+    ['Use VS Code vs. Vim.', 'Use VS Code versus Vim.'],
     ['Opus 5.6 did it in 3.5 percent of the time.', 'Opus 5.6 did it in 3.5 percent of the time.'],
   ]) ok(forEar(written, '') === heard && forEar(heard, '') === heard, `said the way a person says it: ${heard}`, [forEar(written, ''), forEar(heard, '')])
   const long = 'Two things need you:\n\n- **Payments**: the migration.\n- **Docs**: a title.\n- **Web**: a review.\n- four\n- five\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = 1. \n```\nThe rest is running.'

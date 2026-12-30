@@ -15,7 +15,7 @@ const VERSION_WORD = 'version|release|node|macos|ios|ipados|safari|chrome|firefo
 // ---------- Where a sentence ends ----------
 // Never the end, whatever comes next; and only the end when a capital (or nothing more) follows.
 const NEVER = /(?:^|[\s("'])(?:e\.g|i\.e|vs|cf|mr|mrs|ms|dr|approx|fig|nos)\.$/i
-const MAYBE = /(?:^|[\s("'])(?:etc|inc|ltd|co|corp|jr|sr|no|[ap]\.m|[A-Z])\.$|…$|\.\.\.$/i
+const MAYBE = /(?:^|[\s("'])(?:etc|inc|ltd|co|corp|jr|sr|no|[ap]\.m|(?:[A-Z]\.)*[A-Z])\.$|…$|\.\.\.$/i
 // The places in a line where its sentences end (after the full stop, and what closes it). done: nothing
 // more is coming, so what's left is one too.
 function ends(line, done) {
@@ -191,7 +191,7 @@ export function earWords(text, lang = 'en') {
 
 function english(text) {
   let s = text
-    .replace(/\be\.g\.,?/gi, 'for example,').replace(/\bi\.e\.,?/gi, 'that is,').replace(/\bvs\.?(?=\s)/gi, 'versus')
+    .replace(/\be\.g\.,?/gi, 'for example,').replace(/\bi\.e\.,?/gi, 'that is,').replace(/\bvs\.?(?=\s)(?!\s+Code\b)/gi, 'versus')
     .replace(/\betc\.(?=\s*$)/i, 'and so on.').replace(/\betc\.?/gi, 'and so on').replace(/\bapprox\.(?=\s)/gi, 'about')
     .replace(/\bw\/o\b/g, 'without').replace(/\bw\/(?=\s)/g, 'with')
     .replace(/\s*(?:->|=>|⇒)\s*/g, ' to ')
@@ -202,15 +202,15 @@ function english(text) {
     .replace(/\b(20\d\d)-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b/g, (all, y, m, d, at) => (Number(m) >= 1 && Number(m) <= 12 ? `${MONTHS[m - 1]} ${Number(d)}${Number(y) === new Date().getFullYear() ? '' : `, ${y}`}${at ? ` at ${at}` : ''}` : all))
     .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?\s+(\d{1,2})\b/g, (all, m, d) => `${MONTHS.find((x) => x.startsWith(m.slice(0, 3)))} ${d}`)
     // 14:30 and 10:00 AM
-    .replace(/\b([01]?\d|2[0-4]):([0-5]\d)(?::[0-5]\d)?(\s*[ap]\.?m\b\.?)?/gi, (all, h, m, half, at, whole) => {
+    .replace(/\b([01]?\d|2[0-4]):([0-5]\d)(?::[0-5]\d)?(\s*(?:[ap]m\b|[ap]\.m\b\.?))?/gi, (all, h, m, half, at, whole) => {
       if (/[\w:.]$/.test(whole.slice(0, at)) || /^:?\d/.test(whole.slice(at + all.length))) return all
       const n = Number(h)
       const min = m === '00' ? '' : `:${m}`
-      if (half) return `${n}${min} ${/p/i.test(half) ? 'PM' : 'AM'}`
+      if (half) return `${n}${min} ${/p/i.test(half) ? 'PM' : 'AM'}${half.endsWith('.') && /^\s*$/.test(whole.slice(at + all.length)) ? '.' : ''}`
       if (n > 12 || n === 0) return `${n % 12 || 12}${min} ${n >= 12 && n < 24 ? 'PM' : 'AM'}`
       return min ? `${n}${min}` : `${n} o'clock`
     })
-    .replace(/\b(\d{1,2})\s?([ap])\.?m\b\.?/gi, (all, h, x) => `${h} ${x.toUpperCase()}M`)
+    .replace(/\b(\d{1,2})\s?(?:([ap])m\b|([ap])\.m\b\.?)/gi, (all, h, x, y, at, whole) => `${h} ${(x || y).toUpperCase()}M${all.endsWith('.') && /^\s*$/.test(whole.slice(at + all.length)) ? '.' : ''}`)
     // $3.2M, $450k, £12
     .replace(/([$€£])\s?(\d[\d,]*(?:\.\d+)?)\s?(k|K|M|B)\b/g, (all, c, n, u) => `${n} ${BIG[u]} ${c === '$' ? 'dollars' : c === '€' ? 'euros' : 'pounds'}`)
     // 3/10 tests, 10/12 passed
