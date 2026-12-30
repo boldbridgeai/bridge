@@ -138,7 +138,7 @@ try {
   await until(async () => (await mine())?.state === 'kept' && (await its())?.state === 'kept', 8000)
   const asks = await forgetMe()
   ok(!/^Done/.test(asks) && /1 thing I noted may be about you, or repeat what you said: I've stopped using it, and asked Tester to look and to delete it if it is\. 1 thing Tester wrote for me may be about you, or repeat what you said: I've asked them to look\./.test(asks) && (await mine())?.state === 'kept' && (await its())?.state === 'proposed', 'the note is set aside, your answer stays in use, and Dana is told you\'re asked to look at both', [asks, await mine(), await its()])
-  for (const [phone, mode] of [[false, 'light'], [true, 'dark'], [false, 'dark']]) {
+  for (const [phone, mode] of [[false, 'light'], [true, 'light'], [true, 'dark'], [false, 'dark']]) {
     const { b } = await browser()
     try {
       const { p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
