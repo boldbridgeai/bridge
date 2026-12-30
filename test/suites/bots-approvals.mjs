@@ -249,10 +249,13 @@ try {
     const kept = await mem()
     ok(!kept.some((x) => (x.kind === 'person' && x.of === 'U0DANA') || x.from?.person?.id === 'U0DANA' || /Austin/.test(x.text)) && kept.some((x) => /lead the support team/.test(x.text)), 'what it remembered about her is gone, and what it learned from her questions; about Sam stays', kept.map((x) => x.text))
     const gone = after.find((e) => e.type === 'forgotten')
-    ok(gone?.person?.id === 'U0DANA' && gone.memory === 4 && gone.events > 3 && gone.transcripts >= theirs.length && theirs.every((e) => !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', e.transcript.file)) && !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', `${e.transcript.file}.gz`))), 'the record says what it did, and the transcripts of her conversations are deleted', { gone, left: fs.existsSync(runsDir) ? fs.readdirSync(runsDir) : [] })
+    ok(gone?.person?.id === 'U0DANA' && gone.memory === 2 && gone.yours === 2 && gone.events > 3 && gone.transcripts >= theirs.length && theirs.every((e) => !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', e.transcript.file)) && !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', `${e.transcript.file}.gz`))), 'the record says what it did, and the transcripts of her conversations are deleted', { gone, left: fs.existsSync(runsDir) ? fs.readdirSync(runsDir) : [] })
     const integrity = (await kit.api('/bots/b1/activity')).integrity
     ok(integrity?.ok && integrity.blanked > 3, 'and the record\'s chain still holds', integrity)
     ok((await convs('b1')).some((c) => c.from?.id === 'U0DANA' && !c.asked), 'Activity still lists her conversations, without her words')
+    // Your two corrections of what it answered her: yours, in Recently Deleted, without what she had asked.
+    const yours = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory' && /the answer is: “/.test(x.title))
+    ok((await yours()).length === 2 && (await yours()).every((x) => x.title.startsWith('Asked “…”')) && !/^Done/.test(bye?.text || '') && /2 things that may be about you, or repeat what you said, are in Tester's Recently Deleted/.test(bye?.text || ''), 'your corrections of answers to her wait in Recently Deleted, without her words, and she\'s told', [await yours(), bye?.text])
     // And what you had deleted of it, which waits in Recently Deleted: counted; when it can't go, she's told so.
     const bin = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory' && x.title === 'Dana is moving house') // (not the ones about anything else)
     const drop = async (text) => { const x = await kit.app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text }); await kit.app(`/bots/b1/memory/${x.id || x.item?.id}`, null, 'DELETE') }
@@ -275,7 +278,10 @@ try {
       ok(said.every((x) => /^Not all of it: I couldn't delete 1 thing/.test(x || '')) && last().left === 1 && (await bin()).length === (stays ? 1 : 0), 'its file still here: she isn\'t told Done the second time either', [said, last(), stays, (await bin()).length])
     }
     const yes = await forget()
-    ok(/^Done: .*\(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])
+    ok(/^I've deleted what I remembered about you \(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])
+    await kit.app('/trash/delete', { ids: (await yours()).map((x) => x.id) })
+    const over = await forget()
+    ok(/^Done: /.test(over || ''), 'and Done once you\'ve deleted your corrections for good', over)
   })
 
   // ---------- Limits per person, and pause ----------
