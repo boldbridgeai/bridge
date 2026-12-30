@@ -33,7 +33,7 @@ const STEPS = {
     CHIEF,
     { at: 'views', title: tx('Chat or terminal'), body: tx('Chat is the conversation. Terminal is the agent\'s real screen, live, and you can type in it.') },
     { at: 'composer', title: tx('Talk to it'), body: tx('Type here to send a message: @ adds a file, / runs a command. When an agent asks you something, its question shows up just above as a card you can click.') },
-    { at: 'changes', title: tx('Review and ship'), body: tx('Changes opens beside the chat, with what the agent edited. Comment on any line to send it feedback, then commit, push and open a pull request from there.') },
+    { at: 'changes', title: tx('Review and ship'), body: tx('Changes shows what the agent edited. Comment on any line to send it feedback, then commit, push and open a pull request from here.') },
     { at: 'usage', title: tx('Status at a glance'), body: tx('The ring is how much of your plan is left. Click it for this 5-hour window and this week, your accounts, updates, sounds, the weather and the time.') },
     { at: 'settings', title: tx('On your phone too, free'), place: 'phone', body: tx('In {place}, follow the steps and scan the QR code with your phone. Everything between your phone and this computer is end-to-end encrypted, and you get a ping when an agent needs you or finishes.'), link: { label: tx('Set up phone'), section: 'phone' } },
     { at: 'new-agent', title: tx('Your turn'), body: tx('Pick a folder and the agent to work in it, or start a chat with any model. Agents in the same project can each get their own copy, so they don\'t get in each other\'s way.'), last: true },

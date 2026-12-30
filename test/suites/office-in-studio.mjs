@@ -83,9 +83,9 @@ try {
     ok(/Couldn't find Gone\.pptx/.test(await none.innerText().catch(() => '')), 'a deck that isn\'t there: Files says so', await none.innerText().catch(() => ''))
 
     // The agent's Files: a click in its list, Preview in the menu, and Go to file.
-    // (Beside the chat Files is one column: from the file that's open, back to its list.)
+    // (Where Files is one column: from the file that's open, back to its list.)
     const row = (name) => pg.locator('.files-view .tree-row', { hasText: name }).first()
-    const toList = async () => { const files = pg.locator('[data-beside="files"]:visible').first(); if (await files.getAttribute('aria-expanded') !== 'true') await files.click(); if (!(await row('Plan.docx').isVisible().catch(() => false))) await pg.locator('.beside .narrow-back:visible').first().click({ timeout: 5000 }).catch(() => {}) }
+    const toList = async () => { await pg.locator('.console .seg [data-tab="files"]:visible').first().click(); if (!(await row('Plan.docx').isVisible().catch(() => false))) await pg.locator('.beside .narrow-back:visible').first().click({ timeout: 5000 }).catch(() => {}) }
     await toList()
     await row('Plan.docx').click()
     ok(!!(await inStudio(pg, 'Plan.docx')), 'in the agent\'s Files, a click opens Studio')

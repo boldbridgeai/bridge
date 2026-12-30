@@ -3,13 +3,15 @@ import Icon from '../Icon.jsx'
 import { usePoll } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { usePersisted, useWidth } from '../layout.jsx'
-import { Numbers, Part, Pick, Rows, Columns, More, nice } from '../insights/parts.jsx'
+import { Numbers, Part, Pick, Rows, Columns, More, Empty, nice } from '../insights/parts.jsx'
 import Findings from '../insights/Findings.jsx'
 import { useSpan } from '../insights/week.js'
 import { time } from '../insights/charts.jsx'
+import './meetings.css'
+import '../insights/insights.css'
 
-// Meeting Insights (meetings.insights), Insights' Meetings tab (insights/Insights.jsx; a tab of Meetings
-// until 3.31), made of the same parts as the other two: a headline, four numbers beside the days
+// Meeting Insights (meetings.insights), a tab of Meetings (Meetings.jsx) and the Insights page's Meetings
+// tab (insights/Insights.jsx): this one view in both, made of that page's parts: four numbers beside the days
 // before, your weeks in meetings (what's in a series solid, one-off lighter), the series and people that
 // take your time, and when in the week you meet. In its More: by weekday, your share of the talk by
 // kind, signals and what each is based on, and how it's all counted. The server works it out from the
@@ -172,7 +174,9 @@ function talkBasis(d) {
   return out.join(' ')
 }
 
-export function InsightsView({ found, onPerson, onOpen, onPeople }) {
+// found: what's worth telling you (insights/Findings.jsx), which the Insights page opens on and has looked
+// for. Not given, in Meetings: the numbers alone, and asking for them looks for nothing else.
+export function InsightsView({ found = null, onPerson, onOpen, onPeople }) {
   const [days, setDays] = useSpan() // (its own, and All with it, until 3.32)
   const [kind, setKind] = useState('all')
   const [metric, setMetric] = usePersisted('cc-mi-metric', 'hours')
@@ -184,9 +188,16 @@ export function InsightsView({ found, onPerson, onOpen, onPeople }) {
   if (error && !data) return <p className="error-text small" role="alert">{error}</p>
   if (!data) return <div className="skeleton-rows"><div /><div /><div /></div>
   if (!data.total && !data.failed) {
+    const soon = data.recording > 0 && <p className="muted small">{t("The one recording now is counted once it ends.")}</p>
     return (
-      <div className="mi" data-none>
-        <Findings found={found} tab="meetings">{data.recording > 0 && <p className="muted small">{t("The one recording now is counted once it ends.")}</p>}</Findings>
+      <div className="mi mi-sum" data-none>
+        {found ? <Findings found={found} tab="meetings">{soon}</Findings> : (
+          <Empty title={t('No meetings to add up yet.')}>
+            <p className="muted small">{t('Record a meeting and Insights adds it up here: how many, how long, your share of the talk, and the people you meet. All of it is worked out on this computer, from your transcripts and invites.')}</p>
+            <p className="muted small">{t('After 5 meetings: when in the week you meet, the series that take your time and who you spend it with.')}</p>
+            {soon}
+          </Empty>
+        )}
       </div>
     )
   }
@@ -199,8 +210,8 @@ export function InsightsView({ found, onPerson, onOpen, onPeople }) {
   const was = (show) => (prev ? t('{was} the {days} days before', { was: show(prev), days: data.days }) : null)
   const peak = data.heat.length ? data.heat.reduce((b, x) => (x[2] > b[2] ? x : b)) : null
   return (
-    <div className={`mi${stale ? ' mi-stale' : ''}`} aria-busy={stale || undefined}>
-      <Findings found={found} tab="meetings" />
+    <div className={`mi mi-sum${stale ? ' mi-stale' : ''}`} aria-busy={stale || undefined}>
+      {found && <Findings found={found} tab="meetings" />}
       <Numbers className="mi-bar" range={days} onRange={setDays} busy={stale} dates={range(data, days)} end={<>
         {stale && (error ? <span className="error-text small" role="alert">{error}</span> : <span className="muted small mi-loading" role="status"><Icon name="refresh" size={12} className="spin" /> {t('Loading…')}</span>)}
         {data.kinds.length > 1 && <Pick className="mi-kinds" label={t('Kind of meeting')} value={kind} onPick={setKind} choices={[['all', t('All kinds')], ...data.kinds.map((k) => [k.id, `${t(KINDS[k.id])} (${k.n})`])]} />}

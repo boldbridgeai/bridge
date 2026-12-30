@@ -94,11 +94,8 @@ try {
   }
   // The agent's view tabs, as a person taps them.
   const viewTab = (p, label) => p.locator('section.console .seg [role="tab"]', { hasText: label }).first()
-  // Files put away: closed beside the chat, or on a phone the chat in its place.
-  const toChat = async (p) => {
-    const beside = p.locator('section.console [data-beside="files"][aria-expanded="true"]').first()
-    await (await beside.count() ? beside : viewTab(p, 'Chat')).click()
-  }
+  // Files put away: the chat in its place.
+  const toChat = (p) => viewTab(p, 'Chat').click()
   const away = async (p, v) => {
     await toChat(p)
     const gone = await until(async () => (await v.count()) === 0, 5000, 100)

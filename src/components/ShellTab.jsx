@@ -5,7 +5,7 @@ import AwayNote, { isAway } from './Reopening.jsx'
 import Icon from './Icon.jsx'
 import { FilesView, ChangesView, PreviewView } from '../lazy.jsx'
 import { PaneHeader, usePersisted, useWidth } from './layout.jsx'
-import { BesideButtons, BesideSplit, useBeside } from './Beside.jsx'
+import { BesideSplit, ViewTabs, useBeside } from './Beside.jsx'
 import { isBeside } from './besideStore.js'
 import { api, openInTerminal } from '../api.js'
 import { useFolders, useFolderShown } from '../folders.js'
@@ -104,14 +104,15 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
   const panes = tab.panes.filter((p) => !p.agent)
   const [selId, setSelId] = useState(null)
   const [zoom, setZoom] = useState(null)
-  // On a computer its Files, Changes and Preview open beside its terminal, as an agent's do beside its
-  // chat (Beside.jsx); on a phone (onBack) each is a view in its place.
+  // On a computer its Files and Changes can be put beside its terminal, as an agent's can beside its
+  // chat (Beside.jsx); on a phone (onBack) each is only a view in its place.
   const sides = !onBack
   const besides = useBeside(`tab:${tab.tabId}`, { on: sides })
   const [kept, setKept] = usePersisted(`cc-shell-view-${tab.tabId}`, 'panes')
   const view = !sides ? kept : besides.over ? besides.at : 'panes'
-  const setView = (v) => { if (!sides) setKept(v); else if (isBeside(v)) besides.open(v); else if (besides.over) besides.close() }
-  // (Left on one of them by an older version: beside.)
+  const setView = (v, side) => { if (!sides) setKept(v); else if (isBeside(v)) besides.open(v, side); else if (besides.over) besides.close() }
+  const pickView = (v) => (sides && isBeside(v) ? besides.pick(v) : setView(v))
+  // (Left on one of them by a version before 3.31: there.)
   useLayoutEffect(() => { if (sides && isBeside(kept)) { besides.open(kept); setKept('panes') } }, [sides]) // eslint-disable-line react-hooks/exhaustive-deps
   const folderOf = useFolders()
   const paneRef = useRef(null)
@@ -163,7 +164,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
     try { await api(`/panes/${enc(sel.paneId)}/text`, { method: 'POST', body: { text, enter: withEnter } }); setText('') } catch (e) { setFlash(e.message) }
   }
   const sideView = (id) => (id === 'files' ? <FilesView key={sel.paneId} agent={{ paneId: sel.paneId, cwd: sel.cwd }} />
-    : id === 'changes' ? <ChangesView key={sel.paneId} agent={{ paneId: sel.paneId, cwd: sel.cwd }} onOpenFile={() => setView('files')} />
+    : id === 'changes' ? <ChangesView key={sel.paneId} agent={{ paneId: sel.paneId, cwd: sel.cwd }} onOpenFile={() => setView('files', besides.beside)} />
       : id === 'preview' ? <PreviewView key={sel.paneId} agent={{ paneId: sel.paneId, cwd: sel.cwd }} /> : null)
   const mainName = single ? t('Terminal') : t('Panes')
   const VIEWS = [['panes', single ? 'terminal' : 'grid', mainName], ['files', 'folder', t('Files')], ['changes', 'branch', t('Changes')], ['preview', 'play', t('Preview')]]
@@ -173,13 +174,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
     <section ref={paneRef} className={`pane console shell-tab ${controls.minimized ? 'is-min' : ''}`} aria-label={t('{name} tab', { name: tab.label })}>
       <PaneHeader icon="terminal" title={tab.label || t('shell')} subtitle={single ? `${tab.workspace} · ${home(sel.cwd)}` : `${tab.workspace} · ${t('{n} panes', { n: panes.length })} · ${home(sel.cwd)}`} {...controls}
         leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
-        {sides ? !controls.minimized && <BesideButtons b={besides} all views={['changes', 'files', 'preview'].map((id) => VIEWS.find(([v]) => v === id))} n={folderOf(sel.cwd)?.dirty || 0} /> : (
-          <div className="seg" role="tablist">
-            {VIEWS.map(([id, icon, label]) => (
-              <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => setView(id)} title={label}><Icon name={icon} size={14} /><span>{label}</span></button>
-            ))}
-          </div>
-        )}
+        {!controls.minimized && <ViewTabs b={besides} view={view} n={sides ? folderOf(sel.cwd)?.dirty : 0} onPick={pickView} views={VIEWS.map(([id, icon, label]) => ({ id, icon, label }))} />}
         {/* ⌘F does the same; on a phone this is the way in. */}
         {view === 'panes' && single && <button className="win-btn" onClick={(e) => openFind(e.currentTarget.closest('.pane'))} title={withKeys(t('Find in this terminal'), 'mod', 'f')} aria-label={t('Find in this terminal')}><Icon name="search" size={14} /></button>}
         <button className="win-btn" onClick={() => openInTerminal(`tab:${tab.tabId}`).catch((e) => window.alert(e.message))} title={t('Open in your terminal app')} aria-label={t('Open in your terminal app')}><Icon name="terminal" size={14} /></button>

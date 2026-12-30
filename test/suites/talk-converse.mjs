@@ -24,7 +24,8 @@ import { makeRoad } from '../lib/road.mjs'
 
 const { ok, done } = checks('talk-converse')
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } finally { if (kitted) onCall() } }
+let kitted = false // (set once there's a server to be told of calls)
 
 // ---------- On their own ----------
 const W = await import('../../shared/talk/words.js')
@@ -264,6 +265,7 @@ const kit = await startKit('talk-converse', {
   env: ({ bin }) => ({ ...(process.platform === 'win32' ? {} : { BRIDGE_CALLWATCH: callwatch(bin) }), BRIDGE_CALL_START_MS: '300', BRIDGE_CALL_END_MS: '500', BRIDGE_TALK_QUIET_MS: '12000', BRIDGE_TALK_STAND_IN: standIn.url }),
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
+kitted = process.platform !== 'win32'
 kit.program('claude', `require(process.argv.includes('--include-partial-messages') ? ${JSON.stringify(QUICK)} : ${JSON.stringify(HELPER)})`)
 fs.writeFileSync(path.join(kit.home, 'claude-paste-from'), '1')
 const quick = (o) => fs.writeFileSync(path.join(kit.home, 'quick.json'), JSON.stringify({
@@ -292,9 +294,14 @@ const bridge = (...args) => new Promise((resolve) => {
 })
 
 // ---------- In the page ----------
+// What a part answers in the server's place, asked just as its page closes: nobody waits for it any more.
+const lets = (ctx) => {
+  const route = ctx.route.bind(ctx)
+  ctx.route = (at, answer, more) => route(at, async (r, q) => { try { return await answer(r, q) } catch (e) { if (!/disposed|closed|already handled/i.test(e.message)) throw e } }, more)
+}
 const open = async (o = {}) => {
   const voice = { ms: 120, ...o.voice }
-  const x = await page(b, o.road?.url || kit.url, { ...o, before: async (ctx) => { await noServiceWorker(ctx); await talkSound(ctx, { ...o.sound, voice, standIn }); if (o.quickOff) await ctx.route(/\/api\/talk\/quick\/[^/]+$/, (r) => r.fulfill({ json: { ready: false, why: 'kind' } })); await o.also?.(ctx) } })
+  const x = await page(b, o.road?.url || kit.url, { ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await talkSound(ctx, { ...o.sound, voice, standIn }); if (o.quickOff) await ctx.route(/\/api\/talk\/quick\/[^/]+$/, (r) => r.fulfill({ json: { ready: false, why: 'kind' } })); await o.also?.(ctx) } })
   await x.p.waitForSelector(o.phone ? '.tabbar [role="tab"]' : '.rail-nav-btn', { timeout: 20000 })
   const p = x.p
   if (process.env.TRACE) for (const ev of ['request', 'requestfinished']) p.on(ev, async (r) => { if (/talk\/quick|talk\/turn|talk\/sends|voice\/speak|\/api\/talk(\?|$)/.test(r.url())) console.log(ev === 'request' ? '>' : '<', Math.round(await p.evaluate(() => performance.now()).catch(() => 0)), r.method(), r.url().replace(/.*\/api/, ''), ev === 'request' ? (r.postData() || '').slice(0, 90) : '') })
@@ -1340,7 +1347,7 @@ try {
   })
   await part('the card over other apps', async () => {
     for (const [name, o] of [['light', {}], ['dark', { mode: 'dark' }]]) {
-      const x = await page(b, kit.url, { width: 340, height: 130, ...o, before: async (ctx) => { await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
+      const x = await page(b, kit.url, { width: 340, height: 130, ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
       await x.p.goto(`${kit.url}/?talkcard=1`)
       const tell = (s) => x.p.evaluate((c) => { window.bridgeTalkNow = c; window.dispatchEvent(new Event('bridge-talk-now')) }, s)
       await until(async () => { await tell({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', sends: [] }); return x.p.locator('.mini-talk').isVisible() }, 10000, 200)
@@ -1758,7 +1765,9 @@ try {
         ok(!on.length, `${look}: ${what}: nothing over anything else`, on)
       }
       await p.locator('.topbar .pt-btn').click(); await is('listening'); await warm(); await sleep(500)
-      const snap = async (n) => { await pic(n); await fits(n) }
+      // (Come in first: it slides up, and a slow computer may not have drawn that yet.)
+      const come = () => p.evaluate(() => Promise.race([Promise.all(document.querySelector('.pt, .pt-bar').getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((r) => { setTimeout(r, 10_000) })]))
+      const snap = async (n) => { await come(); await pic(n); await come(); await fits(n) }
       await snap('1-ready')
       await T.say('how is everything going with the agents today?')
       await until(async () => (await p.locator('.pt-you').innerText({ timeout: 300 }).catch(() => '')).split(' ').length > 4, 4000, 25); await snap('2-listening')
@@ -1771,13 +1780,20 @@ try {
       ok(!!(await until(async () => /It can't hear you/.test(await p.locator('.pt-line').innerText()), 2000, 50)), `${look}: muted while it speaks: says it can't hear you`)
       await is('muted', 25000); await sleep(400); await snap('5-muted')
       await p.locator('.pt-act').first().click(); await is('listening')
-      await p.locator('button[aria-label="Keep talking in a small bar"]').click(); await sleep(400); await snap('6-bar')
+      await p.locator('button[aria-label="Keep talking in a small bar"]').click(); await p.locator('.pt-bar').waitFor({ timeout: 10000 }); await sleep(400); await snap('6-bar')
       const over = await p.evaluate(() => { const b = document.querySelector('.pt-bar').getBoundingClientRect(); const c = document.querySelector('.composer, .console textarea, textarea')?.getBoundingClientRect(); return c ? Math.round(c.bottom - b.top) : 0 })
       ok(over <= 0, `${look}: the bar covers none of the message box`, over)
       // About to send: on the bar, and on the screen.
       sends.now = [{ id: 'p1', to: 'The quarterly reconciliation', brief: 'Check the March invoices against the ledger', left: 3000 }]
       await until(() => p.locator('.pt-bar .talk-send').count(), 6000, 50); await snap('7-bar-send')
-      await p.locator('.pt-bar-open').click(); await sleep(300); await snap('8-send')
+      await p.locator('.pt-bar-open').click(); await p.locator('.pt').waitFor({ timeout: 10000 }); await sleep(300); await snap('8-send')
+      // (Two held at once, each with why: the list is scrolled, and Mute and End stay on the screen.)
+      sends.now = ['p2', 'p3'].map((id) => ({ id, to: 'The quarterly reconciliation', brief: 'Check the March invoices against the ledger', waits: true, left: 0 }))
+      await until(async () => await p.locator('.pt .talk-send-why').count() === 2, 6000, 50); await pic('9-two-held')
+      const acts = await p.evaluate(() => [...document.querySelectorAll('.pt-act')].map((e) => Math.round(e.getBoundingClientRect().bottom - innerHeight)))
+      ok(acts.length === 2 && acts.every((x) => x <= 1), `${look}: two messages held: Mute and End are on the screen`, acts)
+      const now = await p.evaluate(() => { const b = document.querySelector('.pt .talk-send .btn.primary').getBoundingClientRect(); const l = document.querySelector('.pt > .talk-sends').getBoundingClientRect(); return Math.round(l.bottom - b.bottom) })
+      ok(now >= 0, `${look}: and the first one's Send now, whole`, now)
       sends.now = []
       await T.close()
     }

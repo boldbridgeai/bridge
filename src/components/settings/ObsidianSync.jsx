@@ -3,6 +3,7 @@ import { usePoll } from '../../api.js'
 import { useSwitch } from './General.jsx'
 import { More } from './Advanced.jsx'
 import { t, locale } from '../../i18n/index.js'
+import { PLUGIN } from './obsidianplugin.js'
 import ObsidianSkills from '../memory/ObsidianSkills.jsx'
 
 // Settings › Meetings & Voice › Meetings: how saving notes has gone (SavingState, under Save every
@@ -12,8 +13,6 @@ import ObsidianSkills from '../memory/ObsidianSkills.jsx'
 // kept memory too (Memory in your vault, on with it: server/memvault.js). When it last synced, into
 // which vault, and why it didn't, said in place. Only memory comes back: a change to a memory note,
 // or a ticked open item, as a proposal in To Keep.
-// The plugin's own repository: how to install it, and its releases, which Obsidian installs from.
-const PLUGIN = 'https://github.com/boldbridgeai/bridge-ai-sync#install'
 const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 // The same folder, written either way (a slash at its end, or another case on a Mac or Windows).
 const same = (a, b) => String(a).replace(/[\\/]+$/, '').toLowerCase() === String(b).replace(/[\\/]+$/, '').toLowerCase()

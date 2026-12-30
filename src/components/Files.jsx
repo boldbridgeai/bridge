@@ -992,8 +992,7 @@ export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDo
   )
 }
 
-// A commit message being written, for each agent, kept while its Changes are closed (it opens and
-// closes beside the chat).
+// A commit message being written, for each agent, kept while another view shows.
 const messages = new Map()
 
 export function ChangesView({ agent, onOpenFile, onSendReview }) {

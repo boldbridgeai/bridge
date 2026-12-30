@@ -182,7 +182,11 @@
 .pt-you { color: var(--ink-3); }
 .pt-you.now { color: var(--ink); }
 .pt-said .pt-note { font-size: 13.5px; color: var(--ink-3); }
-.pt > .talk-sends { flex: none; width: 100%; max-width: 560px; margin: 4px auto 0; padding: 12px 14px; border-radius: 14px; background: var(--pane-2); }
+/* (More than fits is scrolled, the words said giving way first: Mute and End stay on the screen, and Send now.) */
+.pt:has(> .talk-sends) .pt-said { flex-shrink: 50; }
+.pt:has(> .talk-sends > :nth-child(2)) .pt-said { padding-block: 0; }
+.pt > .talk-sends { flex: 0 1 auto; min-height: 64px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; width: 100%; max-width: 560px; margin: 4px auto 0; padding: 12px 14px; border-radius: 14px; background: var(--pane-2); }
+.pt > .talk-sends > .talk-send { flex: none; }
 .pt .talk-send, .pt-bar .talk-send { font-size: 15px; }
 .pt .talk-send .btn, .pt-bar .talk-send .btn { height: 40px; padding: 0 16px; font-size: 15px; }
 .pt-acts { flex: none; display: flex; justify-content: center; gap: 56px; padding-top: 18px; }

@@ -156,7 +156,7 @@ try {
     const when = async () => ({ now: await p.evaluate(() => performance.now() / 1000), asked: (await asks()).map((a) => `${a.s} s: ${a.of.length}${a.back ? ', back' : ''}`) })
     const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: on ? 'hidden' : 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, on)
     await p.locator('.tab-row .git-bit').first().waitFor({ timeout: 20000 })
-    await until(async () => (await p.evaluate((x) => { window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })) }, agents[0]), (await p.locator('[data-beside="changes"]:visible').count()) > 0), 30000, 500)
+    await until(async () => (await p.evaluate((x) => { window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })) }, agents[0]), (await p.locator('.console .seg [data-tab="changes"]:visible').count()) > 0), 30000, 500)
     await sleep(1500)
     const seen = () => p.evaluate(() => [...document.querySelectorAll('.tab-row')].filter((x) => { const r = x.querySelector('.tab-path')?.getBoundingClientRect(); return r && r.bottom > 0 && r.top < window.innerHeight }).length)
     const of = async () => new Set((await asks()).flatMap((a) => a.of)).size
@@ -166,7 +166,7 @@ try {
     await p.locator('.tab-row').last().scrollIntoViewIfNeeded()
     ok(await until(async () => (await of()) > before, 5000, 100), 'scrolled to the others: they\'re asked for then', { before, ...await when() })
     ok(await until(async () => (await p.locator('.tab-row').last().locator('.git-bit').count()) === 1, 10000, 200), 'and show their branch')
-    ok(await until(async () => /5/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 10000, 200), 'the Changes button has its count')
+    ok(await until(async () => /5/.test(await p.locator('.console .seg [data-tab="changes"]:visible').first().innerText()), 10000, 200), 'the Changes tab has its count')
 
     await hide(true)
     await sleep(500)
@@ -176,13 +176,13 @@ try {
     await hide(false)
     ok(await until(async () => (await asks()).length > at, 2000, 50) && (await asks())[at].back, 'back in view: asked for at once', await when())
 
-    await p.locator('[data-beside="changes"]:visible').first().click()
+    await p.locator('.console .seg [data-tab="changes"]:visible').first().click()
     const panel = p.locator('aside.beside:visible')
     await panel.locator('text=three.js').first().waitFor({ timeout: 15000 })
     await until(async () => !(await ask()).later, 20000, 300)
     git(shop, 'add', '-A'); git(shop, 'commit', '-qm', 'All of it')
     await tallies(true)
-    ok(await until(async () => !/\d/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 45_000, 200), 'all committed, with Changes open: the button\'s count goes with the list')
+    ok(await until(async () => !/\d/.test(await p.locator('.console .seg [data-tab="changes"]:visible').first().innerText()), 45_000, 200), 'all committed, with Changes open: the tab\'s count goes with the list')
     const bit = await p.locator('.tab-row', { hasText: 'elsewhere' }).locator('.git-bit').first().getAttribute('title').catch(() => null)
     ok(bit == null || /not read/.test(bit), 'a repository whose changes weren\'t read never says clean', bit)
     ok(!w.errors?.length, 'no errors on the page', w.errors)

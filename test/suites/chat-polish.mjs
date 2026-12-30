@@ -56,9 +56,9 @@ const answers = () => { try { return fs.readFileSync(path.join(kit.home, 'claude
 const open = async (p, paneId) => { await listening(p, 'bridge-open-agent'); await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), paneId) }
 const tab = (p, name) => p.locator(`.pane.console .seg [role="tab"]:has-text("${name}")`).first()
 const selected = async (p, name) => (await tab(p, name).getAttribute('aria-selected').catch(() => null)) === 'true'
-// Files, Changes and Preview: beside the chat, by their buttons in the header.
-const besideBtn = (p, id) => p.locator(`.pane.console [data-beside="${id}"]:visible`).first()
-const beside = async (p, id) => (await besideBtn(p, id).getAttribute('aria-expanded').catch(() => null)) === 'true'
+// Files, Changes and Preview: tabs too, in the chat's place, or beside it once put there.
+const viewTab = (p, id) => p.locator(`.pane.console .seg [data-tab="${id}"]:visible`).first()
+const beside = async (p, id) => (await viewTab(p, id).getAttribute('aria-expanded').catch(() => null)) === 'true'
 const focusIn = (p) => p.evaluate(() => { const a = document.activeElement; return a?.closest?.('.xterm') ? 'terminal' : a?.closest?.('.composer') && a.tagName === 'TEXTAREA' ? 'box' : a?.tagName || 'none' })
 const errors = []
 
@@ -182,8 +182,8 @@ try {
       const review = p.locator('.reply-changes .rc-review')
       ok(await review.count() === 1, 'Review in Changes under what the reply changed')
       await review.click({ force: true })
-      ok(!!(await until(() => beside(p, 'changes'), 5000)) && await selected(p, 'Chat'), 'Review in Changes opens Changes, beside the chat')
-      await besideBtn(p, 'changes').click()
+      ok(!!(await until(() => selected(p, 'Changes'), 5000)) && !(await last.isVisible()), 'Review in Changes opens Changes, in the chat\'s place')
+      await tab(p, 'Chat').click()
       await last.waitFor({ timeout: 10000 })
 
       // ⌃`: to the terminal, typing there; back, typing in the box. Nothing sent for the key.
@@ -196,14 +196,25 @@ try {
       ok(!!(await until(() => selected(p, 'Chat'), 5000)), '⌃` from inside the terminal: Chat')
       ok(!!(await until(async () => (await focusIn(p)) === 'box', 5000)), 'and typing goes in the message box', await focusIn(p))
       ok(/switches Chat and Terminal/.test(await tab(p, 'Terminal').getAttribute('title')), 'the tabs say the key')
-      // With Files open beside it: to the terminal and back, Files still there.
-      await besideBtn(p, 'files').click()
+      // From Files: to the terminal, and back to Files.
+      await viewTab(p, 'files').click()
+      await p.keyboard.press('Control+Backquote')
+      ok(!!(await until(() => selected(p, 'Terminal'), 5000)), '⌃` from Files: Terminal')
+      await p.keyboard.press('Control+Backquote')
+      ok(!!(await until(() => selected(p, 'Files'), 5000)) && await p.locator('.pane.console [data-put="side"]:visible').getAttribute('aria-label') === 'Beside Chat', 'and back to Files, over the chat as it was')
+      // With Files put beside the chat: to the terminal and back, Files still there.
+      await p.locator('.pane.console [data-put="side"]:visible').click()
       await p.locator('body').click({ position: { x: 5, y: 890 } }).catch(() => {})
       await p.keyboard.press('Control+Backquote')
       ok(!!(await until(() => selected(p, 'Terminal'), 5000)) && await beside(p, 'files'), '⌃` with Files open: Terminal, with Files still beside it')
       await p.keyboard.press('Control+Backquote')
       ok(!!(await until(() => selected(p, 'Chat'), 5000)) && await beside(p, 'files'), 'and back to Chat, Files too')
-      await besideBtn(p, 'files').click()
+      await p.locator('.pane.console [data-put="full"]:visible').click()
+      // Put beside the terminal, having come from it: the key still goes to Chat.
+      await tab(p, 'Terminal').click(); await viewTab(p, 'files').click(); await p.locator('.pane.console [data-put="side"]:visible').click()
+      ok(await selected(p, 'Terminal') && await beside(p, 'files'), 'Files put beside the terminal')
+      await p.keyboard.press('Control+Backquote'); ok(!!(await until(() => selected(p, 'Chat'), 5000)) && await beside(p, 'files'), 'and ⌃` goes to Chat, with Files still beside it')
+      await p.locator('.pane.console [data-put="full"]:visible').click()
       await tab(p, 'Terminal').click()
       await sleep(400)
       await shot(p, `chat-polish-${tag}terminal`)

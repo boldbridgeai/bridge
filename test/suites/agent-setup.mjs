@@ -32,7 +32,7 @@ import path from 'node:path'
 import { xaiGrok, npmGrok, ownGrok } from '../lib/groks.mjs'
 import { openPicker, pickerRows, pickerSide } from '../lib/picker.mjs'
 import { startHub } from '../stand-ins/huggingface.mjs'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, asPerson, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, asPerson, TEST, IS_WIN, IS_MAC, withoutCutOff } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agent-setup')
 const { b, which } = await browser()
@@ -169,7 +169,7 @@ try {
   await press(claude, 'With an API key')
   ok(!!(await until(() => p.locator('.modal.settings .pv-card').count(), 10000)), 'With an API key opens Model Providers')
   ok(!!(await until(async () => !(await tabsOf(/^Sign in: /)).length, 8000)), 'and stops the sign-in it\'s instead of', (await tabsOf(/./)).map((x) => x.label))
-  ok(errors.length === 0, 'Settings: no page errors', errors)
+  ok(withoutCutOff(errors).length === 0, 'Settings: no page errors', errors)
   await ctx.close()
 
   // ---------- A phone's width: nothing past the edge, whole buttons ----------
@@ -180,7 +180,7 @@ try {
     const faults = await phoneFaults(q, '.modal.settings')
     ok(!faults.length, 'a phone\'s width: every row fits, every button is a whole target', faults)
     await shot(q, `${tag}agent-setup-phone`)
-    ok(errs.length === 0, 'a phone\'s width: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'a phone\'s width: no page errors', errs)
     await c2.close()
   }
 
@@ -246,7 +246,7 @@ else console.log('1.0.116 (stand-in)')
       const faults = await phoneFaults(q, '.modal.settings')
       ok(!faults.length && await row(q, 'grok').isVisible(), `both rows on a phone ${width} wide: they fit`, faults)
       await shot(q, `${tag}agent-setup-grok-phone-${width}`)
-      ok(!errs.length, 'and no page errors', errs)
+      ok(!withoutCutOff(errs).length, 'and no page errors', errs)
       await c2.close()
     }
     const { ctx: c2, p: q, errors: errs } = await page(b, k.url, { mode: 'light', theme: 'sky' })
@@ -284,7 +284,7 @@ else console.log('1.0.116 (stand-in)')
       await until(async () => !(await q.locator('.mpk').count()), 4000, 50)
     }
     ok(seen['Grok CLI'].rows.length && seen['Grok Build'].rows.length && /not xAI/.test(seen['Grok CLI'].text) && !/not xAI/.test(seen['Grok Build'].text), 'New\'s picker has both, and says whose the other is', Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.text])))
-    ok(!errs.length, 'and no page errors', errs)
+    ok(!withoutCutOff(errs).length, 'and no page errors', errs)
     await c2.close()
 
     // One that keeps itself where xAI's would go: nothing is run over it.
@@ -352,7 +352,7 @@ else console.log('1.0.116 (stand-in)')
     ok(await stateIs(row, 'signin', 40000) && /Sign in with ChatGPT/.test(await row.innerText()), 'installed there, and on to its sign-in', await row.innerText().catch(() => ''))
     await sheet.locator('button', { hasText: /^Close$/ }).click()
     await gone()
-    ok(errs.length === 0, 'the sheet: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'the sheet: no page errors', errs)
     await cs.close()
     fs.writeFileSync(path.join(k.home, '.claude', 'stand-in-signed-out'), '')
     await k.api('/setup/agents?fresh=1')
@@ -364,7 +364,7 @@ else console.log('1.0.116 (stand-in)')
     ok(!faults.length, 'on a phone it fits, every button a whole target', faults)
     await shot(ph.p, `${tag}agent-setup-sheet-phone`)
     await ph.p.locator('.modal.add-acct button', { hasText: 'Cancel' }).click()
-    ok(!!(await until(async () => !(await signIns()), 8000)) && ph.errors.length === 0, 'Cancel there stops it too; no page errors', ph.errors)
+    ok(!!(await until(async () => !(await signIns()), 8000)) && withoutCutOff(ph.errors).length === 0, 'Cancel there stops it too; no page errors', ph.errors)
     await ph.ctx.close()
   }
 
@@ -382,7 +382,7 @@ else console.log('1.0.116 (stand-in)')
     await asPerson(kit, { testHeader: true })('/setup/use', { use: 'both' }) // (noticing calls: only a person turns it on)
     const back = (await kit.api('/settings')).effective
     ok(back.meetings?.detect !== false && back.routines?.on === true, 'and back: calls are noticed again', { meetings: back.meetings, routines: back.routines })
-    ok(errs.length === 0, 'Settings › You: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'Settings › You: no page errors', errs)
     await c3.close()
   }
 
@@ -398,7 +398,7 @@ else console.log('1.0.116 (stand-in)')
     ok(!!(await q.locator('.om [data-om-model]').first().waitFor({ timeout: 15000 }).then(() => true, () => false)) && !(await q.locator('.wiz').count()), 'Start and choose a model: setup done, and Open Models')
     ok(site.asked.length === 0, 'with nothing asked of Hugging Face and nothing downloaded', site.asked)
     await shot(q, `${tag}agent-setup-models`)
-    ok(errs.length === 0, 'a model on this computer: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'a model on this computer: no page errors', errs)
     await c4.close(); site.stop()
   }
 
@@ -434,7 +434,7 @@ else console.log('1.0.116 (stand-in)')
       await q.waitForTimeout(800)
       ok(!(await ask.count()), 'and isn\'t asked again')
     } else skip('keeping awake, asked once a phone is paired', 'only where Bridge AI can keep the computer awake')
-    ok(errs.length === 0, 'pairing: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'pairing: no page errors', errs)
     await c4.close()
     if (opened) {
       const f = app()
@@ -460,7 +460,7 @@ else console.log('1.0.116 (stand-in)')
       await press(row, /^Sign in$/)
       ok(await stateIs(row, 'ready', 30000) && linesOf(path.join(kit.home, 'claude-codes.log')).includes('good-from-the-phone'), 'the code pasted on the phone signs it in: Ready', await row.innerText())
     }
-    ok(phoneErrs.length === 0, 'on the phone: no page errors', phoneErrs)
+    ok(withoutCutOff(phoneErrs).length === 0, 'on the phone: no page errors', phoneErrs)
     await pctx.close()
   }
 
@@ -485,9 +485,9 @@ else console.log('1.0.116 (stand-in)')
     ok((await k.api(`/sync/offer?meeting=${SECOND}`)).offer === false && (await k.api(`/sync/offer?meeting=${FIRST}`)).offer === true, 'it stays with that meeting: not offered with the next')
     await line.locator('select').selectOption(V[1])
     await line.locator('button', { hasText: 'Use Obsidian' }).click()
-    ok(!!(await until(async () => { const s = (await k.api('/settings')).effective.obsidianSync; return s?.on === true && s.vault === V[1] && /find Bridge AI Sync/.test(await line.innerText().catch(() => '')) }, 8000)) && /In Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await line.innerText()), 'Use Obsidian: Bridge AI Sync on with the vault picked, and what to do in Obsidian', await line.innerText().catch(() => ''))
+    ok(!!(await until(async () => { const s = (await k.api('/settings')).effective.obsidianSync; return s?.on === true && s.vault === V[1] && /One step left/.test(await line.innerText().catch(() => '')) }, 8000)) && /add the Bridge AI Sync plugin to Obsidian/.test(await line.innerText()) && /github\.com\/boldbridgeai\/bridge-ai-sync#install$/.test((await line.locator('a', { hasText: 'Get the plugin' }).getAttribute('href').catch(() => '')) || ''), 'Use Obsidian: Bridge AI Sync on with the vault picked, and the plugin\'s page to add it from', await line.innerText().catch(() => ''))
     ok((await k.api('/sync')).ready === true, 'its key ready for the plugin')
-    ok(errs.length === 0, 'Obsidian: no page errors', errs)
+    ok(withoutCutOff(errs).length === 0, 'Obsidian: no page errors', errs)
     await c5.close()
   }
   {

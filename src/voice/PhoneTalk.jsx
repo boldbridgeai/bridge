@@ -48,8 +48,8 @@ export default function PhoneTalk({ s, mic }) {
     )
   }
 
-  // A pull down anywhere but the words (they scroll): it follows the finger, and folds once far enough.
-  const down = (e) => { if (e.isPrimary !== false && !e.target.closest('button')) from.current = { y: e.clientY, at: Date.now() } }
+  // A pull down anywhere but the words and what's to be sent (they scroll): it follows the finger, and folds once far enough.
+  const down = (e) => { if (e.isPrimary !== false && !e.target.closest('button, .talk-sends')) from.current = { y: e.clientY, at: Date.now() } }
   const move = (e) => { if (from.current) setDrag(Math.max(0, e.clientY - from.current.y)) }
   const up = () => {
     const f = from.current
