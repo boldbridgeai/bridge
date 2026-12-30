@@ -24,7 +24,8 @@ import { makeRoad } from '../lib/road.mjs'
 
 const { ok, done } = checks('talk-converse')
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } finally { if (kitted) onCall() } }
+let kitted = false // (set once there's a server to be told of calls)
 
 // ---------- On their own ----------
 const W = await import('../../shared/talk/words.js')
@@ -264,6 +265,7 @@ const kit = await startKit('talk-converse', {
   env: ({ bin }) => ({ ...(process.platform === 'win32' ? {} : { BRIDGE_CALLWATCH: callwatch(bin) }), BRIDGE_CALL_START_MS: '300', BRIDGE_CALL_END_MS: '500', BRIDGE_TALK_QUIET_MS: '12000', BRIDGE_TALK_STAND_IN: standIn.url }),
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
+kitted = process.platform !== 'win32'
 kit.program('claude', `require(process.argv.includes('--include-partial-messages') ? ${JSON.stringify(QUICK)} : ${JSON.stringify(HELPER)})`)
 fs.writeFileSync(path.join(kit.home, 'claude-paste-from'), '1')
 const quick = (o) => fs.writeFileSync(path.join(kit.home, 'quick.json'), JSON.stringify({
