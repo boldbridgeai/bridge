@@ -1330,8 +1330,14 @@ try {
     const card = () => T.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')
     const c0 = chiefGot().length
     const n0 = asks().length
-    await key('down'); await sleep(80); await key('up')
-    ok(!!(await until(async () => /hold the key while you talk/.test(await card()), 5000, 50)) && await mics() === 0, 'tapped, and its card can\'t be shown there: no microphone, and it says how to ask', [await card(), await mics()])
+    // (However slowly the microphone opens: that its card can't be shown is found before it has, then.)
+    await T.p.evaluate(() => { const g = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (...a) { await new Promise((r) => { setTimeout(r, window.__late || 0) }); return g.apply(this, a) } })
+    for (const late of [700, 0]) {
+      await T.p.evaluate((x) => { window.__late = x }, late)
+      await key('down'); await sleep(80); await key('up')
+      ok(!!(await until(async () => /hold the key while you talk/.test(await card()), 5000, 50)) && await mics() === 0, `tapped, and its card can't be shown there: no microphone, and it says how to ask${late ? ', the microphone slow to open' : ''}`, [await card(), await mics()])
+      if (late) ok(!!(await until(async () => { if (!(await T.p.locator('.talk-card').count())) return true; await T.p.keyboard.press('Escape'); return false }, 6000, 700)), '(closed again)')
+    }
     await T.say('honestly I think we should let the whole Lisbon team go in March'); await sleep(3500)
     ok(chiefGot().length === c0 && asks().length === n0, 'nothing said then goes anywhere', chiefGot().slice(c0))
     await key('down'); await sleep(500)
