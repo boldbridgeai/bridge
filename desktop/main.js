@@ -1749,20 +1749,27 @@ async function notifyFor(a) {
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: ${JSON.stringify(a.paneId)}, view: ${JSON.stringify(blocked ? 'chat' : undefined)} } }))`, true).catch(() => {})
     live.delete(a.paneId)
   })
-  n.on('close', () => live.delete(a.paneId))
+  n.on('close', () => { if (live.get(a.paneId) === n) live.delete(a.paneId) })
+  // (Answered while that was being read: nothing to say any more.)
+  if (blocked && seen.get(a.paneId)?.status !== 'blocked') return
   live.get(a.paneId)?.close()
   live.set(a.paneId, n)
+  n.asks = blocked
   n.show()
 }
+// Answered, wherever: what said it needs you goes from Notification Center too.
+const answered = (paneId) => { const n = live.get(paneId); if (n?.asks) { live.delete(paneId); n.close() } }
 let primed = false
 let shownSession
 function onFleet(f) {
   // Another herdr session in view: its agents are new here, not news, and the last session's only
   // left the view (they didn't finish). The same pane ids name other agents there.
-  if ((f.session ?? null) !== shownSession) { if (shownSession !== undefined) { seen.clear(); primed = false } shownSession = f.session ?? null }
+  if ((f.session ?? null) !== shownSession) { if (shownSession !== undefined) { seen.clear(); primed = false; for (const n of live.values()) n.asks = false } shownSession = f.session ?? null }
   // (The menu bar looks at what needs you when an agent starts or stops waiting on you.)
   menuBar?.fleet(f)
   if (f.down) return
+  const there = new Set((f.agents || []).filter((a) => a.status === 'blocked').map((a) => a.paneId))
+  for (const id of [...live.keys()]) if (!there.has(id)) answered(id)
   for (const a of f.agents || []) {
     const before = seen.get(a.paneId)
     // A change to "needs you" or "finished", or a new agent that shows up already there. The
@@ -1807,12 +1814,15 @@ async function watchFleet() {
           const finderSaid = /^event: finder$/m.test(block)
           const weekSaid = /^event: week$/m.test(block)
           const showSaid = /^event: show$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !finderSaid && !weekSaid && !showSaid && !/^event: fix-ask$/m.test(block)) continue
+          const needsSaid = /^event: needs$/m.test(block)
+          if (!fleet && !needsSaid && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !finderSaid && !weekSaid && !showSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
           // The card's calls changed (or, as it connects, that it says so): looked at now (watchCalls).
           if (callsSaid) { callsPushed = true; floatLook?.(); continue }
+          // What needs you changed on another of your computers, or something but an agent asks here.
+          if (needsSaid) { menuBar?.refresh(); continue }
           // A tool's job moved, started or ended (server/tools/index.js active()).
           if (toolsSaid) { try { const st = JSON.parse(data); toolProgress.update(st); menuBar?.jobs(st) } catch { /* partial frame */ } continue }
           // Something passed to this computer from another of your devices (server/passit.js).

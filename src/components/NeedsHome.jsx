@@ -11,7 +11,7 @@ import { removeKept } from './trash/kept.js'
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
-import { countOf, thingsNeed, needWords, ASK_KEY, SHOWN } from '../needs.js'
+import { countOf, thingsNeed, needWords, ASK_KEY, SHOWN, askedKey, lookAgain } from '../needs.js'
 import { ORDER, PINNABLE, TILE, isWidget, limitsOf, clampSize, reorder, simpleOf, whole as arrangement } from '../../shared/homelayout.js'
 import { simplerTop, undoSimplerTop } from '../pins.js'
 import { useAppearance } from '../appearance.js'
@@ -119,8 +119,8 @@ function dayName(key) {
 // numbers its own. An answer that comes after a later one is dropped: asked before a change was saved
 // (your other computers can take a while to answer), it would put back what was there before.
 // What you've just answered, cleared or let in on Home is out of it for every view at once
-// (setHomeGone), until the list leaves it out too, or for two minutes: still there then, it shows
-// again, as what was done didn't take.
+// (setHomeGone, by the question itself: askedKey), until the list leaves it out too, or for two minutes:
+// still there then, it shows again, as what was done didn't take.
 const home = { data: null, error: null, asked: 0, shown: 0, gone: {}, view: null, subs: new Set() }
 const GONE_MS = 2 * 60e3
 // What's asked of you here besides the list's items (Needs You has each), and how Home keys each gone.
@@ -132,28 +132,33 @@ const homeError = () => home.error
 function shownHome() {
   const { data, gone } = home
   if (home.view?.data !== data || home.view?.gone !== gone) {
-    const out = data && { ...data, items: (data.items || []).filter((i) => !gone[i.uid]), ...Object.fromEntries(ASKS.map(([k, key]) => [k, (data[k] || []).filter((x) => !gone[`${key}|${x.id}`])])) }
+    const out = data && { ...data, items: (data.items || []).filter((i) => !gone[askedKey(i)]), ...Object.fromEntries(ASKS.map(([k, key]) => [k, (data[k] || []).filter((x) => !gone[`${key}|${x.id}`])])) }
     home.view = { data, gone, out }
   }
   return home.view.out
 }
 // fn: what's gone ({ key: when }) to what's gone now, as a state setter takes it.
 export function setHomeGone(fn) { home.gone = fn(home.gone); told() }
+// Told that what needs you changed, here or on another of your computers (api.js feed): one look for
+// every view, and the window's title and the Dock's number with it, hidden or not.
+let soon = null
+const lookSoon = (load) => { if (!soon) soon = setTimeout(() => { soon = null; load() }, 50) }
 export function useHome(on = true, every = 5000) {
   const data = useSyncExternalStore(subscribe, shownHome)
   const error = useSyncExternalStore(subscribe, homeError)
-  const load = useCallback(() => {
+  const load = useCallback((q = '') => {
     const n = ++home.asked
     const latest = () => { if (n < home.shown) return false; home.shown = n; return true }
-    return hostApi(`/home${every <= 5000 ? '?live=1' : ''}`).then((d) => {
-      if (!latest()) return
+    return hostApi(`/home${typeof q === 'string' && q ? q : every <= 5000 ? '?live=1' : ''}`).then((d) => {
+      if (!latest()) return null
       home.data = { ...d, items: (d.items || []).map((i) => ({ ...i, uid: `${i.machine || 'here'}|${i.id}` })) }
       home.error = null
-      const has = new Set([...home.data.items.map((i) => i.uid), ...ASKS.flatMap(([k, key]) => (d[k] || []).map((x) => `${key}|${x.id}`))])
+      const has = new Set([...home.data.items.map(askedKey), ...ASKS.flatMap(([k, key]) => (d[k] || []).map((x) => `${key}|${x.id}`))])
       const kept = Object.entries(home.gone).filter(([k, at]) => has.has(k) && Date.now() - at < GONE_MS)
       if (kept.length !== Object.keys(home.gone).length) home.gone = Object.fromEntries(kept)
       told()
-    }, (e) => { if (latest()) { home.error = e.message || String(e); told() } })
+      return d
+    }, (e) => { if (latest()) { home.error = e.message || String(e); told() } return null })
   }, [every])
   useEffect(() => {
     if (!on) return
@@ -161,7 +166,11 @@ export function useHome(on = true, every = 5000) {
     const id = setInterval(() => { if (!document.hidden) load() }, every)
     // Settings saved (setup's answer among them, which picks a new install's tiles): at once.
     window.addEventListener('bridge-settings', load)
-    return () => { clearInterval(id); window.removeEventListener('bridge-settings', load) }
+    const changed = (e) => { if (e.detail === 'machines' || e.detail === 'needs') lookSoon(load) }
+    const vis = () => { if (!document.hidden) lookSoon(load) }
+    window.addEventListener('bridge-changed', changed)
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(id); window.removeEventListener('bridge-settings', load); window.removeEventListener('bridge-changed', changed); document.removeEventListener('visibilitychange', vis) }
   }, [load, on, every])
   return { data, error, refresh: load }
 }
@@ -1020,23 +1029,26 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const needN = needing.length + asksHere
   const on = multi && device !== 'all' ? devices.find((d) => (d.id || 'here') === (device === 'this' ? SHOWN : device))?.name || null : null
   const quietHere = all.filter((i) => onDev(i) && i.group === 'needs' && !isPinned(i) && isQuiet(i)).length
-  const onGone = (it, said, back = false) => { // (back: Undo)
-    setHomeGone((g) => { const n = { ...g }; if (back === true) delete n[it.uid]; else n[it.uid] = Date.now(); return n })
+  const onGone = (it, said, back = false) => { // (back: Undo; 'keep': only looked at again; 'moved': it wasn't asked any more, as in the inbox)
+    const show = () => setHomeGone((g) => { const n = { ...g }; delete n[askedKey(it)]; return n })
+    if (back === true) show()
+    else if (back !== 'keep') setHomeGone((g) => ({ ...g, [askedKey(it)]: Date.now() }))
     if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || it.meeting?.title || ''}` })
+    if (back === 'moved') { lookAgain(refresh, it.machine).then(show); return }
     for (const ms of [0, 1500, 4000]) setTimeout(refresh, ms)
   }
   // Clear several (read ones, or all that are older than a day), each on its own device: off the
   // list at once, and back with a note for any its device couldn't clear.
   const clearAll = async (list) => {
     setSure(false)
-    setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
+    setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [askedKey(i), Date.now()])) }))
     const missed = [], keys = []
     await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
-    if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
+    if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[askedKey(i)]; return n })
     const done = list.length - missed.length
     const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done })
     if (!keys.length) setNote({ text })
-    else undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (back) => { setHomeGone((g) => { const n = { ...g }; for (const i of back) delete n[i.uid]; return n }); refresh() } })
+    else undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (back) => { setHomeGone((g) => { const n = { ...g }; for (const i of back) delete n[askedKey(i)]; return n }); refresh() } })
     refresh()
   }
   const offline = devices.filter((d) => !d.online).length
@@ -1060,7 +1072,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const card = (it, quiet = false) => (it.kind === 'widget' ? <WidgetFailed key={it.uid} it={it} onRetry={() => api(`/home-widgets/${encodeURIComponent(it.widget.id)}/refresh`, { method: 'POST' }).then(() => { wd.refresh(); refresh() }, (e) => setNote({ text: e.message }))} />
     : it.group === 'needs' && it.kind === 'task' ? <TaskWaiting key={it.uid} it={it} top={top.has(it.uid)} onOpenChief={onOpenChief} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
     : it.group === 'needs' && it.kind === 'meeting' ? <MeetingTrouble key={it.uid} it={it} top={top.has(it.uid)} onOpenMeeting={onOpenMeeting} onGone={onGone} setNote={setNote} pin={pinOf(it)} />
-    : it.group === 'needs' ? <NeedsItem key={it.uid} it={{ ...it, id: it.nid || it.id }} top={top.has(it.uid)} quiet={quiet} onOpen={onOpen} onGone={(x, said) => onGone(it, said)} setNote={setNote} pin={pinOf(it)} />
+    : it.group === 'needs' ? <NeedsItem key={it.uid} it={{ ...it, id: it.nid || it.id }} top={top.has(it.uid)} quiet={quiet} onOpen={onOpen} onGone={(x, said, soft) => onGone(it, said, soft === 'back' || (soft === true ? 'keep' : soft))} setNote={setNote} pin={pinOf(it)} />
       : <ItemCard key={it.uid} it={it} phone={phone} onRead={() => markRead(it.uid)} h={h} pin={pinOf(it)} />)
   const cards = (list) => <div className="hm-grid">{list.map((it) => card(it))}</div>
   // The quiet fold's rows, each opening to its card; Clear all takes each agent's off its device's list.

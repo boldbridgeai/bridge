@@ -55,6 +55,7 @@ import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 import { unpaste } from '../../shared/plaintext.js'
 import { undoable } from '../undoable.js'
+import { goneWhy, asksNow } from '../needs.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -1003,10 +1004,9 @@ function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
       const r = await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } })
       if (r?.changed) {
         // Not typed: it moved on. Said here, over what it asks now, or under the chat if it asks nothing.
-        const words = t("It isn't asking that any more.")
         const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`).catch(() => null)
-        if (now && !parseScreen(now.ansi)) onNote?.(words)
-        else setSaid(words)
+        if (now && !parseScreen(now.ansi)) onNote?.(goneWhy(r))
+        else setSaid(asksNow())
         refresh?.()
       }
     } catch (e) { if (e.code !== 'consentDeclined') setSaid(e.message) }

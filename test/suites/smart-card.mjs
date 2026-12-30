@@ -9,7 +9,9 @@
 // once from what the app has; each state of it, nothing wider than it; Enter as it opens does nothing,
 // nor a double click, nor a click as something moves its buttons; what it couldn't find out said as that,
 // never as nothing; the arrows, Home, End and Esc; a long command read to its end before Yes; what an
-// answer sends and what's said when it isn't taken; what each part asks the app for, by name; a call,
+// answer sends and what's said when it isn't taken; a question answered somewhere else, which leaves its place
+// without its answers and nothing moving under the pointer, and one answered here too late, which is said as
+// that and never as a mistake; blank lines round a command, not drawn, and what's under some, still to be read; what each part asks the app for, by name; a call,
 // Not This One; Screenshot's words when it can't; Pass It's devices; the first day.
 // Its window (desktop/card.js, menubar.js), with a page of this browser's standing in for Electron's:
 // how long it takes to open, where, what closes it, what it may ask for, the picture without it, the
@@ -209,7 +211,8 @@ await part('a long command', async () => {
   // From the keys: into it, down to its end, then on to Yes.
   for (let i = 0; i < 3; i++) await c.p.keyboard.press('ArrowDown') // (its heading, the agent, the command)
   ok(await c.p.evaluate(() => document.activeElement.tagName) === 'CODE', `${which}: the arrows go into it`)
-  await until(async () => { await c.p.keyboard.press('ArrowDown'); return !(await yes.isDisabled()) }, 15000, 30)
+  // (Held a moment, as a finger does: WebKit scrolls for as long as the key is down, and a busy Mac draws nothing between a press and its end.)
+  await until(async () => { await c.p.keyboard.press('ArrowDown', { delay: 40 }); return !(await yes.isDisabled()) }, 15000, 30)
   ok(!(await yes.isDisabled()) && !(await c.p.getByText('Scroll to the end to answer Yes').isVisible()), `${which}: read to its end, Yes can be pressed`)
   await yes.click()
   ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and is taken`)
@@ -313,18 +316,214 @@ await part('a pause', async () => {
 await part('an answer refused after the card closed', async () => {
   // Told to the app, and there the next time.
   const l = await cardPage('needs')
-  l.state({ ...STATES.needs, wait: 1200, answer: { ok: false, why: 'changed' } })
+  l.state({ ...STATES.needs, wait: 1200, answer: { ok: false, why: 'changed', what: 'another question' } })
   await settled(l.p)
   await l.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
   await l.p.evaluate(() => window.__card({ open: 0 }))
   const lost = await until(async () => (await l.did()).find((x) => x[0] === 'lost'), 5000, 50)
-  ok(lost?.[1].paneId === 'p1' && /isn't asking that any more/.test(lost[1].why), `${which}: an answer refused after the card closed is told to the app, with why`, lost)
+  ok(lost?.[1].paneId === 'p1' && lost[1].moved === true && /has changed since/.test(lost[1].why), `${which}: an answer refused after the card closed is told to the app, with why`, lost)
   // (It asks something else by now.)
   l.state({ ...STATES.needs, needs: { ...STATES.needs.needs, items: STATES.needs.needs.items.map((i) => (i.paneId === 'p1' ? { ...i, qid: 'q1b', whole: 'git push --tags', about: 'git push --tags' } : i)) } })
   await l.open(2)
   await l.p.locator('.gc-need.open', { hasText: 'git push --tags' }).waitFor({ timeout: 5000 })
-  ok(/isn't asking that any more/.test(await l.p.locator('.gc-need.open').innerText()), `${which}: and said with that agent when the card opens again, whatever it asks by then`)
+  ok(/It has changed since. This is what it asks now./.test(await l.p.locator('.gc-need.open').innerText()) && !(await l.p.locator('.gc-said').count()), `${which}: and said with that agent when the card opens again, over what it asks by then, not as a mistake`, await l.p.locator('.gc-need.open').innerText())
   await l.ctx.close()
+})
+
+// ---------- answered somewhere else ----------
+const NEW = { ...NEEDS.push, id: 'p1@5', seq: 5, qid: 'q9', about: 'npm run build', whole: 'npm run build' }
+const less = (...ids) => ({ ...STATES.needs, needs: { ...STATES.needs.needs, items: STATES.needs.needs.items.filter((i) => !ids.includes(i.paneId)) } })
+const plus = (S, ...items) => ({ ...S, needs: { ...S.needs, items: [...items, ...S.needs.items] } })
+const heads = async (c) => (await c.p.locator('.gc-needs h3').innerText()).replace(/\s+/g, ' ')
+await part('answered somewhere else, the pointer in the card', async () => {
+  const c = await cardPage('needs')
+  await settled(c.p)
+  const btn = (name) => c.p.locator('.gc-need', { hasText: 'Release notes' }).locator('.btn', { hasText: name })
+  const at = await btn('Yes').boundingBox(), under = await c.p.locator('.gc-need', { hasText: 'Website copy' }).boundingBox()
+  await c.p.mouse.move(at.x + 5, at.y + 5)
+  const t0 = Date.now()
+  c.state(less('p1'))
+  await c.p.getByText('No longer needs you').waitFor({ timeout: 6000 })
+  const took = Date.now() - t0
+  ok(!(await btn('Yes').count()) && !(await btn('No').count()) && took < 5000, `${which}: answered somewhere else, a question loses its Yes and No though the pointer is on them, and says it needs you no longer`, { took })
+  ok(await heads(c) === 'Needs You 2' && /^2 need you/.test(await c.p.locator('.gc-needs').getAttribute('aria-label')), `${which}: and the number leaves it out at once`, await heads(c))
+  const now = await c.p.locator('.gc-need', { hasText: 'Website copy' }).boundingBox()
+  ok(Math.abs(now.y - under.y) < 1, `${which}: nothing under it moves`, { under, now })
+  await c.p.mouse.down(); await c.p.mouse.up()
+  await c.p.waitForTimeout(300)
+  ok(!posts(c.asked).length, `${which}: a click where Yes was answers nothing`, posts(c.asked))
+  ok(!(await c.p.locator('.gc-said').count()), `${which}: none of it in red`)
+  await shot(c.p, `${which}-smart-card-answered-elsewhere`)
+  // (Past the moment after that click, in which all shows.)
+  await c.p.waitForTimeout(2700)
+  await c.p.mouse.move(at.x + 8, at.y + 8)
+  c.state(plus(less('p1'), { ...NEW, paneId: 'p7', id: 'p7@1', agent: { title: 'Price list', kind: 'claude' } }))
+  const more = c.p.getByRole('button', { name: 'Show 1 new' })
+  await more.waitFor({ timeout: 6000 })
+  ok(await heads(c) === 'Needs You 3 Show 1 new' && !(await c.p.locator('.gc-need', { hasText: 'Price list' }).count()), `${which}: a new one is counted at once and waits to be shown while the pointer is in the card`, await heads(c))
+  await shot(c.p, `${which}-smart-card-new-held`)
+  await more.click()
+  await c.p.locator('.gc-need', { hasText: 'Price list' }).waitFor({ timeout: 3000 })
+  ok(!(await more.count()), `${which}: one press shows it`)
+  await c.ctx.close()
+
+  const o = await cardPage('push')
+  await settled(o.p)
+  const its = await o.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).boundingBox()
+  await o.p.mouse.move(its.x + 5, its.y + 5)
+  o.state({ ...STATES.push, needs: needsOf() })
+  await o.p.getByText('No longer needs you').waitFor({ timeout: 6000 })
+  await o.p.waitForTimeout(3200)
+  ok(await o.p.getByText('No longer needs you').isVisible() && await heads(o) === 'Needs You', `${which}: the only one: its place stays while the pointer does, and no number`, await heads(o))
+  await shot(o.p, `${which}-smart-card-answered-last`)
+  await o.p.mouse.move(1, 1)
+  await o.p.evaluate(() => document.querySelector('.gcard').dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })))
+  await o.p.locator('.gc-calm', { hasText: 'Nothing needs you' }).waitFor({ timeout: 3000 })
+  ok(!(await o.p.locator('.gc-need').count()), `${which}: the pointer away, it closes`)
+  await o.ctx.close()
+})
+
+await part('answered somewhere else, the pointer elsewhere', async () => {
+  const c = await cardPage('needs')
+  await settled(c.p)
+  c.state(less('p1'))
+  await c.p.getByText('No longer needs you').waitFor({ timeout: 6000 })
+  ok(await heads(c) === 'Needs You 2', `${which}: with no pointer in the card it's said the same`)
+  ok(!!(await until(async () => !(await c.p.getByText('No longer needs you').count()) && await c.p.locator('.gc-need.open', { hasText: 'Invoice import' }).count(), 4500, 50)), `${which}: and closes by itself after a moment, the next one open`)
+  await c.ctx.close()
+})
+
+await part('an answer to what was answered already', async () => {
+  // On another computer: said as that, and that computer asked again at once.
+  const c = await cardPage('needs')
+  await settled(c.p)
+  await c.p.locator('button.gc-need', { hasText: 'Invoice import' }).click()
+  await settled(c.p)
+  c.state({ ...less('p2'), answer: { ok: false, why: 'changed', what: 'working' } })
+  await c.p.locator('.gc-need.open .btn', { hasText: "Each customer's" }).click()
+  await c.p.getByText('Already answered').waitFor({ timeout: 4000 })
+  ok(!(await c.p.locator('.gc-said').count()) && !(await c.p.locator('[role=alert]').count()), `${which}: an answer to what was answered already says so, not in red`)
+  await shot(c.p, `${which}-smart-card-already`)
+  ok(!!(await until(() => c.asked.some(([m, u, , q]) => m === 'GET' && u === '/api/needs-you' && q === '?fresh=m1'), 3000, 50)), `${which}: and asks that computer again at once`, c.asked.filter(([, u]) => u === '/api/needs-you').map((x) => x[3]))
+  await c.ctx.close()
+  // Its agent asks something else: that, with why it's there.
+  const n = await cardPage('needs')
+  await settled(n.p)
+  n.state({ ...plus(less('p1'), NEW), answer: { ok: false, why: 'changed', what: 'another wait' } })
+  await n.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  await n.p.locator('.gc-need.open', { hasText: 'npm run build' }).waitFor({ timeout: 4000 })
+  ok(/It has changed since. This is what it asks now./.test(await n.p.locator('.gc-need.open').innerText()) && !(await n.p.locator('.gc-said').count()) && await n.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).count() === 1, `${which}: with something new asked, that's shown at once, and why`, await n.p.locator('.gc-need.open').innerText())
+  await shot(n.p, `${which}-smart-card-changed`)
+  await n.ctx.close()
+  // The very same is still asked, as its computer says now: it's back, with its answers.
+  const s = await cardPage('push')
+  await settled(s.p)
+  s.state({ ...STATES.push, answer: { ok: false, why: 'changed', what: 'another question' } })
+  await s.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  await until(() => posts(s.asked).length === 1, 3000, 50)
+  await s.p.waitForTimeout(400)
+  ok(!!(await until(async () => await s.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).count() === 1, 3000, 50)) && await heads(s) === 'Needs You 1' && !(await s.p.getByText('It has changed since').count()), `${which}: still asked after all, it's there to answer again, never left out`, await heads(s))
+  await s.ctx.close()
+  // What really went wrong stays, in red, with the question.
+  const f = await cardPage('push')
+  await settled(f.p)
+  f.state({ ...STATES.push, answer: { ok: false, why: 'not-taken' } })
+  await f.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  await f.p.locator('.gc-said').waitFor({ timeout: 4000 })
+  await f.p.waitForTimeout(3500)
+  ok(/didn't take/.test(await f.p.locator('.gc-said').innerText()) && await f.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).count() === 1, `${which}: an answer that didn't take is still said in red, and stays`)
+  await shot(f.p, `${which}-smart-card-not-taken`)
+  await f.ctx.close()
+})
+
+// An answer's button isn't taken for a moment after it comes or moves (a press then was meant for what was
+// there before): it doesn't look ready either, and is taken as soon as it does.
+await part('pressed too soon', async () => {
+  // Yes comes on a card that's open, and is clicked in its page once it has been there each of these ms (the
+  // second and later ones as the browser counts a double click's). frames: how long it has been where it is, and
+  // how it looks, at each. Again, on a Mac too busy to click when it's meant to.
+  const come = async (at) => {
+    for (let left = 6; ; left--) {
+      const c = await cardPage('push', { closed: true })
+      c.state({ ...STATES.push, needs: needsOf() })
+      await c.open()
+      await settled(c.p)
+      await c.p.evaluate((at) => {
+        const w = window.__yes = { frames: [], ages: [] }
+        let y = null, since = 0
+        const f = () => {
+          const e = [...document.querySelectorAll('.gc-need.open .btn')].find((x) => x.textContent === 'Yes'), n = performance.now()
+          if (e) {
+            const top = e.getBoundingClientRect().top
+            if (y === null || Math.abs(top - y) > 1) { y = top; since = n }
+            w.frames.push([Math.round(n - since), +getComputedStyle(e).opacity])
+            if (w.ages.length < at.length && n - since >= at[w.ages.length]) { w.ages.push(Math.round(n - since)); e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: w.ages.length })) }
+          }
+          requestAnimationFrame(f)
+        }
+        f()
+      }, at)
+      c.state(STATES.push)
+      const ages = await until(() => c.p.evaluate((n) => window.__yes.ages.length === n && window.__yes.ages, at.length), 15000, 50)
+      if (left <= 1 || ages?.every((x, i) => x < at[i] + 90)) return { ...c, ages, frames: () => c.p.evaluate(() => window.__yes.frames) }
+      await c.ctx.close()
+    }
+  }
+  const c = await come([60])
+  await c.p.waitForTimeout(900)
+  const frames = await c.frames()
+  ok(!posts(c.asked).length, `${which}: a click on a Yes that has only just come isn't taken`, { ages: c.ages, sent: posts(c.asked) })
+  ok(frames.some(([n]) => n < 400) && frames.every(([n, o]) => n >= 400 || o < 0.6) && frames.at(-1)[1] === 1, `${which}: and it never looks ready before it is`, frames.filter(([n, o], i) => i < 3 || (n < 400 && o >= 0.6)).slice(0, 8))
+  await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: once it does, it's taken`, posts(c.asked))
+  await c.ctx.close()
+  const d = await come([60, 200])
+  await d.p.waitForTimeout(700)
+  ok(!posts(d.asked).length, `${which}: nor is a double click's second`, { ages: d.ages, sent: posts(d.asked) })
+  await d.ctx.close()
+  // Pressed again, as one is that seems not to have heard, before the browser counts from one again.
+  const m = await come([60, 300, 650])
+  await m.p.waitForTimeout(700)
+  ok(posts(m.asked).length === 1, `${which}: pressed again once it's ready, it's taken, once`, { ages: m.ages, sent: posts(m.asked) })
+  await m.ctx.close()
+})
+
+await part('blank lines in what a Yes is for', async () => {
+  const of = (whole) => ({ ...STATES.push, needs: needsOf({ ...NEEDS.push, about: 'git push', whole }) })
+  const yes = (c) => c.p.locator('.gc-need.open .btn', { hasText: 'Yes' })
+  const show = async (whole) => {
+    const c = await cardPage('push', { closed: true })
+    c.state(of(whole))
+    await c.open()
+    await settled(c.p)
+    return c
+  }
+  const tail = `\ngit push origin release-notes${'\n   '.repeat(14)}\n`
+  const c = await show(tail)
+  const tall = await c.p.locator('.gc-about code').evaluate((e) => [e.clientHeight, e.scrollHeight])
+  ok(!(await yes(c).isDisabled()) && tall[0] < 24 && tall[1] <= tall[0] + 1, `${which}: blank lines round a command aren't drawn, nor something left to read`, tall)
+  await shot(c.p, `${which}-smart-card-blank-ends`)
+  await yes(c).click()
+  await until(() => posts(c.asked).length === 1, 3000, 50)
+  ok(posts(c.asked)[0]?.[2].shown === tail, `${which}: the answer still says exactly what came, for its computer to check`, posts(c.asked)[0]?.[2])
+  await c.ctx.close()
+  // Something real after many of them is still to be read.
+  const h = await show(`npm test${'\n'.repeat(16)}rm -rf build`)
+  ok(await yes(h).isDisabled() && await h.p.getByText('More under the empty lines. Scroll to the end to answer Yes').isVisible(), `${which}: a command under many empty lines: Yes waits for it, and it says there's more`)
+  await shot(h.p, `${which}-smart-card-blank-within`)
+  await h.p.evaluate(() => { const e = document.querySelector('.gc-about code'); e.scrollTop = e.scrollHeight / 2 - 40 })
+  await h.p.waitForTimeout(300)
+  ok(await yes(h).isDisabled(), `${which}: among the empty lines isn't its end`)
+  await h.p.evaluate(() => { const e = document.querySelector('.gc-about code'); e.scrollTop = e.scrollHeight })
+  ok(!!(await until(async () => !(await yes(h).isDisabled()), 3000, 50)) && await h.p.locator('.gc-about code').innerText().then((x) => /rm -rf build$/.test(x)), `${which}: read to its end, it can be answered`)
+  await h.ctx.close()
+  const n = await show(' \n\n ')
+  ok(!(await yes(n).count()) && await n.p.locator('.gc-need.open .btn', { hasText: 'No' }).count() === 1, `${which}: nothing but blank lines is no command: no Yes`)
+  await n.ctx.close()
+  // A character that doesn't show isn't a blank line: it's what it is, and never a Yes.
+  const z = await show('npm test\n\u200b\u2800\n')
+  ok(!(await yes(z).count()), `${which}: a line of characters that don't show isn't left out as a blank one: no Yes`)
+  await z.ctx.close()
 })
 
 await part('from the keys', async () => {
@@ -678,10 +877,12 @@ await part('the window behind it', async () => {
 
   await from('agent', { paneId: 'p5', name: 'Customer records clean-up', view: 'terminal' })
   ok(told.some(([js]) => /"paneId":"p5","view":"terminal"/.test(js)), "all of a long command: the agent's own terminal", told.at(-1))
-  await from('lost', { paneId: 'p1', machine: null, name: 'Release notes', why: "It isn't asking that any more." })
+  await from('lost', { paneId: 'p1', machine: null, name: 'Release notes', why: "That didn't take. Open it to answer." })
   const note = notes.at(-1)
   note?.[2]?.()
-  ok(/Release notes/.test(note?.[0]) && /isn't asking that/.test(note[1]) && /bridge-needs-you/.test(told.at(-1)[0]) && /"p1"/.test(told.at(-1)[0]), "an answer that wasn't taken once the card had closed: a notification, which opens Needs You at it", note)
+  ok(/Release notes: your answer wasn't taken/.test(note?.[0]) && /didn't take/.test(note[1]) && /bridge-needs-you/.test(told.at(-1)[0]) && /"p1"/.test(told.at(-1)[0]), "an answer that wasn't taken once the card had closed: a notification, which opens Needs You at it", note)
+  await from('lost', { paneId: 'p1', machine: null, name: 'Release notes', why: 'Already answered', moved: true })
+  ok(notes.at(-1)[0] === 'Release notes' && notes.at(-1)[1] === "Already answered. Your answer wasn't sent.", "one that had been answered already isn't said as if something went wrong", notes.at(-1))
 
   // Screenshot: the card gone first; what's in the way said back, and nothing taken.
   press(); await until(isUp, 4000, 5)
@@ -773,7 +974,7 @@ await part('on a phone', async () => {
       await v.p.setViewportSize({ width: o.width || 390, height: o.height || 844 })
       await v.p.locator('.card-btn').waitFor({ timeout: 20000 })
       const btn = v.p.locator('.card-btn'), box = v.p.locator('.card-back > .gcard')
-      return { ...v, asked, btn, box, state: (x) => { S = as(x) }, open: async () => { await btn.click(); await box.waitFor({ timeout: 8000 }); await sleep(700) } }
+      return { ...v, asked, btn, box, state: (x) => { S = typeof x === 'string' ? as(x) : x }, open: async () => { await btn.click(); await box.waitFor({ timeout: 8000 }); await sleep(700) } }
     }
     for (const [width, height, look] of [[390, 844, { mode: 'light', theme: 'bridge' }], [320, 568, { mode: 'dark', theme: 'bridge' }]]) {
       for (const s of ['quiet', 'needs', 'busy', 'long', 'recording', 'paused', 'over', 'first']) {
@@ -787,6 +988,40 @@ await part('on a phone', async () => {
         await shot(c.p, `${which}-smart-card-phone-${width}-${s}`)
         await c.ctx.close()
       }
+    }
+    // One to open and read, with only its No here: each answer on one line, side by side.
+    for (const [width, height, mode] of [[390, 844, 'light'], [390, 844, 'dark'], [320, 568, 'light'], [320, 568, 'dark']]) {
+      const c = await phone('cut', { width, height, mode, theme: 'bridge' })
+      await c.open()
+      const said = await c.box.locator('.gc-need.open .gc-acts .btn').evaluateAll((l) => l.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = e.getBoundingClientRect(); return { is: e.innerText.trim(), lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, top: Math.round(b.top), over: e.scrollWidth > e.clientWidth, right: b.right <= e.closest('.gcard').getBoundingClientRect().right - 8 } }))
+      const f = await phoneFaults(c.p, '.gcard')
+      delete f.cut
+      ok(said.map((x) => x.is).join() === 'Open to Read It All,No' && said.every((x) => x.lines === 1 && !x.over && x.right && x.top === said[0].top) && !Object.keys(f).length, `${width}x${height}, ${mode}: one to open and read: Open to Read It All and No, each on one line`, { said, f })
+      await shot(c.p, `${which}-smart-card-phone-${width}-cut-${mode}`)
+      await c.ctx.close()
+    }
+    // Answered somewhere else, or here too late: its place says so, whole on the screen, then closes.
+    for (const [width, height, look] of [[390, 844, { mode: 'dark', theme: 'bridge' }], [320, 568, { mode: 'light', theme: 'bridge' }]]) {
+      const c = await phone('needs', { width, height, ...look })
+      await c.open()
+      const yes = c.box.locator('.gc-need.open .btn', { hasText: 'Yes' })
+      const fits = async () => { const f = await phoneFaults(c.p, '.gcard'); delete f.cut; return { f, sp: await spills(c.p, '.gcard') } }
+      const fine = (x) => !Object.keys(x.f).length && !x.sp.length
+      c.state({ ...less('p1') })
+      await c.box.getByText('No longer needs you').waitFor({ timeout: 8000 })
+      const one = await fits()
+      ok(!(await yes.count()) && /^Needs You\s*2$/.test((await c.box.locator('.gc-needs h3').innerText()).trim()) && fine(one), `${width}x${height}: answered somewhere else, it loses its Yes and No and the number leaves it out, nothing past its edges`, one)
+      await shot(c.p, `${which}-smart-card-phone-${width}-answered-elsewhere`)
+      ok(!!(await until(async () => !(await c.box.getByText('No longer needs you').count()), 5000, 50)), `${width}x${height}: and its place closes by itself`)
+      await c.ctx.close()
+      const l = await phone('push', { width, height, ...look })
+      await l.open()
+      l.state({ ...plus({ ...STATES.push, needs: needsOf() }, NEW), answer: { ok: false, why: 'changed', what: 'another wait' } })
+      await l.box.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+      await l.box.locator('.gc-need.open', { hasText: 'npm run build' }).waitFor({ timeout: 5000 })
+      ok(/It has changed since/.test(await l.box.innerText()) && !(await l.box.locator('.gc-said').count()), `${width}x${height}: answered too late, what it asks now is there, not as a mistake`, await l.box.innerText())
+      await shot(l.p, `${which}-smart-card-phone-${width}-changed`)
+      await l.ctx.close()
     }
     // Everything the menu has that isn't about the computer's own window is here too.
     for (const [state, M] of Object.entries(MENUS)) {
@@ -835,7 +1070,8 @@ await part('on a phone', async () => {
     ok(await c.p.locator('.topbar').locator('.needs-chip, .rec-pill, .focus-btn, .sound-btn').count() === 0, 'and the bar has no other chip for it')
     await c.open()
     ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')) && (await c.btn.getAttribute('aria-expanded')) === 'true', 'the card has the focus, not one of its buttons')
-    await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+    // (As a person would: once it looks ready. On a slow computer it has only just come, and isn't.)
+    await c.p.locator('.gc-need.open .gc-acts:not([data-wait]) .btn', { hasText: 'Yes' }).tap()
     ok(!!(await until(() => posts(c.asked).some(([, u, x]) => u === '/api/needs-you/answer' && x.paneId === 'p1' && x.n === '1'), 3000, 50)), 'Yes is taken here too', posts(c.asked))
     await c.p.locator('.gc-head', { hasText: 'Needs You' }).click()
     ok(!!(await until(async () => await c.p.locator('.ny-panel.phone').isVisible() && !(await c.box.count()), 8000)), 'its heading opens Needs You, and the card closes')

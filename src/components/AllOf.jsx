@@ -31,11 +31,13 @@ export function useFade(dep) {
 
 // An answer's buttons take a click only once they've been where they are for SETTLE ms, on the same
 // question (key): the second click of a double click, or one meant for what was there before something
-// moved them, answers nothing. Where they are is looked at whenever they're drawn, and ten times a
-// second while the pointer or the page moves and just after; nothing runs while neither does.
+// moved them, answers nothing. Until then they don't look ready either (data-wait, over them: allof.css), so
+// no press goes nowhere with nothing said. Where they are is looked at whenever they're drawn, and ten
+// times a second while the pointer or the page moves (or what's over them grows) and just after; nothing
+// runs while neither does.
 export const SETTLE = 450
 const LOOKS = new Set()
-const MOVES = ['pointermove', 'pointerdown', 'touchmove', 'wheel', 'scroll', 'resize']
+const MOVES = ['pointermove', 'pointerdown', 'touchmove', 'wheel', 'scroll', 'resize', 'animationend', 'transitionend']
 let timer = null
 let until = 0
 const tick = () => { for (const f of LOOKS) f(); if (performance.now() > until) { clearInterval(timer); timer = null } }
@@ -54,27 +56,51 @@ function watch(look) {
 export function useStill(key) {
   const ref = useRef(null)
   const was = useRef({})
+  const run = useRef({}) // presses one after another here, as a double click's are: { key, at (the first), last, late (one came too soon after it) }
+  const soon = useRef(null)
   const look = () => {
-    const r = ref.current?.getBoundingClientRect()
+    const el = ref.current, r = el?.getBoundingClientRect()
     if (!r) return
     // (On the screen, not only in the window: a card over a taskbar grows upwards.)
     const now = performance.now(), a = was.current, x = r.left + window.screenX, y = r.top + window.screenY
     if (a.key !== key) was.current = { key, x, y, born: now, when: now }
     else if (Math.abs(a.x - x) > 1 || Math.abs(a.y - y) > 1) was.current = { ...a, x, y, when: now }
+    const left = SETTLE - (now - Math.max(was.current.when, run.current.late || 0))
+    if (el.hasAttribute('data-wait') !== left > 0) el.toggleAttribute('data-wait', left > 0)
+    clearTimeout(soon.current)
+    if (left > 0) soon.current = setTimeout(() => latest.current(), left + 5)
   }
   const latest = useRef(look)
   latest.current = look
   useLayoutEffect(look)
-  useEffect(() => { const f = () => latest.current(); f(); return watch(f) }, [])
+  useEffect(() => {
+    const f = () => latest.current()
+    f()
+    wake()
+    const over = watch(f)
+    // (Something over them that grows by itself, with none of this drawn again.)
+    const o = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(f)
+    for (let e = ref.current?.parentElement; o && e; e = e.parentElement) o.observe(e)
+    return () => { over(); o?.disconnect(); clearTimeout(soon.current) }
+  }, [])
   // (From the keys, what's pressed is what has the focus, wherever it is by now.)
+  // (The second click of a double click isn't for what the first one brought. Pressed again and again here,
+  // because the first was too soon, it's taken once these have been pressed for as long.)
   const hold = (fn) => (e) => {
-    if (e.detail > 1) return
     look()
-    if (performance.now() - (e.detail ? was.current.when : was.current.born) >= SETTLE) fn(e)
+    const now = performance.now()
+    if (e.detail <= 1 || run.current.key !== key || now - run.current.last > 1000) run.current = { key, at: now }
+    run.current.last = now
+    const first = e.detail <= 1 || now - run.current.at >= SETTLE
+    if (first && now - (e.detail ? was.current.when : was.current.born) >= SETTLE) { fn(e); return }
+    if (!first) run.current.late = run.current.at
+    look()
   }
+  // (An answer's button: what it does, and that it waits.)
+  const press = (fn) => ({ onClick: hold(fn), 'data-held': '' })
   // (ok(): the same for one whose click comes without its event.)
   const ok = () => { look(); return performance.now() - was.current.when >= SETTLE }
-  return { ref, hold, ok }
+  return { ref, hold, press, ok }
 }
 
 // Text as it is, in its own order: words written from right to left keep to themselves, so nothing around
@@ -188,12 +214,28 @@ export function useShown(text, { onSeen = null, needs = true, look } = {}) {
     top: <i ref={first} className="gc-end" />,
     end: <i ref={last} className="gc-end" />,
     // (Its line stays when it's done, so the buttons under it don't move as they come on.)
-    hint: said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>,
+    hint: said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{far(text) ? t('More under the empty lines. Scroll to the end to answer Yes') : t('Scroll to the end to answer Yes')}</span>,
   }
 }
 
+// Blank lines at either end say nothing: they're neither drawn nor something left to read. Any within it are
+// drawn, and so scrolled past, as what's after them has to be seen (far). Only lines that are blank to look
+// at: one with a character that doesn't show has that as its code by now (shared/unseen.js).
+const BLANK = /^[ \t\r\u00a0\u3000]*$/
+export function drawnOf(text) {
+  const ls = String(text ?? '').split('\n')
+  let a = 0, b = ls.length
+  while (a < b && BLANK.test(ls[a])) a++
+  while (b > a && BLANK.test(ls[b - 1])) b--
+  return ls.slice(a, b).join('\n')
+}
+// Three blank lines or more within it, which can look like its end.
+const far = (text) => { let n = 0; return String(text ?? '').split('\n').some((l) => { n = BLANK.test(l) ? n + 1 : 0; return n > 2 }) }
+
 // All of what a Yes is for, as the one card and the inbox have it: its own box scrolls where it's long.
-export function Whole({ text, onSeen, needs = true, className = '' }) {
+// (What an answer says was on show is the text as it came, which is what it's checked against: answerIt.)
+export function Whole({ text: whole, onSeen, needs = true, className = '' }) {
+  const text = drawnOf(whole)
   const all = useShown(text, { onSeen, needs })
   return (
     <div className="gc-whole">

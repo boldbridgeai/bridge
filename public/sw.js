@@ -45,7 +45,7 @@ self.addEventListener('push', (e) => {
       renotify: !!n.tag,
       icon: '/icon-512.png',
       badge: '/icon-512.png',
-      data: { url: n.url || '/', actions },
+      data: { url: n.url || '/', actions, kind: n.kind || null, at: Date.now() }, // (kind, at: pwa.js tidyNotes)
       ...(actions.length ? { actions: actions.map(({ action, title }) => ({ action, title })) } : {}),
       requireInteraction: n.kind === 'needs-you' || n.kind === 'screen' || n.kind === 'sign', // (a screen being viewed, or your computer asking you to sign: stays until seen)
     })

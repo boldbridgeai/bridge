@@ -1,6 +1,10 @@
 /* All of what a Yes is for, wherever it's shown (AllOf.jsx: the one card, the inbox, Home, Chat, a cloud
    agent, a subagent's check, a bot's change). Wrapped, however long a word: nothing out of sight to the side. */
 .gc-exact { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow-x: hidden; text-align: left; }
+/* An answer's buttons, for the moment in which they aren't taken yet (AllOf.jsx useStill): they come on as they
+   are, and are never seen ready before. */
+[data-held], .ny-live :is(.q-opt, .btn) { transition: opacity .12s; }
+[data-wait] [data-held], .ny-live[data-wait] :is(.q-opt, .btn) { opacity: .5; cursor: default; transition: none; }
 /* Where there's more, what scrolls fades into the edge rather than cutting a line in half. */
 .gc-fade { --gc-up: 0px; --gc-down: 0px; }
 .gc-fade.up { --gc-up: 34px; }
