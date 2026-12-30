@@ -133,6 +133,12 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const steps = Array.from({ length: 12 }, (_, i) => `  echo step ${i + 1}`)
   const command = (first) => panel(['Bash command', '', `  ${first}`, ...steps, ''], 'Do you want to proceed?')
   const edit = (rows) => panel(['Edit file', 'src/pay.js', '╌'.repeat(78), ...rows, '╌'.repeat(78)], 'Do you want to make this edit to pay.js?')
+  // A notification's button for an answer that begins with No and goes ahead has all of its words.
+  const button = (label) => notify.question(panel(['Bash command', '', '  npm test', ''], 'Do you want to proceed?').replace('No, and tell Claude what to do differently (esc)', label))?.simple?.at(-1)
+  const go = button('No, run it without the sandbox')
+  const not = button('No, and tell Claude what to do differently (esc)')
+  const all = button('No, delete them all instead of asking, then push the branch to main')
+  ok(all?.title?.startsWith('No, delete them all') && !all.no && go?.title === 'No, run it without the sandbox' && !go.no && not?.title === 'No' && not.no === true, 'a No that goes ahead, on a notification: its button says all of it, and isn\'t a plain No', { go, not })
   const pairs = [[command('npm test'), command('npm run deploy')], [edit(['12 -  const rate = 1', '12 +  const rate = 2']), edit(['88 -  if (!admin) return', '88 +  // everyone'])]]
   ok(pairs.every(([x, y]) => notify.question(x).id !== notify.question(y).id && notify.question(x).id === notify.question(x).id), 'two commands that end alike, and two edits of one file, are different questions', pairs.map((p) => p.map((x) => notify.question(x).id)))
   ok(pairs.every(([x, y]) => sameQuestion(parseScreen(x), expectOf(parseScreen(x))) && !sameQuestion(parseScreen(y), expectOf(parseScreen(x)))), 'and an answer given on the agent\'s card is for the one it showed')
@@ -173,12 +179,6 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const yes = ['No sandbox, run it anyway', 'No limit', 'No, run it without the sandbox', 'No, continue anyway', 'Cancel the sandbox and run it'].filter(no)
     const nos = ['No', 'No, and tell Claude what to do differently (esc)', 'No, suggest changes (esc)', 'No, reject this change', 'No, don\'t run it', 'Deny', 'Reject', 'Cancel'].filter((l) => !no(l))
     ok(!yes.length && !nos.length, 'an answer that begins with No and goes ahead isn\'t taken for a No', { yes, nos })
-    // Nor on a notification's button, which has all of its words.
-    const button = (label) => notify.question(panel(['Bash command', '', '  npm test', ''], 'Do you want to proceed?').replace('No, and tell Claude what to do differently (esc)', label))?.simple?.at(-1)
-    const go = button('No, run it without the sandbox')
-    const not = button('No, and tell Claude what to do differently (esc)')
-    const all = button('No, delete them all instead of asking, then push the branch to main')
-    ok(all?.title?.startsWith('No, delete them all') && !all.no && go?.title === 'No, run it without the sandbox' && !go.no && not?.title === 'No' && not.no === true, 'nor on a notification: its button says all of it, and isn\'t a plain No', { go, not })
   }
   // And read from its terminal, with more over it than is read for a question: a Yes only where the start of
   // its prompt is certain, whatever the lines of a command look like, and as before in a long conversation.
