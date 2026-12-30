@@ -134,7 +134,7 @@ try {
   await app(`/bots/questions/${d2.id}`, { send: true, text: 'Priya does, but for the Saltmarsh ones.' })
   const mem = async () => (await api('/bots/b1/memory')).items
   const mine = async () => (await mem()).find((y) => /Who signs refunds/.test(y.text))
-  const its = async () => (await mem()).find((y) => /need a second name/.test(y.text))
+  const its = async () => (await mem()).find((y) => /^Saltmarsh refunds/.test(y.text))
   await until(async () => (await mine())?.state === 'kept' && (await its())?.state === 'kept', 8000)
   const asks = await forgetMe()
   ok(!/^Done/.test(asks) && /1 thing I noted may be about you, or repeat what you said: I've stopped using it, and asked Tester to look and to delete it if it is\. 1 thing Tester wrote for me may be about you, or repeat what you said: I've asked them to look\./.test(asks) && (await mine())?.state === 'kept' && (await its())?.state === 'proposed', 'the note is set aside, your answer stays in use, and Dana is told you\'re asked to look at both', [asks, await mine(), await its()])
@@ -143,7 +143,7 @@ try {
     try {
       const { p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       await openBot(p, { name: 'Helpdesk', tab: 'memory' })
-      const [row, note] = ['Who signs refunds', 'need a second name'].map((x) => p.locator('[data-setting="slack-memory"] li', { hasText: x }))
+      const [row, note] = ['Who signs refunds', /^Saltmarsh refunds/].map((x) => p.locator('[data-setting="slack-memory"] li', { hasText: x }))
       await row.waitFor({ timeout: 10000 })
       ok(/\S+ asked Helpdesk to forget them\. This may be about them, or repeat what they said: keep it only if it isn't\./.test(await row.innerText()) && !/Someone asked/.test(await row.innerText()) && await row.getByRole('button', { name: 'Keep' }).isVisible(), `on its page (${phone ? 'phone' : 'computer'}, ${mode}): your answer waits for you, and says who asked`, await row.innerText())
       ok(/so Helpdesk doesn't use it until you've looked: keep it only if it isn't\./.test(await note.innerText()), 'and its note says it isn\'t used until then', await note.innerText())
@@ -155,7 +155,7 @@ try {
         ok(!!(await until(async () => { const y = await mine(); return y && !y.doubt && y.state === 'kept' }, 8000)), 'Keep: it\'s yours, and isn\'t asked again')
         await note.getByRole('button', { name: 'Discard' }).click()
         ok(!(await its()) || !!(await until(async () => !(await its()), 8000)), 'Discard: the note is gone')
-        const lines = () => fs.readdirSync(path.join(D, 'bots', 'b1', 'trace')).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(D, 'bots', 'b1', 'trace', f), 'utf8').split('\n')).filter((l) => /"type":"memory\./.test(l) && /need a second name/.test(l))
+        const lines = () => fs.readdirSync(path.join(D, 'bots', 'b1', 'trace')).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(D, 'bots', 'b1', 'trace', f), 'utf8').split('\n')).filter((l) => /"type":"memory\./.test(l) && /"text":"Saltmarsh refunds/.test(l))
         ok(await until(() => !lines().length, 15000, 250), 'and so are its words where the record says it was noted', lines())
         await p.locator('.bp .sb-tabs [data-tab="activity"]').click()
         await p.locator('.bp summary', { hasText: 'Changes to it' }).click({ timeout: 10000 })
