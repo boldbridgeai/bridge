@@ -73,6 +73,9 @@ const join = (a, b) => [a, b].filter(Boolean).join(' ')
 // the card's state, which would draw all of it fifty times a second.
 let level = 0
 export const micLevel = () => level
+// (And told as each piece of it is heard, to the card over other apps: levels.js.)
+let levelTo = null
+export const onMicLevel = (f) => { levelTo = f }
 
 // The last answers' times, newest last, ms from the end of your words: { sure, text, words, sound, by }.
 const times = []
@@ -178,6 +181,7 @@ export function converse(o) {
     const r = hearing.push(x, { gate: held ? 0 : gate })
     if (ref) learn(r.level, ref, x.length / RATE * 1000)
     level = r.level
+    levelTo?.(level)
     if (r.started) begin(); else if (turn && (r.quiet / 1000 * RATE < IDLE)) turn.sound.push(c.slice())
     if (turn) during(r)
   }

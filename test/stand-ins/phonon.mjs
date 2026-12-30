@@ -4,7 +4,7 @@
 // them. Its log is the stand-in for sherpa-onnx's (BRIDGE_SHERPA_LOG): { loadTts: 'phonon', pace, pid } and
 // { tts: text, sid: name, speed: pace }, where pace is the duration_delta it was loaded with.
 // BRIDGE_PHONON_IS: a folder in which a file says how it is: slow (ms before each piece), fail (every request fails),
-// broken (its program gives up, after as many pieces as it says), dies (its process ends there; once: the file goes).
+// broken (its program gives up, after as many pieces as it says), swells (louder and softer, every 1.6 s), dies (its process ends there; once: the file goes).
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -32,6 +32,7 @@ export class Model {
     const words = String(text).split(/\s+/).length * 0.1 * RATE
     const hz = 120 + (name.charCodeAt(0) - 97) * 5
     this.sound = Float32Array.from({ length: Math.round(0.1 * RATE + words + 0.3 * RATE) }, (_, i) => (i < 0.1 * RATE || i > 0.1 * RATE + words ? 0 : 0.14 * Math.sin((2 * Math.PI * hz * i) / RATE)))
+    if (is('swells')) this.sound = this.sound.map((v, i) => v * (0.08 + 0.92 * Math.sin((Math.PI * i) / RATE / 1.6) ** 2))
     this.at = 0
     this.given = false
     this.pieces = 0

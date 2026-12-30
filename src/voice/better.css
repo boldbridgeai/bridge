@@ -1,3 +1,0 @@
-/* BetterVoice.jsx: the offer in Talk's card, its three choices each on one line down to a 320 px phone. */
-.talk-better .talk-voice-acts { flex-wrap: wrap; }
-.talk-better .talk-voice-acts > button { white-space: nowrap; flex: none; }

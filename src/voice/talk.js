@@ -59,6 +59,7 @@ const set = (p) => { st = { ...st, ...p }; for (const f of subs) f() }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
 export const useTalk = (select = (x) => x) => useSyncExternalStore(subscribe, () => select(st))
 export const talkState = () => st
+export const onTalk = subscribe
 
 // Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, clash, background,
 // follow, reports }.
@@ -164,7 +165,7 @@ export function talkPress(at = Date.now(), { away = false } = {}) {
 async function startAway(pcm) {
   const me = run
   starting = true
-  const seen = talksOn() && await showOver({ state: 'opening', label: t('Starting'), line: '', sends: [] })
+  const seen = talksOn() && await showOver({ kind: 'conv', state: 'opening', label: t('Starting'), line: '', end: true })
   starting = false
   if (seen && me === run && !conv) { startTalking(pcm); return }
   pcm.cancel()
@@ -189,12 +190,16 @@ export async function showOver(s) {
   over = now
   last = s
   const r = await desk.talkCard(s && { ...s, hidden: document.hidden }).catch(() => null)
+  if (s) besideTo?.(r?.other || null)
   if (s && !r?.seen) notSeen(); else if (s && unseen) { unseen = false; pauses() }
   return !!r?.seen
 }
+// (Where the meetings card is on the screen, for the card in this window to keep clear of: card.js.)
+let besideTo = null
+export const onBeside = (f) => { besideTo = f }
 let unseen = false
 // (What's about to go too: neither seen, nor stopped by saying so.)
-export function notSeen() { unseen = true; over = ''; dropFollow(); if (conv) unsure(); pauses() }
+export function notSeen() { unseen = true; over = ''; dropFollow(); if (!starting && asksHere() && micState().mode === 'free') { dropMic(); cannot(t('It couldn\'t show that it was listening over your other apps, so it stopped.')) } if (conv) unsure(); pauses() }
 // The screen locked, or the computer asleep: nothing on it can be seen, or pressed.
 let locked = false
 if (typeof window !== 'undefined') desktopApp()?.onScreenAway?.((x) => { locked = !!x?.away; if (locked) { dropFollow(); if (conv) unsure() } pauses() })
@@ -267,6 +272,7 @@ const quiet = () => (others && !conv) || st.ended === 'taken'
 // Ended by itself, and only its card still there to say so.
 const isOver = () => !!st.ended && st.ended !== 'working'
 const talksOn = () => cfg.follow !== false
+export const talkOn = talksOn
 // An answer still to come.
 const working = () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0
 export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); pauses() }
@@ -506,6 +512,13 @@ async function ask(text, { before = [], onGone = null, onText = null } = {}) {
   loop(true)
 }
 
+// It can't start, or go on, and won't by itself (the Chief of Staff isn't set up, say): the card says why at once, the
+// microphone off. cant: what the computer said, so the way to its chat is offered.
+export function cannot(why, cant = false) {
+  endTalk()
+  set({ open: true, phase: 'error', error: why, cant: cant ? why : null })
+}
+
 // ---------- Its answer, as it's written ----------
 // How it's going, asked of the computer: often while an answer or a send is under way, less while the
 // card's open with nothing going, and now and then for reports after it's closed.
@@ -536,6 +549,7 @@ async function tick() {
   const qs = q.toString()
   const r = await api(`/talk${qs ? `?${qs}` : ''}`).then((x) => { linkUp(); return x }, (e) => { if (notThere(e)) linkDown(); return null })
   if (!r) return
+  if (r.cant && st.open && !turn && st.phase !== 'error') { cannot(r.cant, true); return }
   if (r.chief?.paneId && r.chief.paneId !== st.chief) set({ chief: r.chief.paneId })
   sendsNow(r.sends || [])
   if (r.answer && turn && !turn.done) answered(r.answer, r.chief)

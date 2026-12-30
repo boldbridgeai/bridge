@@ -211,6 +211,7 @@ export async function playSound(sound, { from = 0 } = {}) {
       s.start(sound.parts ? when + 1e-7 : when, skip)
       const mark = { buffer: p.buffer, at: at + p.at, until: at + p.at + p.buffer.duration }
       played.push(mark)
+      playedTo?.(tellOf(mark))
       const one = { s, mark }
       live.push(one)
       s.onended = () => { live = live.filter((y) => y !== one); over() }
@@ -240,6 +241,7 @@ export async function playSound(sound, { from = 0 } = {}) {
     setTimeout(() => mine.disconnect(), (FADE + 0.1) * 1000)
     for (const { s, mark } of live) { mark.until = Math.min(mark.until, t + FADE); s.onended = null; try { s.stop(t + FADE) } catch { /* it had ended */ } }
     live = []
+    playedTo?.(null)
   }
   while (played.length && played[0].until < c.currentTime - 2) played.shift()
   const start = Math.max(from, c.currentTime + 0.005)
@@ -313,3 +315,9 @@ export function justPlayed(back = 0.4) {
 export const lag = () => ctx?.outputLatency || 0
 // How loud it is right now, for the card's moving bars.
 export const playingNow = () => justPlayed(0.06)
+// And told to the card over other apps (levels.js): each piece as it's laid out to play, null as it's cut off. from: its
+// first moment, on the clock both windows have; loud: 20 ms each. comingUp(): those playing now or still to.
+let playedTo = null
+export const onPlayed = (f) => { playedTo = f }
+const tellOf = (p) => ({ from: Date.now() + (p.at - ctx.currentTime + lag()) * 1000, loud: [...levels(p.buffer).slice(0, Math.max(0, Math.ceil((p.until - p.at) / 0.02 - 0.01)))].map((v) => Math.round(v * 1000) / 1000) })
+export const comingUp = () => (ctx ? played.filter((p) => p.until > ctx.currentTime - lag()).map(tellOf) : [])

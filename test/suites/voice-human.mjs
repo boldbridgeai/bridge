@@ -3,7 +3,7 @@
 // answer is read, offered and picked otherwise: voice-chief.mjs.
 //   Where it can run; which voice reads which language, by itself; the default in one line, and a sample of every voice.
 //   Its program is the real one: the package at its pinned version, its WebAssembly loading on this Node with all that
-//   tts-worker.js asks of it.
+//   tts-worker.js asks of it, and making a sound under the app's own rules as the smoke test has it do.
 //   What it's given (ear.js aloud): numbers, money, times, versions, pull requests, names and marks written so that nothing
 //   is dropped. Its sound as it's made (voicesound.js flowing): no quiet at its ends, as loud as the next, no click.
 //   The computer's side: the first sound comes long before the sentence is made; a page open since before gets it whole;
@@ -14,9 +14,12 @@
 //   Someone with the voice from before: answers go on being read with it; Talk's card offers the new one once, in a line,
 //   with its size and a sample, and Not now is the last of it; Settings has it too; nothing downloads by itself. Once
 //   it's here it reads the next answer. A voice picked by hand stays. In German it's the other one, with no question.
+//   The offer in the card: in the window, over other apps and on a phone, and not on its one line. The card's shape moves
+//   with the sound all through a long answer, in both, and is still when nothing plays.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT } from '../lib/harness.mjs'
 import { talkSound, talkStandIn } from '../lib/talksound.mjs'
 
@@ -73,6 +76,22 @@ const speech = await import('../../server/speech.js')
   const has = ['sample_rate', 'add_voice', 'start_generation', 'next_chunk', 'generation_step', 'stop_generation', 'free'].filter((f) => typeof m.Model.prototype[f] !== 'function')
   const said = await m.Model.load(Buffer.from('not a model'), Buffer.from('{}'), Buffer.from('{}'), 'q8', 'en', null, ['duration_delta=0'], 'cpu').then(() => null, (e) => String(e?.message || e))
   ok(!has.length && !!said, `its WebAssembly loads on this Node (${built[0]}), with all the app asks of it, and says why it can't load what isn't a model`, [has, said])
+  // The smoke test of each built app has it make a sound (scripts/smokevoice.mjs), with a voice made up for it, held to
+  // the app's list: here too, on this Node with Electron's stood in for.
+  const { voiceRuns } = await import('../../scripts/smokevoice.mjs')
+  const flags = require('../../desktop/serverflags.js')
+  const lines = []
+  const walk = (d) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (e.isFile()) lines.push(`${flags.sha256(fs.readFileSync(path.join(ROOT, r)))}\t-\t${r}`) } }
+  for (const d of ['server', 'shared', 'node_modules/phonon-tts']) walk(d)
+  const listText = `${lines.sort().join('\n')}\n`
+  const dir = path.join(OUT, 'voice-human-tiny')
+  const env = { ...process.env }
+  delete env.BRIDGE_PHONON
+  const runs = (list) => voiceRuns({ node: process.execPath, flags: [...flags.SERVER_NODE_FLAGS, '--import', pathToFileURL(path.join(TEST, 'stand-ins', 'electron-node.mjs')).href, '--import', flags.lockdownOf(ROOT, listText)], env, root: ROOT, listText: list, dir }).then((x) => x, (e) => `failed: ${e.message}`)
+  const held = await runs(listText)
+  ok(/^[\d.]+ s of sound in \d+ pieces \(\d+ ms\); refused when it isn't the one on the list$/.test(held), 'it makes a sound under the app\'s own rules, and is refused when it isn\'t the one the app came with', held)
+  const gone = await runs(listText.replace(/^.*\/wasm\/phonon_tts\.js$/m, ''))
+  ok(/^failed: .*phonon_tts\.js/.test(gone), 'and the smoke test fails when a part of it isn\'t in the app', gone)
 }
 
 // ---------- What it's given ----------
@@ -312,6 +331,7 @@ try {
   let prompts = 0
   const open = (o = {}) => page(b, kit.url, { ...o, before: async (ctx) => {
     await noServiceWorker(ctx)
+    await o.before?.(ctx)
     await ctx.addInitScript(({ webkit }) => {
       window.__said = []
       window.__sounds = []
@@ -320,7 +340,7 @@ try {
       Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true })
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
       const start = AudioBufferSourceNode.prototype.start
-      AudioBufferSourceNode.prototype.start = function (at = 0, ...x) { if (this.buffer?.duration > 0.0002) window.__sounds.push({ start: at, dur: this.buffer.duration, rate: this.buffer.sampleRate, mixer: this.context.sampleRate, asked: this.context.currentTime }); return start.call(this, at, ...x) }
+      AudioBufferSourceNode.prototype.start = function (at = 0, ...x) { window.__starting?.(this, at); if (this.buffer?.duration > 0.0002) window.__sounds.push({ start: at, dur: this.buffer.duration, rate: this.buffer.sampleRate, mixer: this.context.sampleRate, asked: this.context.currentTime }); return start.call(this, at, ...x) }
       if (webkit) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async () => { const ac = new AudioContext(); const os = ac.createOscillator(); const d = ac.createMediaStreamDestination(); os.connect(d); os.start(); return d.stream }, configurable: true, writable: true })
     }, { webkit: B.which === 'webkit' })
     await ctx.route('**/api/transcribe', (r) => r.fulfill({ json: { text: "what's blocked" } }))
@@ -330,6 +350,7 @@ try {
       return r.fulfill({ json: { chief: { paneId: 'w9:1', status: 'idle', queued: 0 }, sends: [], ...(/[?&]turn=/.test(r.request().url()) && prompts ? { answer: { found: true, texts: [answer], doing: null } } : {}) } })
     })
   } })
+  const desk = createRequire(import.meta.url)('../../desktop/talkcard.js')
   const card = (p) => p.locator('.talk-card')
   const talk = async (p, phone = false) => {
     if (phone) {
@@ -352,6 +373,20 @@ try {
   const settings = async (p) => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'spoken-answers' } }))); const s = p.locator('.st-voice-out'); await s.locator('.voice-row').first().waitFor({ timeout: 10000 }); return s }
   const OFFER = /^There's a new voice that sounds more like a person: one 72\sMB download\.\s+Download\s+Hear it\s+Not now$/
 
+  // How the offer sits in the card: its buttons as tall as the card's own small ones, one line each, nothing cut, the whole
+  // card on the screen with no need to scroll it, and the space for what's said as tall as without it.
+  const fits = (x) => x.evaluate(() => {
+    const c = document.querySelector('.talk-card'), r = c.getBoundingClientRect(), more = c.querySelector('.fc-more')
+    const b = [...c.querySelectorAll('.talk-better .talk-voice-acts > *')]
+    const lines = (e) => { const q = document.createRange(); q.selectNode([...e.childNodes].findLast((n) => n.nodeType === 3 && n.data.trim())); return new Set([...q.getClientRects()].map((y) => Math.round(y.top))).size }
+    const high = (e) => Math.round(e.getBoundingClientRect().height)
+    return {
+      names: b.map((e) => e.innerText.trim()), high: b.filter((e) => e.classList.contains('btn')).map(high), own: high(c.querySelector('.fc-acts .btn')), lines: b.map(lines),
+      cut: [...c.querySelectorAll('.talk-better, .talk-better *')].filter((e) => { const q = e.getBoundingClientRect(); return q.right > r.right - 8 || q.left < r.left + 8 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' }).map((e) => e.className || e.tagName),
+      scrolls: more.scrollHeight > more.clientHeight + 1, inside: r.top >= 0 && r.bottom <= innerHeight, stage: high(c.querySelector('.tkf-stage')),
+    }
+  })
+  const sits = (x) => x.names.join() === 'Download,Hear it,Not now' && x.high.length === 2 && x.high.every((h) => h === x.own) && x.lines.every((n) => n === 1) && !x.cut.length && !x.scrolls && x.inside
   // Someone with the voice from before, none picked.
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await open({ mode })
@@ -365,10 +400,48 @@ try {
     ok(!models.asked.length && !(await it('phonon')).downloading, `${mode}: nothing downloads by itself`)
     await until(async () => !/Reading the answer/.test(await card(p).innerText()), 8000, 100)
     await shot(p, `${tag}talk-better-voice-${mode}`)
+    const at = await fits(p)
+    ok(sits(at) && at.stage === 198, `${mode}: it sits in the card as the rest does: the same small buttons, nothing cut, the space for what's said as tall as ever`, at)
+    // One line: not there, nor a sign of it; open again, it is.
+    await card(p).locator('.tkf-min').click()
+    await p.mouse.move(700, 700)
+    ok(!!(await until(() => p.locator('.talk-card.slim').count(), 3000, 50)) && !(await line.count()) && !(await card(p).locator('.tkf-more').count()) && !/new voice/.test(await card(p).innerText()), `${mode}: minimized to one line, the card doesn't show it`, await card(p).innerText())
+    await card(p).locator('.tkf-min').click()
+    await line.waitFor({ timeout: 5000 })
     const n = (await sounds(p)).length
     await line.locator('.talk-better-hear').click()
     const clip = await until(async () => (await sounds(p))[n], 4000, 50)
     ok(clip?.dur > 3 && clip.dur < 5 && !models.asked.length, `${mode}: Hear it: a few seconds of it, before any download`, clip)
+    ok(await line.locator('.talk-better-hear').getAttribute('aria-pressed') === 'true', `${mode}: its button says it's playing`)
+    await line.locator('.talk-better-hear').click()
+    ok(!!(await until(async () => await line.locator('.talk-better-hear').getAttribute('aria-pressed') === 'false', 3000, 50)), `${mode}: and stops it`)
+    // On the card over other apps, which is only told of it: the same, each press said to the window with the conversation.
+    {
+      const x = await page(b, kit.url, { mode, width: 348, height: 620, before: async (c) => { await noServiceWorker(c); await c.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
+      await x.p.goto(`${kit.url}/?talkcard=1`)
+      const said_ = { kind: 'conv', state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you: 'What\'s blocked?', it: answer, notes: [], sends: [], offer: null, mute: true, chat: true, end: true, small: false, pinned: true }
+      const tell = (o) => x.p.evaluate((v) => { window.bridgeTalkNow = v; window.dispatchEvent(new Event('bridge-talk-now')) }, desk.viewOf({ ...said_, ...o }))
+      const better = { id: 'phonon', mb: 72, name: 'Zoey', downloading: null, error: null, playing: false }
+      await until(async () => { await tell({ better }); return x.p.locator('.talk-better').count() }, 10000, 200)
+      await x.p.evaluate((c) => { document.documentElement.style.setProperty('background', c, 'important') }, mode === 'dark' ? '#20242b' : '#cfd8e3')
+      await sleep(600)
+      const there = await fits(x.p)
+      ok(sits(there), `${mode}: over other apps, it sits in the card the same way`, there)
+      await shot(x.p, `${tag}talk-better-voice-over-${mode}`)
+      for (const k of ['hear', 'no', 'get']) await x.p.locator(`.talk-better-${k}`).click()
+      const told = []
+      const c = desk.makeTalkCard({ main: () => null, tellPage: (d) => told.push(d.type) })
+      for (const d of (await x.p.evaluate(() => window.__did)).filter((d) => d.do)) c.pressed(d)
+      ok(told.join() === 'hear,later,better', `${mode}: what's pressed there gets to the window with the conversation`, told)
+      await tell({ better: { ...better, downloading: 40 } })
+      ok(/Downloading the new voice: 40%\./.test(await x.p.locator('.talk-better').innerText()), `${mode}: how far its download is, there too`)
+      await tell({ better, sends: [{ id: 's1', to: 'Payments', brief: 'Run it on staging' }] })
+      ok(!(await x.p.locator('.talk-better').count()), `${mode}: with a message about to be sent, it waits`)
+      await tell({ better, small: true })
+      await x.p.mouse.move(340, 612)
+      ok(!!(await until(() => x.p.locator('.talk-card.slim').count(), 3000, 50)) && !(await x.p.locator('.talk-better').count()) && !(await x.p.locator('.tkf-more').count()), `${mode}: and on its one line it isn't there`)
+      await x.ctx.close()
+    }
     await card(p).locator('.talk-x').click()
     const s = await settings(p)
     ok(/Voices that sound more like a person 29 to choose from, made on your computer\. One download of 72 MB, from Hugging Face\./.test((await s.locator('.st-natural-ask').innerText()).replace(/\n/g, ' ')) && await s.locator('.voice-row.on .voice-name').innerText() === 'Clara', `${mode}: Settings offers it too, above the voices already here, the one that reads still picked`, await s.innerText())
@@ -378,8 +451,10 @@ try {
     await p.keyboard.press('Escape')
     if (mode === 'dark') {
       await talk(p)
-      await line.locator('.talk-better-no').click({ timeout: 10000 })
-      ok(!(await line.count()), 'Not now: it goes')
+      await line.waitFor({ timeout: 10000 })
+      // (Pressed on the card over other apps, it's told so here.)
+      await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'later' } })))
+      ok(!!(await until(async () => !(await line.count()), 3000, 50)), 'Not now: it goes')
       await p.reload()
       await talk(p)
       await until(async () => /Two agents need you/.test(await card(p).innerText()), 8000, 100)
@@ -402,8 +477,16 @@ try {
       const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth, Math.max(...[...document.querySelectorAll('.talk-card *')].map((x) => x.getBoundingClientRect().right))])
       const tall = await p.evaluate(() => [...document.querySelectorAll('.talk-better button')].map((x) => { const r = document.createRange(); r.selectNode([...x.childNodes].findLast((n) => n.nodeType === 3 && n.data.trim())); return new Set([...r.getClientRects()].map((y) => Math.round(y.top))).size }))
       ok(w[0] <= w[1] && w[2] <= w[1] && tall.length === 3 && tall.every((n) => n === 1), `${width} px: the offer fits the phone, each choice on one line`, [w, tall])
+      const at = await fits(p)
+      ok(at.high.every((h) => h === 40 && h === at.own) && !at.cut.length && at.inside && !at.scrolls, `${width} px: its buttons a thumb's size, as the card's are, and all of the card there with no scrolling`, at)
       await shot(p, `${tag}talk-better-voice-${width}`)
     }
+    // The smallest phone there is.
+    await p.setViewportSize({ width: 320, height: 568 })
+    await sleep(300)
+    const small = await p.evaluate(() => { const m = document.querySelector('.talk-card .fc-more').getBoundingClientRect(); return [...document.querySelectorAll('.talk-card .fc-acts button, .talk-better button')].map((x) => { const r = x.getBoundingClientRect(); return [x.innerText.trim(), r.top >= m.top - 1 && r.bottom <= m.bottom + 1] }) })
+    ok(small.length === 6 && small.every((x) => x[1]), '320 by 568: every button of the card and of the offer is on the screen', small)
+    await shot(p, `${tag}talk-better-voice-568`)
     await card(p).locator('.talk-x').click()
     const s = await settings(p)
     await sleep(2500)
@@ -485,6 +568,99 @@ try {
     ok(/The natural voice stopped working \(its program gave up, most often because the computer is short of memory\), so this device's own voice is reading/.test(await card(p).innerText()), 'and the card says why', await card(p).innerText())
     is('broken', null)
     is('slow', null)
+    ok(real(errors).length === 0, 'no page errors', errors)
+    await ctx.close()
+  }
+  // ---------- The card's shape, all through a long answer ----------
+  // In Bridge AI's window and on the card over other apps, which is opened in the middle of a sentence, as you go to one:
+  // measured from what's drawn, against the sound the mixer was given. The voice here swells and dies away every 1.6 s.
+  {
+    answer = 'Payments has finished the refund test and is waiting for you to say whether it can run the migration on staging before the release goes out tomorrow, and it would like to know by the end of the day, as the people who look after the database leave at five and won\'t be back until Monday morning. Billing is working through the export of last month\'s invoices, a file at a time, and has found eleven that don\'t add up, which it has put in a list for you to look at once you have a moment to spare for it. The docs site is done, the web agent has been quiet since yesterday, and nothing else needs you today.'
+    is('swells', 1)
+    // How big its body is, 25 times a second; how loud what's playing is, 20 ms at a time.
+    const watch = () => {
+      window.__sizes = []
+      setInterval(() => {
+        const d = document.querySelector('.talk-card .tkf-stage .tkf-shape path:nth-of-type(3)')?.getAttribute('d')
+        const ends = [...(d || '').split('Z')[0].matchAll(/(-?[\d.]+) (-?[\d.]+)(?=C|$)/g)].map((m) => Math.hypot(m[1], m[2]))
+        if (ends.length > 20) window.__sizes.push([Date.now(), ends.reduce((a, x) => a + x, 0) / ends.length])
+      }, 40)
+      window.__real = []
+      window.__starting = (s, at) => {
+        const x = s.buffer.getChannelData(0), n = Math.round(s.buffer.sampleRate / 50)
+        if (x.length < n) return
+        const loud = Array.from({ length: Math.floor(x.length / n) }, (_, i) => { let e = 0; for (let j = i * n; j < (i + 1) * n; j++) e += x[j] * x[j]; return Math.sqrt(e / n) })
+        window.__real.push({ from: Date.now() + (at - s.context.currentTime + (s.context.outputLatency || 0)) * 1000, loud })
+      }
+    }
+    let over = null // the page of the card over other apps, once there is one
+    let told = null
+    const show = async (v) => { told = desk.viewOf(v); if (over) await over.evaluate((s) => { window.bridgeTalkNow = s; window.dispatchEvent(new Event('bridge-talk-now')) }, told).catch(() => {}); return { seen: true } }
+    const { ctx, p, errors } = await open({ before: async (c) => {
+      await c.exposeFunction('__show', show)
+      await c.addInitScript(watch)
+      await c.addInitScript(() => {
+        window.bridgeApp = { platform: 'darwin', desktop: true, talkKey: async () => ({ active: true, background: true, key: 'Control+Shift+Space' }), restKeys: async () => true, talkCard: async (v) => (/talkcard=1/.test(location.search) ? null : window.__show(v)),
+          dictateStatus: async () => null, dictateConfigure: async () => null, permission: { kinds: async () => [], status: async () => 'ok', ask: async () => 'ok', open: async () => 'opened', reset: async () => null } }
+        const has = Document.prototype.hasFocus
+        Document.prototype.hasFocus = function () { return !window.__elsewhere && has.call(this) }
+      })
+    } })
+    await p.waitForSelector('.topbar .talk-btn', { timeout: 20000 })
+    await sleep(800)
+    const start = await p.evaluate(() => new Promise((done) => window.dispatchEvent(new CustomEvent('bridge-talk-start', { detail: { at: Date.now(), away: true, done } }))))
+    await sleep(1300)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'talk' } })))
+    const began = await until(() => p.evaluate(() => window.__real[0]?.from), 15000, 20)
+    ok(began && told?.state === 'speaking', `a long answer, read by the new voice (${start})`, told)
+    // You go to another app, a second and a half into its first sentence.
+    await sleep(Math.max(0, began + 1500 - Date.now()))
+    over = await ctx.newPage()
+    await over.setViewportSize({ width: 348, height: 620 })
+    await over.goto(`${kit.url}/?talkcard=1`)
+    await p.evaluate(() => { window.__elsewhere = true; window.dispatchEvent(new Event('blur')) })
+    await show(told)
+    await over.locator('.talk-card .tkf-stage').waitFor({ timeout: 5000 })
+    await over.evaluate(() => { document.documentElement.style.setProperty('background', '#cfd8e3', 'important') })
+    const switched = Date.now()
+    const frames = []
+    for (let i = 0; i < 6; i++) { await sleep(Math.max(0, switched + 500 + i * 1880 - Date.now())); frames.push([Date.now(), await over.screenshot({ clip: { x: 0, y: 0, width: 348, height: 372 } })]) }
+    await until(async () => told?.state !== 'speaking', 20000, 50)
+    const real_ = await p.evaluate(() => window.__real)
+    const ended = Math.max(...real_.map((x) => x.from + x.loud.length * 20))
+    // (What it's drawn from rises in under a tenth of a second and falls in a quarter of one: so does this.)
+    const loudAt = (t) => { for (const x of real_) { const i = Math.floor((t - x.from) / 20); if (i >= 0 && i < x.loud.length) return x.loud[i] } return 0 }
+    const follows = (sizes, from, to) => {
+      const a = [], b2 = []
+      let l = 0
+      for (let t = from; t < to; t += 20) { const v = loudAt(t); l += (v - l) * (v > l ? 0.2 : 0.09); const s = sizes.findLast(([at]) => at <= t); if (s && t - s[0] < 120) { a.push(l); b2.push(s[1]) } }
+      const mean = (x) => x.reduce((q, v) => q + v, 0) / x.length
+      const ma = mean(a), mb = mean(b2)
+      let ab = 0, aa = 0, bb = 0
+      for (let i = 0; i < a.length; i++) { ab += (a[i] - ma) * (b2[i] - mb); aa += (a[i] - ma) ** 2; bb += (b2[i] - mb) ** 2 }
+      return { n: a.length, like: Math.round(ab / Math.sqrt(aa * bb || 1) * 100) / 100, by: Math.round((Math.max(...b2) - Math.min(...b2)) * 10) / 10 }
+    }
+    const thirds = (sizes, from) => [0, 1, 2].map((i) => follows(sizes, from + (ended - from) * i / 3, from + (ended - from) * (i + 1) / 3))
+    const near = thirds(await p.evaluate(() => window.__sizes), began)
+    const far = thirds(await over.evaluate(() => window.__sizes), switched + 300)
+    console.log(`  shape: ${JSON.stringify({ near, far, seconds: (ended - began) / 1000, pieces: real_.length })}`)
+    const moves = (x) => x.every((y) => y.n > 60 && y.like > 0.7 && y.by > 2)
+    ok(ended - began > 10000 && moves(near), `the shape moves with the sound all through it (${Math.round((ended - began) / 100) / 10} s, in ${real_.length} pieces), at its start, middle and end`, near)
+    ok(moves(far), 'and so does the one on the card over another app, opened in the middle of a sentence', far)
+    // Nothing playing: it's still.
+    await sleep(2500)
+    const still = async (x) => { const l = (await x.evaluate(() => window.__sizes.slice(-20))).map((y) => y[1]); return Math.max(...l) - Math.min(...l) }
+    const rest = [await still(p), await still(over)]
+    await show({ ...told, state: 'speaking' })
+    await sleep(2500)
+    rest.push(await still(over))
+    ok(rest.every((x) => x < 0.15), 'and it\'s still when nothing is playing, over another app too, even told it speaks', rest)
+    // (Six moments of it side by side, for a person to look at.)
+    const strip = await ctx.newPage()
+    await strip.setViewportSize({ width: 348 * 6, height: 398 })
+    await strip.setContent(`<body style="margin:0;display:flex;background:#cfd8e3;font:13px system-ui">${frames.map(([at, x]) => `<figure style="margin:0"><img width="348" height="372" src="data:image/png;base64,${x.toString('base64')}"><figcaption style="text-align:center">${((at - began) / 1000).toFixed(1)} s, loudness ${Math.round(loudAt(at) * 100)}</figcaption></figure>`).join('')}</body>`)
+    await shot(strip, `${tag}talk-shape-strip`)
+    is('swells', null)
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   }

@@ -36,7 +36,7 @@ import { startRun, sweep, tally, computer, programs } from './lib/leftovers.mjs'
 const SUITES = [
   { name: 'server', build: null, covers: [/^server\//, /^shared\//, /^desktop\/stage\.js$/, /^src\/(models|recommended|tools|textkit)\.js$/, /^scripts\/(start|cli)\.js$/] },
   // The release's smoke test of each built app (scripts/smoke.js), against this checkout's server.
-  { name: 'smoke', build: 'dist', covers: [/^scripts\/smoke\.js$/, /^server\/(index|apiauth|apitoken|guard|setup|attach|terminal)\.js$/] },
+  { name: 'smoke', build: 'dist', covers: [/^scripts\/(smoke\.js|smokevoice\.mjs|tinyvoice\.mjs)$/, /^server\/(index|apiauth|apitoken|guard|setup|attach|terminal|tts-worker)\.js$/] },
   { name: 'relay-signin', build: null, covers: [/^server\/(relay|agents|nodejs|paths)\.js$/] },
   // From an issue to merged (server/issues.js): issues, an agent on one, Fix the checks, review
   // comments back to the agent, a reply and a merge, with a stand-in GitHub CLI; and the view on a
@@ -626,9 +626,9 @@ const SUITES = [
   { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^test\/lib\/disks\.mjs$/, /^server\/(disks|backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
   { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|voicesound|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/(phonon\.mjs|sherpa\.cjs)$/] },
   // The voice that sounds like a person: its real program loading, what it's given, its sound as it's made, and moving to it.
-  { name: 'voice-human', build: 'dist', browser: true, minutes: 4, covers: [/^src\/voice\/(speak|player|exchange|SpokenAnswers|BetterVoice|SampleButton|samples\/.*)/, /^shared\/talk\/ear\.js$/, /^server\/(voicespeak|voicesound|tts-worker|speech|index)\.js$/, /^test\/stand-ins\/(phonon\.mjs|sherpa\.cjs)$/, /^package(-lock)?\.json$/] },
+  { name: 'voice-human', build: 'dist', browser: true, minutes: 4, covers: [/^src\/voice\/(speak|player|exchange|levels|shape|Shape|TalkFace|talkface|MiniTalk|view|card|SpokenAnswers|better|BetterVoice|SampleButton|samples\/.*)/, /^desktop\/(talkcard|serverflags)\.js$/, /^scripts\/(smokevoice|tinyvoice)\.mjs$/, /^shared\/talk\/ear\.js$/, /^server\/(voicespeak|voicesound|tts-worker|speech|index)\.js$/, /^test\/stand-ins\/(phonon\.mjs|sherpa\.cjs)$/, /^package(-lock)?\.json$/] },
   // A conversation with the Chief of Staff: someone talking and the voice made in code, no model.
-  { name: 'talk-converse', build: 'dist', browser: true, alone: true, minutes: 40, covers: [/^src\/voice\//, /^src\/audio\//, /^src\/dictation\/controller\.js$/, /^server\/(talk|talkquick|index)\.js$/, /^src\/App\.jsx$/, /^test\/stand-ins\/(helper|talk)-claude\.cjs$/, /^test\/lib\/talksound\.mjs$/] },
+  { name: 'talk-converse', build: 'dist', browser: true, alone: true, minutes: 40, covers: [/^src\/voice\//, /^src\/audio\//, /^src\/dictation\/controller\.js$/, /^server\/(talk|talkquick|index)\.js$/, /^desktop\/(talkcard|floatfit|main)\.js$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/App\.jsx$/, /^test\/stand-ins\/(helper|talk)-claude\.cjs$/, /^test\/lib\/talksound\.mjs$/] },
   // Talk to Chief of Staff: the snapshot and held sends (server/talk.js), the card, the key, the
   // phone's Chief tab through the relay, and the desktop app's key (talkkey.js, keyhear.js).
   { name: 'talk-chief', build: 'dist', browser: true, minutes: 6, covers: [/^src\/voice\//, /^src\/dictation\//, /^server\/(talk|delegate|askapp|queue|index)\.js$/, /^server\/runtime\/origin\.js$/, /^src\/components\/(PhoneTabs|NeedsHome|Console)\.jsx$/, /^src\/components\/settings\/(Voice|KeyPicker|search)\.jsx?$/, /^src\/App\.jsx$/, /^desktop\/(talkkey|keyhear|macmode|main)\.js$/, /^shared\/dictation\/keys\.js$/, /^test\/stand-ins\/bridgekeys\.cjs$/, /^chief\//, /^test\/stand-ins\/helper-claude\.cjs$/] },
