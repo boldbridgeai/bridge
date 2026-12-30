@@ -85,7 +85,8 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
     const n = ++looks.current.asked
     const latest = () => { if (n < looks.current.shown) return false; looks.current.shown = n; return true }
     return hostApi(`/needs-you${typeof q === 'string' && q ? q : openRef.current ? '?live=1' : ''}`).then((d) => {
-      if (latest()) { at.current = Date.now(); setData({ ...d, items: (d?.items || []).map(asItem).filter(Boolean) }); setFailed(0) }
+      if (!latest()) return null // (not shown, so nobody goes by it either: lookAgain)
+      at.current = Date.now(); setData({ ...d, items: (d?.items || []).map(asItem).filter(Boolean) }); setFailed(0)
       return d
     }).catch(() => { if (latest()) setFailed((x) => x + 1); return null })
   }, [])
@@ -278,8 +279,10 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
-  // answer takes a while), and the question back, with why, if its device turns it down.
-  const [sending, setSending] = useState(null)
+  // answer takes a while), and the question back, with why, if its device turns it down. That question's
+  // alone: the next one, asked in the same wait, can be here before the answer to the first has come back.
+  const [sent, setSent] = useState(null) // { key, title }
+  const sending = sent?.key === key ? sent.title : null
   const ref = useRef(null)
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: 'nearest' }) }, [focused])
   const off = !it.online
@@ -291,12 +294,12 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const answer = async (o) => {
     setBusy(true)
     setProblem(null)
-    setSending(o.title)
+    setSent({ key, title: o.title })
     try {
       const r = await answerIt(it, o)
       if (r.ok) onGone(it, t('Answered {answer}', { answer: o.title }))
-      else { setSending(null); say(r) }
-    } catch (e) { setSending(null); say(e) } finally { setBusy(false) }
+      else { setSent(null); say(r) }
+    } catch (e) { setSent(null); say(e) } finally { setBusy(false) }
   }
   const reply = async (e) => {
     e.preventDefault()

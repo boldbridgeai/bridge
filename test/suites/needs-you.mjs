@@ -752,6 +752,44 @@ try {
     await v.p.waitForTimeout(6500)
     ok(/didn't take/.test(await task(7).locator('.ny-problem').innerText().catch(() => '')) && await btn(7, /^Yes$/).count() === 1, `${on}: an answer that didn't take stays said, with the question`, await task(7).innerText().catch(() => ''))
     await shot(v.p, `${tag}needs-you-not-taken-${phone ? 'phone' : 'desktop'}`)
+    // Its next question is on the list before the word that the first was answered has come back: that one's
+    // there to answer, and doesn't say it's being sent.
+    const lap = (n, what) => ({ ...far, qid: `q-7${n}`, about: what, whole: what })
+    items = [lap('c', 'npm run one'), ...all]
+    await task(7).getByText('npm run one').waitFor({ timeout: 8000 })
+    let come
+    const word = new Promise((r) => { come = r })
+    reply = () => { items = [lap('d', 'npm run two'), ...all]; return word }
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    const going = await until(async () => /Sending/.test(await task(7).innerText().catch(() => '')), 3000, 30)
+    const ready = async () => { const x = await task(7).innerText().catch(() => ''); return /npm run two/.test(x) && !/Sending/.test(x) && await btn(7, /^Yes$/).count() === 1 }
+    const early = await until(ready, 9000, 100)
+    come({ ok: true })
+    await v.p.waitForTimeout(2500)
+    ok(!!going && !!early && await ready(), `${on}: the next question, there before the word on the first, is there to answer`, { going, early, now: await task(7).innerText().catch(() => '') })
+    items = all
+    await until(async () => !(await task(7).count()), 9000, 100)
+    // On a computer that takes a while to say: a plain look that comes back first still has the question.
+    // It stays gone until that computer has said.
+    let knows = false
+    items = [lap('e', 'npm run three'), ...all]
+    await task(7).getByText('npm run three').waitFor({ timeout: 8000 })
+    look = async (how) => { if (!/fresh/.test(how)) return knows ? all : [lap('e', 'npm run three'), ...all]; await new Promise((r) => setTimeout(r, 2500)); knows = true; return all }
+    reply = () => ({ ok: false, why: 'changed', what: 'done' })
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    await until(async () => !(await task(7).count()), 4000, 30)
+    const back = await v.p.evaluate(async () => {
+      const by = Date.now() + 6500
+      let n = 0
+      setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 300)
+      while (Date.now() < by) { if ([...document.querySelectorAll('.ny-panel .ny-item')].some((x) => /Task 7/.test(x.innerText))) n++; await new Promise((r) => setTimeout(r, 30)) }
+      return n
+    })
+    ok(!back && !(await task(7).count()), `${on}: one answered already on a slow computer doesn't come back while it's asked`, back)
+    look = null
+    items = all
     reply = () => ({ ok: true })
     // Not known is said, never shown as nothing.
     items = []

@@ -150,7 +150,7 @@ export function useHome(on = true, every = 5000) {
     const n = ++home.asked
     const latest = () => { if (n < home.shown) return false; home.shown = n; return true }
     return hostApi(`/home${typeof q === 'string' && q ? q : every <= 5000 ? '?live=1' : ''}`).then((d) => {
-      if (!latest()) return d
+      if (!latest()) return null
       home.data = { ...d, items: (d.items || []).map((i) => ({ ...i, uid: `${i.machine || 'here'}|${i.id}` })) }
       home.error = null
       const has = new Set([...home.data.items.map(askedKey), ...ASKS.flatMap(([k, key]) => (d[k] || []).map((x) => `${key}|${x.id}`))])
