@@ -989,6 +989,17 @@ await part('on a phone', async () => {
         await c.ctx.close()
       }
     }
+    // One to open and read, with only its No here: each answer on one line, side by side.
+    for (const [width, height, mode] of [[390, 844, 'light'], [390, 844, 'dark'], [320, 568, 'light'], [320, 568, 'dark']]) {
+      const c = await phone('cut', { width, height, mode, theme: 'bridge' })
+      await c.open()
+      const said = await c.box.locator('.gc-need.open .gc-acts .btn').evaluateAll((l) => l.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = e.getBoundingClientRect(); return { is: e.innerText.trim(), lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, top: Math.round(b.top), over: e.scrollWidth > e.clientWidth, right: b.right <= e.closest('.gcard').getBoundingClientRect().right - 8 } }))
+      const f = await phoneFaults(c.p, '.gcard')
+      delete f.cut
+      ok(said.map((x) => x.is).join() === 'Open to Read It All,No' && said.every((x) => x.lines === 1 && !x.over && x.right && x.top === said[0].top) && !Object.keys(f).length, `${width}x${height}, ${mode}: one to open and read: Open to Read It All and No, each on one line`, { said, f })
+      await shot(c.p, `${which}-smart-card-phone-${width}-cut-${mode}`)
+      await c.ctx.close()
+    }
     // Answered somewhere else, or here too late: its place says so, whole on the screen, then closes.
     for (const [width, height, look] of [[390, 844, { mode: 'dark', theme: 'bridge' }], [320, 568, { mode: 'light', theme: 'bridge' }]]) {
       const c = await phone('needs', { width, height, ...look })

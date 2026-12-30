@@ -145,7 +145,7 @@ function NeedOpen({ it, act }) {
         </div>
       )}
       {(h.how === 'open' || h.how === 'again') && (
-        <div className="gc-acts" ref={ref}>
+        <div className="gc-acts by-words" ref={ref}>
           {h.how === 'again' ? <button type="button" className="btn small primary" {...press(() => act.again(it))}>{t('Try Again')}</button>
             : <button type="button" className="btn small primary" onClick={() => (h.cut ? act.read(it) : act.need(it))}>{it.type === 'signin' ? t('Sign In…') : h.cut ? t('Open to Read It All') : t('Open to Answer')}</button>}
           {h.no && <button type="button" className="btn small" {...press(() => act.answer(it, h.no))}>{h.no.title}</button>}
