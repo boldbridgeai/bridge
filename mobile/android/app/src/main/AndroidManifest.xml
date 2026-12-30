@@ -22,10 +22,13 @@
         android:hardwareAccelerated="true"
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true">
+        <!-- (taskAffinity "": its screens are its own. Up to Android 10 another app could name this one's
+             and put a screen of its own among them.) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -64,8 +67,9 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <!-- What a tap on one, or on one of its buttons, opens. Not exported: no other app can answer
-             a question, or open anything, as if from a notification. -->
+        <!-- What a tap on one, or on one of its buttons, opens, and where an answer that lets something
+             happen is asked about first. Not exported: no other app can answer a question, or open
+             anything, as if from a notification. -->
         <activity
             android:name=".NoteActivity"
             android:exported="false"

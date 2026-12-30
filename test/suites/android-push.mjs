@@ -3,7 +3,7 @@
 // when it's asked for, with the project's four values from the build and none of them in the repo;
 // which parts of the app others can open (not the one a notification's buttons open, nor the one
 // messages come to), and that nobody can change what a notification's tap carries; who on the page can
-// ask, and what a tap or an answer needs; this phone's keys kept sealed, out of backups and off the
+// ask, and what a tap or an answer needs (all of what a Yes is for, shown first); this phone's keys kept sealed, out of backups and off the
 // page; the names push/README.md, the page (src/pwa.js, relay/web/shell.js), the notification service
 // (push/worker.js) and the app each use for the same thing; and one alert, not two, for an agent that
 // needs you. Opening the messages themselves is tested by the app's own tests
@@ -34,7 +34,8 @@ const pwa = read(ROOT, 'src', 'pwa.js')
 const shell = read(ROOT, 'relay', 'web', 'shell.js')
 const contract = read(ROOT, 'push', 'README.md')
 const worker = read(ROOT, 'push', 'worker.js')
-ok([gradle, manifest, main, push, messages, opening, agents, pwa, shell, contract, worker].every(Boolean), 'the app\'s files, the page\'s and the notification service\'s are where this looks')
+const notify = read(ROOT, 'server', 'notify.js')
+ok([gradle, manifest, main, push, messages, opening, agents, pwa, shell, contract, worker, notify].every(Boolean), 'the app\'s files, the page\'s and the notification service\'s are where this looks')
 
 // ---------- Google's library ----------
 const google = [...gradle.matchAll(/"(com\.google\.firebase[^"]*|com\.google\.android\.gms:play-services-(?!mlkit)[^"]*)"/g)].map((m) => m[1])
@@ -71,14 +72,23 @@ const exported = parts.filter((p) => p.exported === 'true').map((p) => p.name).s
 ok(exported.join() === '.MainActivity,.ShareActivity', 'other apps can open the app and share to it, and nothing else of its own', exported)
 for (const name of ['.BridgeMessages', '.NoteActivity']) ok(parts.find((p) => p.name === name)?.exported === 'false', `${name} is closed to them`)
 ok(/<service\s+android:name="\.BridgeMessages"[\s\S]*?com\.google\.firebase\.MESSAGING_EVENT[\s\S]*?<\/service>/.test(manifest), 'messages from Google come to BridgeMessages')
+const activity = (name) => new RegExp(`<activity\\s+android:name="\\${name}"([\\s\\S]*?)>`).exec(manifest)?.[1] || ''
+for (const name of ['.MainActivity', '.NoteActivity', '.ShareActivity']) ok(/android:taskAffinity=""/.test(activity(name)) && !/allowTaskReparenting/.test(manifest), `another app can't put a screen of its own among ${name}'s (Android 8 to 10)`, activity(name))
 const made = [...code(messages + push).matchAll(/PendingIntent\.get\w+\([^\n]*/g)].map((m) => m[0])
 ok(made.length === 1 && /FLAG_IMMUTABLE\)/.test(made[0]) && !/MUTABLE/.test(made[0].replace('FLAG_IMMUTABLE', '')), 'a notification\'s taps are made in one place, and can\'t be changed', made)
 const tap = between(messages, 'fun tap(context', '\n        }')
 ok(/Intent\(context, NoteActivity::class\.java\)\.setData\(Uri\.parse\("bridge-note:\$\{UUID\.randomUUID\(\)\}"\)\)/.test(tap), 'each its own, for the app\'s own NoteActivity', tap)
-ok(/MainActivity\.tapped = Tap\(/.test(messages) && !/putExtra/.test(between(messages, 'val go = {', 'finish()')) && !/getStringExtra\("(?:url|token|note|relay)"\)|NoteActivity\.\w*EXTRA/.test(code(main)), 'NoteActivity tells the app what was tapped inside it; no intent another app could send says so')
+ok((code(messages + main).match(/tapped = (?!null)/g) || []).length === 1 && !/putExtra/.test(between(messages, 'private fun go(', '\n    }')) && /MainActivity\.tapped = /.test(between(messages, 'private fun go(', '\n    }')) && !/getStringExtra\("(?:url|token|note|relay)"\)|NoteActivity\.\w*EXTRA/.test(code(main)), 'NoteActivity tells the app what was tapped inside it; no intent another app could send says so')
 
 // ---------- What a tap and an answer need ----------
-ok(/setAuthenticationRequired\(!a\.safe\)/.test(messages) && /if \(token == null \|\| intent\.getBooleanExtra\(SAFE, false\)\) return go\(token\)/.test(messages) && /isDeviceLocked/.test(messages) && /else go\(null\)/.test(messages), 'an answer that lets something happen needs the phone unlocked, checked again as it\'s tapped')
+ok(/setAuthenticationRequired\(!a\.safe\)/.test(messages) && /if \(token == null \|\| intent\.getBooleanExtra\(SAFE, false\)\) return go\(token\)/.test(messages) && /if \(!keyguard\.isDeviceLocked\) ask\(token\)/.test(messages) && (code(messages).match(/\bask\(token\)/g) || []).length === 1 && /else go\(null\)/.test(messages), 'an answer that lets something happen needs the phone unlocked, checked again as it\'s tapped')
+const asks = between(messages, 'private fun ask(', '\n    // Left for something else')
+ok((code(messages).match(/\bgo\(token\)/g) || []).length === 2 && /val yes = button\(said\(LABEL\), accent, Color\.WHITE\) \{ go\(token\) \}/.test(asks), 'and then only a press under all of what it\'s for gives it: a pop-up shows one line, with its Yes under that', asks.slice(0, 300))
+ok(/add\(said\(TITLE\)/.test(asks) && /PushNote\.parts\(said\(KIND\), said\(BODY\)\)/.test(asks) && ['ask', 'about', 'more'].every((p) => asks.includes(`add(body.${p}, `)) && !/maxLines|setLines|ellipsize|isSingleLine|\.take\(|setHorizontallyScrolling/.test(asks) && /ScrollView\(look\)\.apply \{ isScrollbarFadingEnabled = false; addView\(words\) \}/.test(asks), 'its title and every part of its words, none of it cut: longer than the screen, it scrolls')
+ok(/if \(button\?\.safe == false\) intent\.putExtra\(TITLE, n\.title\)\.putExtra\(BODY, n\.body\)\.putExtra\(KIND, n\.kind\)/.test(messages) && /val said = \{ name: String -> intent\.getStringExtra\(name\)\.orEmpty\(\) \}/.test(asks) && !/onNewIntent|setIntent/.test(messages), 'the words that came with that button, so what\'s read is what\'s answered')
+ok(/button\("Cancel", box, ink\) \{ finish\(\) \}/.test(asks) && !/BridgeMessages\.cancel/.test(asks) && /fun cancel\(context: Context, which: String\) = drop\(context\) \{ _, says -> says\.getString\(WHICH\) == which \}/.test(messages), 'Cancel leaves the notification, and an answer takes away its own, not one that came since')
+ok(/UI_MODE_NIGHT_MASK/.test(asks) && /textSize = size/.test(asks) && !/COMPLEX_UNIT_(?:DIP|PX)/.test(asks), 'light or dark, and its words as large, as the phone has them')
+ok(/const val NEEDS_YOU = "needs-you"/.test(opening) && notify.includes("kind: 'needs-you'") && opening.includes('"1 more waits on you|\\\\d+ more wait on you"') && notify.includes("'1 more waits on you' : `${more} more wait on you`"), 'its parts are told apart by the words the computer writes them in')
 const told = between(main, 'private fun tellTap()', '// What came of an answer')
 ok(/window\.bridgeOpenLink\(\$url\)/.test(told) && /window\.bridgeAnswerNote\(\$id, \$\{JSONObject\.quote\(t\.token\)\}, \$url\)/.test(told), 'the page is told by the names it has: bridgeOpenLink, bridgeAnswerNote', told)
 ok(/location\.origin !== \$\{JSONObject\.quote\(at\)\}/.test(told) && /b\.relay\(\) !== location\.origin/.test(told), 'only that computer\'s own page')
@@ -103,7 +113,7 @@ ok(/'bridge-push'/.test(pwa) && /new CustomEvent\('bridge-push', \{ detail: m\.p
 for (const what of ['state', 'on', 'off']) ok(pwa.includes(`askApp('${what}'`) && push.includes(`"${what}" ->`), `${what}: the page asks it and the app does it`)
 const renew = between(push, '"renew" ->', '"on" ->')
 ok(/on\(relay, key\)\?\.let \{ runCatching \{ PushVault\.put\(app, PushVault\.Computer\(relay, key, it\.keys, "", "", it\.max\)\) \} \}\s+state\(relay, key, /.test(renew), 'renew: only where they\'re on, the address goes, the keys stay, and another is asked for as how things are is', renew)
-ok(/was\.endpoint\.isNotEmpty\(\) && was\.token == hash\(token\)\) return was/.test(push) && /if \(c\.endpoint\.isNotEmpty\(\) && it !is LetGo\) say\(c, null\) else say\(null, why\(it\)\)/.test(push), 'and with none that works yet, it says so, and asks again next time')
+ok(/was\.endpoint\.isNotEmpty\(\) && was\.token == hash\(token\)\) return was/.test(push) && /if \(c != null && c\.endpoint\.isNotEmpty\(\) && it !is LetGo\) say\(c, null\) else say\(null, why\(it\)\)/.test(push), 'and with none that works yet, it says so, and asks again next time')
 const answer = between(push, 'private fun said(', '// On for that computer now')
 for (const field of ['id', 'permission', 'on', 'subscription', 'error', 'endpoint', 'keys', 'p256dh', 'auth', 'max']) ok(contract.includes(field) && new RegExp(`put\\("${field}"`).test(answer), `the answer has ${field}`)
 for (const p of ['default', 'granted', 'denied']) ok(contract.includes(`\`${p}\``) && push.includes(`"${p}"`), `permission can be ${p}`)
@@ -115,7 +125,9 @@ ok(/data: \{ b: sealed \}/.test(worker) && /message\.data\["b"\]/.test(messages)
 const came = between(messages, 'class BridgeMessages', 'private fun show(')
 ok((code(messages).match(/message\.\w+/g) || []).join() === 'message.data' && !/message\.notification|\.data\[(?!"b"\])/.test(messages), 'nothing beside b in a message is read')
 ok(/override fun handleIntent\(intent: Intent\) \{\s+intent\.extras\?\.keySet\(\)\?\.filter \{ it\.startsWith\("gcm\.n"\) \}\?\.forEach\(intent::removeExtra\)\s+super\.handleIntent\(intent\)/.test(came), 'and words sent beside it for Google\'s library to show by itself are taken out before it looks', came.slice(0, 700))
-ok(/val note = PushOpen\.open\(b, c\.keys\)\?\.let\(PushNote::of\) \?: continue/.test(came) && (came.match(/\bshow\(/g) || []).length === 1 && /if \(!MainActivity\.looking\(c\.relay\)\) show\(context, c\.relay, note\)\s+return\s+\}\s+\}/.test(came) && !/PushNote\(/.test(messages), 'one no key opens shows nothing at all', came.slice(-700))
+ok(/val note = PushOpen\.open\(b, c\.keys\)\?\.let\(PushNote::of\) \?: continue/.test(came) && (came.match(/\bshow\(/g) || []).length === 2 && /if \(!MainActivity\.looking\(c\.relay\)\) show\(context, c\.relay, note\)\s+return\s+\}\s+if \(PushVault\.unread\(context\)\) show\(context, null, /.test(came), 'one no key opens shows nothing at all, unless a key here can\'t be read', came.slice(-900))
+ok(/show\(context, null, PushNote\("Bridge AI", "Open Bridge AI to see what's new", "\/", "unopened", "", true, emptyList\(\)\)\)/.test(came) && (messages.match(/PushNote\(/g) || []).length === 1 && /if \(relay == null\) NotificationChannel\(UNOPENED, "[^"]+", NotificationManager\.IMPORTANCE_LOW\)/.test(messages), 'which is said in words of the app\'s own, with no buttons and no sound, in a quiet channel of its own')
+ok(/fun unread\([^\n]+\n[^\n]+ && of\(it\) == null \}/.test(push) && /val c = on\(relay, key\)\s+if \(c == null && !\(can\(\) && PushVault\.unread\(app, relay, key\)\)\) return say\(null, unavailable\(app\)\)/.test(push), 'and as Bridge AI opens on that computer, other keys take the place of those')
 
 // ---------- This phone's keys ----------
 ok(/@Synchronized fun put\([^\n]+: Boolean \{\s+if \(computers\(context\)\.none \{ it\.optString\("relay"\) == c\.relay \}\) return false/.test(push) && /return if \(kept\) c else throw LetGo\(\)/.test(push) && /computers = without\(url\)\s+Push\.letGo\(/.test(main), 'none is kept for a computer let go of while its address was on the way')
