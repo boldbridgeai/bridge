@@ -1,5 +1,5 @@
-/* What's open beside an agent's chat (Beside.jsx), its buttons in the header, and Today's button in the
-   top bar (Agenda.jsx TodayButton). */
+/* An agent's tabs and what they open, in the chat's place or beside it (Beside.jsx), and Today's button
+   in the top bar (Agenda.jsx TodayButton). */
 
 /* The chat and what's beside it, each a container of its own: what's in them fits their width, not the pane's. */
 .console-split { flex: 1; min-height: 0; min-width: 0; display: flex; }
@@ -11,9 +11,10 @@
 .beside.over { flex: 1; width: auto; border-left: 0; }
 .beside:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .beside-head { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
-.beside.over > .beside-head { padding-left: 8px; }
+.beside.over:not(.tabbed) > .beside-head { padding-left: 8px; } /* (Its way back comes first.) */
 .beside-head > b { flex: none; font-size: 13px; font-weight: 600; }
 .beside-back { flex: none; margin-right: 8px; }
+.beside-put { flex: none; }
 .beside-more { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; color: var(--ink-3); }
 .beside-more .tree-root { margin-right: 0; font-weight: 500; }
 .beside-more .chg-count { margin-left: auto; }
@@ -21,16 +22,14 @@
 .beside-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Their buttons in the header: beside Chat and Terminal, and not one of the two. */
-.beside-tabs { display: inline-flex; gap: 2px; flex-shrink: 0; }
-.beside-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-3); font-size: 12.5px; font-weight: 500; transition: background .12s, color .12s; }
-.beside-tabs button:hover { color: var(--ink); background: var(--pane-2); }
-.beside-tabs button.on { color: var(--ink); background: var(--pane-3); }
-.beside-tabs button > b { font: 600 11px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-3); }
-.beside-tabs button.on > b { color: var(--ink-2); }
+/* The tabs: how many files changed on Changes, and one that's open beside the chat marked, but not lifted
+   as the one in the chat's place is. */
+.console > .pane-head .seg button > b { font: 600 11px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.console > .pane-head .seg button:is(.on, .side) > b { color: var(--ink-2); }
+.console > .pane-head .seg button.side { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 
-/* An agent's header as it gets shorter: its folder and branch go first, then the buttons' words, then
-   where it is and what its state is called. Its name is there whatever else is. */
+/* An agent's header as it gets shorter: its folder and branch go first, then the tabs' words, then
+   where it is and what its state is called. Its name and every tab are there whatever else is. */
 .console > .pane-head .pane-title { min-width: 96px; }
 .console > .pane-head .pane-sub { display: flex; flex-wrap: wrap; column-gap: 10px; height: 16px; line-height: 16px; }
 .console > .pane-head .pane-sub > :first-child { flex: 0 1 auto; max-width: 100%; }
@@ -43,12 +42,12 @@
 .console .path-chip > .pc-git { flex: 0 1 auto; min-width: 0; max-width: 60%; height: 18px; }
 .console .pc-git > :not(.cut) { flex: none; }
 @container (max-width: 880px) {
-  .beside-tabs button { padding: 0 8px; gap: 5px; }
-  .beside-tabs button > span { display: none; }
+  .console > .pane-head .seg button { gap: 5px; }
 }
 @container (max-width: 480px) {
   .console > .pane-head { gap: 6px; }
   .console > .pane-head .pane-extras { gap: 4px; }
+  .console > .pane-head .seg button { padding: 0 6px; }
 }
 
 /* Changes beside a chat: the files, the one you're reading under them, and the commit at the end. */

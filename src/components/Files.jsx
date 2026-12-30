@@ -530,7 +530,8 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   // Phones and narrow panes: one column. The tree fills it; a file opens full width with a back button.
   const [boxRef, boxW] = useWidth()
   const narrow = boxW > 0 && boxW < 640
-  // Beside a chat (Beside.jsx) with a file open, its copies show under the file: the tree is out of sight.
+  // In one column on a computer (Beside.jsx) with a file open, its copies show under the file: the tree is
+  // out of sight.
   const copiesHere = !!useContext(BesideHead) && narrow && !!selected
 
   const revealDirs = (p) => setExpanded((s) => {
@@ -992,8 +993,7 @@ export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDo
   )
 }
 
-// A commit message being written, for each agent, kept while its Changes are closed (it opens and
-// closes beside the chat).
+// A commit message being written, for each agent, kept while another view shows.
 const messages = new Map()
 
 export function ChangesView({ agent, onOpenFile, onSendReview }) {
@@ -1041,7 +1041,7 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   const [sel, setSel] = useState(null)
   const [listW, setListW] = usePersisted('cc-changes-w', 280)
   const [boxRef, boxW] = useWidth()
-  // Beside a chat (Beside.jsx): the files over the one you're reading, and the branch in its title line.
+  // With a title line (Beside.jsx): the branch in it, and in one column the files over the one you're reading.
   const beside = useContext(BesideHead)
   const stack = !!beside && (!boxW || boxW < 760)
   const narrow = !stack && boxW > 0 && boxW < 640

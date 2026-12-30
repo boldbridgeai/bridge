@@ -67,7 +67,7 @@ try {
   const inFrame = (p, sel) => ({ at: p.locator(sel), in: p.frameLocator(sel), keys: () => p.evaluate(() => window.testKeys), value: (id) => p.frameLocator(sel).locator(id).inputValue() })
   const tabInto = async (p, sel) => { for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); await sleep(60); if (await p.evaluate((s) => document.activeElement === document.querySelector(s), sel)) return true } return false }
   const fileBeside = async (file, opts = {}) => {
-    const x = await page(b, `${kit.url}/?agent=${enc(shop.pane)}&file=${file}`, { width: 1500, before: (c) => c.addInitScript(hear), ...opts })
+    const x = await page(b, `${kit.url}/?agent=${enc(shop.pane)}&file=${file}`, { width: 1500, before: (c) => c.addInitScript(hear), store: { 'cc-beside': { [shop.pane]: { at: null, over: null, side: ['files'], w: null, t: 0 } } }, ...opts }) // (its Files put beside the chat)
     const f = inFrame(x.p, '.beside iframe.html-view')
     await f.at.waitFor({ timeout: 25000 }); await f.in.locator('#i').waitFor({ timeout: 10000 }); await sleep(400)
     await x.p.evaluate(() => { window.gone = 0; addEventListener('blur', (e) => { if (e.target === window) window.gone++ }, true) })
@@ -78,10 +78,10 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { width: 1500, before: (c) => c.addInitScript(hear) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await open(p, shop)
     const f = inFrame(p, 'aside.beside iframe.preview-frame'), box = boxOf(p, shop)
-    const preview = p.locator('.beside-tabs [data-beside="preview"]')
+    const preview = p.locator('.console .seg [data-tab="preview"]:visible')
     await preview.click(); await f.in.locator('#i').waitFor({ timeout: 20000 })
     ok(!(await box.isVisible()) && await p.locator('aside.beside.over').isVisible(), 'the agent\'s app has the chat\'s place, not beside it')
-    ok(!(await p.locator('.beside-head [aria-label^="Beside "]').count()) && await p.locator('.beside-back').isVisible(), 'with the way back, and no button to put it beside')
+    ok(await preview.getAttribute('aria-selected') === 'true' && !(await p.locator('.beside-head, [data-put]').count()), 'as its tab, with no button to put it beside')
     // An ordinary form, clicked into.
     const line = 'Orders for the whole of next week, typed at an easy pace so that it takes well over six seconds'
     await f.in.locator('#i').click(); await p.keyboard.type(`Anna${line}`, { delay: 70 }); await sleep(200)
@@ -95,7 +95,7 @@ try {
     ok(held(await address.inputValue(), '/orders/new?town=oslo', await f.keys()), 'an app that takes the keyboard doesn\'t get what\'s typed in the address', [await address.inputValue(), await f.keys()])
     // Back in the chat, with an app that never stops trying.
     await address.fill('/?ms=5'); await address.press('Enter'); await sleep(800); await f.in.locator('#i').click(); await p.keyboard.type('zz')
-    await p.locator('.beside-back').click(); await box.click(); await p.keyboard.type(SAY, { delay: 60 }); await sleep(300)
+    await p.locator('.console .seg [data-tab="chat"]:visible').click(); await box.click(); await p.keyboard.type(SAY, { delay: 60 }); await sleep(300)
     ok(await box.inputValue() === SAY && !(await f.at.count()), 'back in the chat, all you type is in the chat', await box.inputValue())
     ok(!errors.length, 'no page errors', errors.slice(0, 3)); await ctx.close()
   })
@@ -159,7 +159,7 @@ try {
     await p.route(/\/api\/upload\?/, async (r) => { await sleep(slow); await r.continue() })
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await open(p, shop)
     const files = (a) => p.evaluate((id) => { try { return (JSON.parse(localStorage.getItem(`cc-draft-${id}`)) || {}).files?.map((f) => f.name) || [] } catch { return [] } }, a.pane)
-    const take = async () => { await p.locator('.beside-tabs [data-beside="preview"]').click(); const send = p.getByRole('button', { name: 'Send to agent' }); await send.waitFor({ timeout: 20000 }); await send.click() }
+    const take = async () => { await p.locator('.console .seg [data-tab="preview"]:visible').click(); const send = p.getByRole('button', { name: 'Send to agent' }); await send.waitFor({ timeout: 20000 }); await send.click() }
     await take(); await until(() => boxOf(p, shop).isVisible(), 10000)
     ok(await until(async () => (await files(shop)).length === 1, 8000), 'a picture goes in its agent\'s message box, and the chat is back', await files(shop))
     slow = 2500

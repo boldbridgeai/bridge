@@ -13,8 +13,8 @@
 //   The page (its Overview in full: insights-you.mjs): with too little to say anything of, a line that
 //     says when there will be; the numbers, agents and meetings; Kept in Memory, under More, the week's kept decisions, closed open items and new rules
 //     by project (never a proposal), each opening its note in Memory;
-//     the Meetings tab, Meeting Insights, opened at by ⌘K's Meeting Insights, Home's Meeting Insights
-//     tile and ?insights=meetings, and saying where to turn it on while it's off.
+//     the Meetings tab, Meeting Insights, opened at by ?insights=meetings, and saying where to turn it on
+//     while it's off; ⌘K's Meeting Insights and Home's Meeting Insights tile open Meetings at its Insights.
 //   Meetings reach Insights' numbers as a start, a length and whether in a series: no title or name.
 //   The write-up from before: in the page's "…" menu, read there word for word, until the first report
 //     (insights-write.mjs) takes its place.
@@ -319,7 +319,7 @@ try {
     await p.keyboard.press('ControlOrMeta+k')
     await p.locator('.palette input').fill('Meeting Insights')
     await p.locator('.pal-item[data-id="a:insights"]').click()
-    ok(!!(await atMeetings(p)), '⌘K\'s Meeting Insights opens Insights at its Meetings tab')
+    ok(!!(await until(async () => await p.locator('.mt-view .seg [data-view="insights"]').getAttribute('aria-selected').catch(() => '') === 'true' && await p.locator('.mt-view .mi-sum .nm-figs').isVisible(), 15000)), '⌘K\'s Meeting Insights opens Meetings at its Insights tab')
     await ctx.close()
     const link = await page(b, `${kit.url}/?insights=week`)
     ok(!!(await link.p.locator('.ip .nm').waitFor({ timeout: 20000 }).then(() => true, () => false)) && await link.p.locator('[data-period="7"]').getAttribute('aria-selected') === 'true', 'and Monday\'s notification\'s link (?insights=week) opens it, at 7 days')
@@ -370,10 +370,7 @@ try {
     ok(!!(await p.locator('.ip .nm').waitFor({ timeout: 15000 }).then(() => true, () => false)), 'and a click opens Insights')
     await p.locator('.rail-nav-btn', { hasText: 'Home' }).first().click()
     await p.locator('[data-tile="insights"] .ht-b').click({ timeout: 15000 })
-    ok(!!(await until(async () => {
-      const [sec, body] = await Promise.all([p.locator('.ip [data-section="meetings"]').boundingBox(), p.locator('.ip .ip-body').boundingBox()])
-      return sec && body && Math.abs(sec.y - body.y) < 40
-    }, 15000)), 'Home\'s Meeting Insights tile opens Insights at its Meetings tab')
+    ok(!!(await until(async () => await p.locator('.mt-view .seg [data-view="insights"]').getAttribute('aria-selected').catch(() => '') === 'true' && await p.locator('.mt-view .mi-sum .nm-figs').isVisible(), 15000)), 'Home\'s Meeting Insights tile opens Meetings at its Insights tab')
     await ctx.close()
     await kit.api('/settings', { home: { on: false } }, 'PATCH')
   }

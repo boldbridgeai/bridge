@@ -1363,7 +1363,7 @@ function App() {
   useHotkey(useCallback((e) => e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'), []), (e) => setView(e.code === 'Digit1' ? 'command' : 'herdr'))
   // (Not while something open says Esc is its own, data-esc: Mail's AI Assist, say; and an event
   // open in the calendar, or its menu, closes first: Escape is its, then the panel's.)
-  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.beside, .xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
+  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.beside:not(.tabbed), .xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
 
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.
@@ -1410,8 +1410,7 @@ function App() {
     // from the pick, so the browser lets it open; then how, and the file's line in Meetings.
     !cloudOnly && { id: 'a:transcribe', label: t('Transcribe a file…'), sub: t('In Meetings'), icon: 'upload', keywords: 'transcribe transcription audio video file recording mp3 m4a wav mp4 mov podcast interview lecture voice memo subtitles srt vtt captions whisper macwhisper speakers', run: () => pickToTranscribe() },
     !cloudOnly && canPickFolder() && { id: 'a:transcribe-folder', label: t('Transcribe a folder…'), sub: t('In Meetings'), icon: 'folder', keywords: 'transcribe transcription folder batch many files audio video recordings', run: () => pickToTranscribe({ folder: true }) },
-    // Meeting Insights: Insights, at its Meetings section (in Meetings until 3.31).
-    insightsOn && { id: 'a:insights', label: t('Meeting Insights'), sub: t('In Insights'), icon: 'trend', keywords: 'meetings stats hours talk time share words week kind', run: () => openInsights('meetings') },
+    insightsOn && { id: 'a:insights', label: t('Meeting Insights'), sub: t('In Meetings'), icon: 'trend', keywords: 'meetings stats hours talk time share words week kind', run: () => meetingsTab('insights') },
     insightsOn && { id: 'a:people', label: t('People You Meet'), icon: 'users', keywords: 'people attendees contacts who met meetings together', run: () => meetingsTab('people') },
     { id: 'a:dictations', label: t('Dictations'), sub: t('In Meetings'), icon: 'wave', keywords: 'dictation history voice said typed pasted wispr macwhisper', run: () => openAgent(DICTATIONS) },
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },

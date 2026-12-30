@@ -1,10 +1,9 @@
 // Insights at one of its tabs, or a part of one (Insights.jsx): 'overview', 'meetings' (Meeting Insights,
-// a tab of Meetings until 3.31) and 'usage' (Usage's history, a tab of Today until 3.30); 'better' (Worth
+// which Meetings has as a tab too) and 'usage' (Usage's history, a tab of Today until 3.30); 'better' (Worth
 // Trying), 'learned' (Kept in Memory) and 'record' are parts of Overview, in its More, which opens for them.
 // 'you' and 'agents' were tabs until 3.31, 'writeup' the part the report has taken the place of, and 'week'
-// is what Monday's notification asks for: all four are Overview now. null: its first tab's top. From the note
-// Meetings shows when Meeting Insights turns itself on, ⌘K, Home's tiles, Today's Usage and a link
-// (?insights=usage). Taken at once if Insights is open, else as it opens (asked, then taken once it's
+// is what Monday's notification asks for: all four are Overview now. null: its first tab's top. From ⌘K,
+// Today's Usage, what memory kept from it and a link (?insights=usage). Taken at once if Insights is open, else as it opens (asked, then taken once it's
 // been gone to: a render React sets aside mustn't use it up).
 let pending = null
 export const PLACES = {

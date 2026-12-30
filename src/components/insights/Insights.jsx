@@ -29,8 +29,8 @@ import './insights.css'
 //     computer, what was kept in memory, each week, and the record of your time. Share
 //     Your Week makes a picture to post (ShareCard.jsx: no project names, meeting hours or your own time
 //     unless you tick them). It was two tabs, You and Agents, until 3.31.
-//   Meetings: Meeting Insights (meetings/insights.jsx, a tab of Meetings until 3.31), with its own
-//     switch and turning itself on after 5 meetings.
+//   Meetings: Meeting Insights (meetings/insights.jsx), which is a tab of Meetings too, with its own
+//     switch and turning itself on after 5 meetings. Here what's worth knowing of them comes first.
 //   Usage: tokens, cost and activity over time (UsageStats.jsx, a tab of Today until 3.30). What's left
 //     of your plans stays in Today's Usage, the usage chip and a phone's Usage.
 // Everything is worked out on this computer and stays on your own; only for a report you ask for does a
