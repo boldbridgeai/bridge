@@ -125,6 +125,44 @@ try {
   await sleep(1500)
   ok(!(await none(theirs)), 'nor after Bridge AI starts again', await none(theirs, 500))
 
+  // ---------- What you wrote, that may repeat them ----------
+  // Dana says a word in a thread; Sam's question there gets an answer of yours with the same word in it.
+  await app('/bots/b1/settings', { auto: false })
+  const r2 = await slack.ask({ user: 'U0DANA', text: 'The Saltmarsh budget is final' })
+  await slack.ask({ user: 'U0SAM', text: `${M} Who signs refunds? [answer Not sure.]`, thread: r2.ts })
+  const d2 = await draftOf('Who signs refunds')
+  await app(`/bots/questions/${d2.id}`, { send: true, text: 'Priya does, but for the Saltmarsh ones.' })
+  const mem = async () => (await api('/bots/b1/memory')).items
+  const mine = async () => (await mem()).find((y) => /Who signs refunds/.test(y.text))
+  await until(async () => (await mine())?.state === 'kept', 8000)
+  const asks = await forgetMe()
+  ok(!/^Done/.test(asks) && /may repeat what you said: I've asked Tester to look, and to delete it if it does\./.test(asks) && (await mine())?.state === 'kept', 'an answer you corrected that may repeat Dana: it stays, and Dana is told you\'re asked to look', [asks, await mine()])
+  for (const [phone, mode] of [[false, 'light'], [true, 'dark'], [false, 'dark']]) {
+    const { b } = await browser()
+    try {
+      const { p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      await openBot(p, { name: 'Helpdesk', tab: 'memory' })
+      const row = p.locator('[data-setting="slack-memory"] li', { hasText: 'Who signs refunds' })
+      await row.waitFor({ timeout: 10000 })
+      ok(/This may repeat what someone said before they asked Helpdesk to forget them\. Keep it only if it doesn't\./.test(await row.innerText()) && await row.getByRole('button', { name: 'Keep' }).isVisible(), `on its page (${phone ? 'phone' : 'computer'}, ${mode}): it waits for you, and says why`, await row.innerText())
+      if (phone) { const faults = await phoneFaults(p, '.bp.phone .bp-main'); ok(!faults.length, 'on a phone it fits', faults) }
+      await row.scrollIntoViewIfNeeded()
+      await shot(p, `bots-forget-look${phone ? '-phone' : ''}-${mode}`)
+      if (!phone && mode === 'dark') {
+        await row.getByRole('button', { name: 'Keep' }).click()
+        ok(!!(await until(async () => { const y = await mine(); return y && !y.doubt && y.state === 'kept' }, 8000)), 'Keep: it\'s yours, and isn\'t asked again')
+        await p.locator('.bp .sb-tabs [data-tab="activity"]').click()
+        await p.locator('.bp summary', { hasText: 'Changes to it' }).click({ timeout: 10000 })
+        const line = p.locator('.bp', { hasText: '1 more may repeat what they said: look at it in Memory' })
+        ok(await line.first().waitFor({ timeout: 10000 }).then(() => true, () => false), 'its activity says so', await p.locator('.bp').first().innerText().then((y) => y.slice(0, 900)))
+        await shot(p, 'bots-forget-activity')
+      }
+      ok(!errors.length, 'no error on the page', errors)
+    } finally { await b.close() }
+  }
+  ok(/^Done: /.test(await forgetMe()), 'asked again: Done')
+  await app('/bots/b1/settings', { auto: true })
+
   // ---------- The bot deleted, then its activity history ----------
   const s3 = await ask('U0SAM', `${M} And Buttercup? [answer Under Snapdragon.]`)
   const s4 = await ask('U0SAM', `${M} And Goldenrod? [answer By Elderflower.]`)
