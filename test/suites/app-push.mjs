@@ -189,7 +189,10 @@ try {
     }, [when, url])
     await i.phone.reload({ waitUntil: 'commit' })
     const went = await at(i)
-    ok(!!went && await i.phone.evaluate(() => sessionStorage.getItem('tap-tried')) === when, `and ${words}`, await i.phone.evaluate(() => sessionStorage.getItem('tap-tried')))
+    const tried = await i.phone.evaluate(() => sessionStorage.getItem('tap-tried'))
+    // (WebKit has no blank page to catch: it's at the address as soon as it's sent there.)
+    if (when === 'blank' && which === 'webkit' && tried !== when) continue
+    ok(!!went && tried === when, `and ${words}`, tried)
   }
   ok(!i.errors.length, 'with no errors on the page', i.errors)
   await i.ctx.close()
