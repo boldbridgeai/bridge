@@ -41,6 +41,7 @@ export const STATES = {
   review: base({ needs: needsOf(NEEDS.done, { ...NEEDS.done, id: 'p9@4', paneId: 'p9' }) }),
   working: base({ map: mapOf([WORK.build]) }),
   needs: base({ needs: needsOf(NEEDS.push, NEEDS.which, NEEDS.fail), map: mapOf([WORK.docs]) }),
+  push: base({ needs: needsOf(NEEDS.push) }),
   meeting: base({ calls: calls({ next: [ON, NEXT] }), map: mapOf([WORK.build]) }),
   recording: base({ calls: calls({ next: [ON, NEXT], recording: REC }), map: mapOf([WORK.build, WORK.docs]) }),
   paused: base({ calls: calls({ next: [ON, NEXT], recording: { ...REC, status: 'paused' } }), map: mapOf([WORK.build]) }),

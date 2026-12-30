@@ -51,7 +51,7 @@ function aboveOf(lines, start, from = null) {
 // say so: an agent in full screen has only its rows to read.
 const startsIn = (lines, start) => lines.slice(0, start).some((l) => /^[^\s│┃]/.test(l))
 
-// All of what a numbered menu asks about, as it shows it: { text, all, codex }. all: it's certain nothing of
+// All of what a numbered menu asks about, as it shows it: { text, all, codex, bare }. all: it's certain nothing of
 // it is missing, so a small view (the inbox, a notification) can take a Yes under it (server/notify.js
 // question); else it's answered where it shows, in the agent's own view. codex: it's Codex's. null where
 // it can't be told from what's over it. Certain:
@@ -59,7 +59,7 @@ const startsIn = (lines, start) => lines.slice(0, start).some((l) => /^[^\s│�
 //   Codex's (›): under its own words ("Would you like to run the following command?"), said once,
 //     with the chat's own lines over them (at the screen's edge; all of a question's are indented),
 //     so they aren't words in a longer command whose start is out of sight;
-//   and never one the agent itself cut (cutBy), nor, for a small view, one with a "…" of any kind in it
+//   and never one whose command isn't among it (bareOf), one the agent itself cut (cutBy), nor, for a small view, one with a "…" of any kind in it
 //     or with characters that don't show as they are (shared/unseen.js).
 const CODEX_ASK = /^\s{0,2}Would you like to\b/
 function codexTop(lines, start) {
@@ -72,8 +72,32 @@ function codexTop(lines, start) {
 // text's own: 'Loading…'; so is a "..." at its end: go test ./..., Python's def f(): ...)
 const CUT = /…\s*$|(?:…|\.{3})\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|[[(]\s*\+?\s*\d+\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:lines?|rows?|characters?)\s+(?:omitted|hidden|truncated|not shown|left out)\b|\bctrl\s*\+\s*\w+\s+(?:(?:to\s+)?(?:view|see|show|expand|open)|for)\b|[[(]truncated|truncated[\])]/i
 const cutBy = (text) => CUT.test(text)
+// Claude Code's prompt for a command has it right under its heading, and under it, dimmed, what the agent
+// says it's for. More than the one blank line under the heading, or nothing there but dimmed words: the
+// command itself isn't on the screen (it was read as it was being drawn, or there's no more to it than
+// blanks), so what is there doesn't say what it would run (bare). rows: the panel's, as drawn.
+const COMMAND = /^\s*(?:Bash|PowerShell) command\b/
+function dimmed(row) {
+  let dim = false, any = false
+  // eslint-disable-next-line no-control-regex
+  for (const [, sgr, ch] of row.matchAll(/\x1b\[([0-9;]*)m|\x1b\[[0-9;?]*[A-Za-z]|(\S)/g)) {
+    if (sgr !== undefined) {
+      const n = (sgr || '0').split(';').map(Number)
+      for (let i = 0; i < n.length; i++) { if (n[i] === 38 || n[i] === 48) i += n[i + 1] === 5 ? 2 : 4; else if (n[i] === 0 || n[i] === 22) dim = false; else if (n[i] === 2) dim = true }
+    } else if (ch) { any = true; if (!dim) return false }
+  }
+  return any
+}
+function bareOf(lines, rows) {
+  const at = lines.findIndex((l) => l.trim())
+  if (at < 0 || !COMMAND.test(lines[at])) return false
+  const under = lines.slice(at + 1)
+  if (/\?\s*$/.test(blankEnds(under).at(-1) || '')) under.splice(under.findLastIndex((l) => l.trim()))
+  const first = under.findIndex((l) => l.trim())
+  return first < 0 || first > 1 || under.every((l, i) => !l.trim() || dimmed(rows[at + 1 + i]))
+}
 export const leftOut = (text) => /…/.test(text) || cutBy(text)
-function wholeOf(lines, start) {
+function wholeOf(lines, start, raw) {
   let top = -1
   const codex = lines.slice(start).some((l) => /^\s*›\s+\d+\.\s/.test(l))
   if (codex) {
@@ -84,13 +108,14 @@ function wholeOf(lines, start) {
     if (top < 0) return null
   }
   let own = blankEnds(lines.slice(top + 1, start).map((l) => (DASH.test(l) ? '' : l.replace(/\s+$/, ''))))
-  const all = !own.some((l) => leftOut(l) || hasUnseen(l))
+  const bare = !codex && bareOf(lines.slice(top + 1, start), raw.slice(top + 1, start))
+  const all = !bare && !own.some((l) => leftOut(l) || hasUnseen(l))
   // The question itself, and "Bash command" at its head, are said over it.
   if (/\?$/.test(own.at(-1) || '')) own = blankEnds(own.slice(0, -1))
   if (/^\s*Bash command$/.test(own[0] || '')) own = blankEnds(own.slice(1))
   if (!own.length) return null
   const pad = Math.min(...own.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
-  return { text: own.map((l) => l.slice(pad)).join('\n'), all, codex }
+  return { text: own.map((l) => l.slice(pad)).join('\n'), all, codex, ...(bare ? { bare } : {}) }
 }
 
 function arrowMenu(lines) {
@@ -305,6 +330,25 @@ export function idleFoot(ansi) {
 // All of a question, in one line: what it's about, what it asks and its answers. The same only for
 // the same question (server/notify.js makes its id from it).
 export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.above?.length ? q.above : q.ask || [], (q.tabs || []).map((t) => t.label), (q.options || []).map((o) => [o.n ?? null, o.label, o.desc || '']), !!q.other, !!q.chat])
+// The same for two looks at one question, whose screen may have been drawn again between them: the room
+// left round what it's about (at either end, under its heading, over what it asks) says nothing of it, so
+// one blank line there counts as many do. All that's in it counts as it is, its own blank lines too. loose:
+// where nothing can be let happen by it, an agent's own working line over it ("✻ Thinking… (12s)", at the
+// screen's edge), read with it where its start can't be told, isn't of it either.
+const WORKS = /^[✻✳✶✽✢\u2801-\u28ff]\s+\S.*(?:…|\b\d+s\b)/
+function evenly(above, loose) {
+  const ls = blankEnds(loose ? above.map((l) => (WORKS.test(l) ? '' : l)) : above)
+  const gap = (from, step) => { let n = 0; while (ls[from + step * n] === '') n++; if (n > 1) ls.splice(step > 0 ? from : from - n + 1, n - 1) }
+  gap(1, 1)
+  gap(ls.length - 2, -1)
+  return ls
+}
+export function steady(mark, loose = false) {
+  try {
+    const m = JSON.parse(mark)
+    return Array.isArray(m?.[2]) && m[2].every((l) => typeof l === 'string') ? JSON.stringify([...m.slice(0, 2), evenly(m[2], loose), ...m.slice(3)]) : mark
+  } catch { return mark }
+}
 // Whether an answer lets something happen (a permission, a plan), rather than chooses.
 export const lets = (q) => q?.kind === 'menu' && (!!q.shortcuts || q.options.some((o) => /^(?:yes|approve|allow|accept|run|proceed|trust|continue)\b/i.test(o.label)))
 
@@ -356,7 +400,7 @@ function covers(q, ask) {
   return own.length > 0 && !q.shortcuts && !q.cut && !q.terminal && Array.isArray(ask) && ask.length >= own.length && same(ask.slice(-own.length), own)
 }
 export const sameQuestion = (q, want) => !!q && !!want && same([q.title || '', q.options.map((o) => o.label)], [want.title || '', want.options || []])
-  && (want.mark !== undefined ? markOf(q) === want.mark : lets(q) ? covers(q, want.ask) : same(q.ask || [], want.ask || []))
+  && (want.mark !== undefined ? steady(markOf(q), !lets(q)) === steady(want.mark, !lets(q)) : lets(q) ? covers(q, want.ask) : same(q.ask || [], want.ask || []))
   && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
   && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
 
@@ -456,14 +500,15 @@ export function parseScreen(ansi) {
     about = agyAbout(lines, at)
   }
   const above = tabRow >= 0 ? title : aboveOf(lines, start, agy ? about.from ?? 0 : null)
-  const cut = tabRow < 0 && (agy ? above.some(cutBy) && about.certain : above.some(cutBy) || !startsIn(lines, start))
+  const shows = tabRow >= 0 || agy ? null : wholeOf(lines, start, raw)
+  const cut = tabRow < 0 && (agy ? above.some(cutBy) && about.certain : above.some(cutBy) || !!shows?.bare || !startsIn(lines, start))
   return {
     kind: tabRow >= 0 ? 'question' : 'menu',
     tabs,
     title: title.slice(-3).join(' '),
     ask,
     above,
-    shows: tabRow >= 0 || agy ? null : wholeOf(lines, start),
+    shows,
     context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
     multi,
     // (Its "always" answers, and every answer where what it asks about isn't certain, in its terminal.)

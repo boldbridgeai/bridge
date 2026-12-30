@@ -188,12 +188,28 @@ export function useShown(text, { onSeen = null, needs = true, look } = {}) {
     top: <i ref={first} className="gc-end" />,
     end: <i ref={last} className="gc-end" />,
     // (Its line stays when it's done, so the buttons under it don't move as they come on.)
-    hint: said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>,
+    hint: said.current && <span className={`gc-hint${say ? '' : ' done'}`} aria-hidden={say ? undefined : true}><Icon name="down" size={11} />{far(text) ? t('More under the empty lines. Scroll to the end to answer Yes') : t('Scroll to the end to answer Yes')}</span>,
   }
 }
 
+// Blank lines at either end say nothing: they're neither drawn nor something left to read. Any within it are
+// drawn, and so scrolled past, as what's after them has to be seen (far). Only lines that are blank to look
+// at: one with a character that doesn't show has that as its code by now (shared/unseen.js).
+const BLANK = /^[ \t\r\u00a0\u3000]*$/
+export function drawnOf(text) {
+  const ls = String(text ?? '').split('\n')
+  let a = 0, b = ls.length
+  while (a < b && BLANK.test(ls[a])) a++
+  while (b > a && BLANK.test(ls[b - 1])) b--
+  return ls.slice(a, b).join('\n')
+}
+// Three blank lines or more within it, which can look like its end.
+const far = (text) => { let n = 0; return String(text ?? '').split('\n').some((l) => { n = BLANK.test(l) ? n + 1 : 0; return n > 2 }) }
+
 // All of what a Yes is for, as the one card and the inbox have it: its own box scrolls where it's long.
-export function Whole({ text, onSeen, needs = true, className = '' }) {
+// (What an answer says was on show is the text as it came, which is what it's checked against: answerIt.)
+export function Whole({ text: whole, onSeen, needs = true, className = '' }) {
+  const text = drawnOf(whole)
   const all = useShown(text, { onSeen, needs })
   return (
     <div className="gc-whole">

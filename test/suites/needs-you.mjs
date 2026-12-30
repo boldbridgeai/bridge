@@ -280,6 +280,51 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(/12 -  const rate = 1\n12 \+  const rate = 2/.test(edit.whole || '') && edit.yes === 'Yes' && edit.buttons === '' && /src\/pay\.js\nOpen to see all of it/.test(edit.body), "an edit: its Yes is under the change itself, so not on the notification, which names the file", edit)
   const plan = await at(panel(['Ready to code?', '', "Here is Claude's plan:", dash, 'Rewrite the importer', dash, ''], 'Would you like to proceed?', 'Yes, and auto-accept edits'))
   ok(plan.yes === 'Yes, and auto-accept edits' && /Rewrite the importer/.test(plan.whole || ''), "a plan's Yes says what it does", plan)
+
+  // The same question, drawn again: blank lines come and go round what it asks, and with no rule over it in
+  // sight the agent's own working line ticks above it. It's the same one, and its answer is taken.
+  const { parseScreen, expectOf, sameQuestion, lets } = await import('../../src/components/questionParse.js')
+  const prompt = (rows, over = ['✻ Working', '', rule]) => [...over, ...rows, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n')
+  const cmd = ['   node tools/tidy.js --all', '   Tidy every bed in the plan']
+  const first = prompt([' Bash command', '', ...cmd, ''])
+  const id = (s) => notify.question(s)?.id
+  const same = (s) => id(s) === id(first) && sameQuestion(parseScreen(s), JSON.parse(JSON.stringify(expectOf(parseScreen(first), [{ keys: ['1'] }]))))
+  const again = { 'more blank lines before the question': prompt([' Bash command', '', ...cmd, '', '', '']), 'blank lines over its heading': prompt(['', '', ' Bash command', '', ...cmd, '']) }
+  for (const [name, s] of Object.entries(again)) ok(same(s) && notify.question(s).whole === notify.question(first).whole, `the same question with ${name} is the same one, its Yes for the same words`, [id(first), id(s), notify.question(s).whole])
+  const tick = (n) => prompt([' Bash command', '', ...cmd, ''], [`✻ Thinking… (${n}s · esc to interrupt)`])
+  ok(id(tick(3)) === id(tick(4)) && notify.question(tick(3)).simple.map((o) => o.title).join() === 'No', "with no rule over it in sight, the agent's own line ticking above it doesn't make it another one (and only its No is taken)", [id(tick(3)), id(tick(4))])
+  // What could make it another command does: a line more, a space more, a blank line within, where it's broken.
+  const others = [['   node tools/tidy.js --all --deep', cmd[1]], ['   node  tools/tidy.js --all', cmd[1]], ['   node tools/tidy.js', '', '   --all', cmd[1]], ['   node tools/tidy.js', '   --all', cmd[1]], [cmd[0], '   rm -r plan', cmd[1]], [cmd[0], '', cmd[1]], [cmd[0], '', '', '', cmd[1]]].map((l) => prompt([' Bash command', '', ...l, '']))
+  ok(new Set([first, ...others].map(id)).size === others.length + 1 && others.every((s) => !same(s)), 'and any other text in the command is another question, a space or a blank line within it too', others.map(id))
+  const apart = notify.question(prompt([' Bash command', '', '   npm test', ...Array(9).fill(''), '   rm -rf build', '   Run the tests', '']))
+  ok(/^npm test\n{10}rm -rf build/.test(apart.whole), 'a command after many blank lines is in what its Yes needs on show', apart.whole)
+
+  // Only the description read, and not the command: never a Yes, here or in Chat, and it says to open it.
+  const bare = { 'its place blank': [' Bash command', '', '', '   Tidy every bed in the plan', ''], 'its place spaces': [' Bash command', '', '   ', '   Tidy every bed in the plan', ''], 'nothing but the faint line under it': [' Bash command', '', '   \x1b[2mTidy every bed in the plan\x1b[22m', ''] }
+  for (const [name, rows] of Object.entries(bare)) {
+    const s = prompt(rows)
+    const r = await at(s)
+    const q = parseScreen(s)
+    ok(r.type === 'permission' && !r.whole && !r.yes && r.no && r.buttons === '' && r.typed === 0 && /Open to see all of it/.test(r.body) && !/Tidy every bed/.test(r.body) && lets(q) && !q.shows?.all, `a command that isn't on the screen, only what it's for (${name}): no Yes, only No, and it says to open it`, r)
+  }
+  const faint = await at(prompt([' Bash command', '', cmd[0], '   \x1b[2mTidy every bed in the plan\x1b[22m', '']))
+  ok(faint.whole === 'node tools/tidy.js --all\nTidy every bed in the plan' && faint.yes === 'Yes', 'with the command there, its faint description is only that', faint)
+
+  // Read just as its agent draws it again: looked at once more before an answer is turned down. Nothing is
+  // typed but where a look has the very question, and the very words.
+  const during = async (...looks) => {
+    const q = notify.question(first)
+    const left = [...looks]
+    const was = typed
+    notify.useRuntime({ read: async () => (typed > was ? '' : left.length > 1 ? left.shift() : left[0]), input: async () => { typed++ }, fleet: async () => ({ agents: [a] }) })
+    const r = await notify.pick('y1', { seq: 1, qid: q.id, n: '1', shown: q.whole })
+    return { ok: r.ok, why: r.why, typed: typed - was }
+  }
+  const half = first.split('\r\n').slice(0, 5).join('\r\n')
+  const kept = [await during(half, first), await during(others[0], first)]
+  ok(kept.every((r) => r.ok === true && r.typed === 1), 'read while it was being drawn again, the same question still takes its answer, once', kept)
+  const went = [await during(half), await during(others[0]), await during(others[0], others[1])]
+  ok(went.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'and one that really is another takes none', went)
   notify.useRuntime(null)
 }
 
@@ -502,8 +547,6 @@ try {
     const sent = []
     const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
-      await cx.route(/\/api\/needs-you(\?|$)/, (r) => (down ? r.fulfill({ status: 502, json: { error: 'Not answering' } }) : r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] } })))
-      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: { ok: true } }) })
     } })
     if (phone) await v.p.setViewportSize({ width: 390, height: 760 })
     const pn = v.p.locator('.ny-panel')

@@ -327,6 +327,44 @@ await part('an answer refused after the card closed', async () => {
   await l.ctx.close()
 })
 
+await part('blank lines in what a Yes is for', async () => {
+  const of = (whole) => ({ ...STATES.push, needs: needsOf({ ...NEEDS.push, about: 'git push', whole }) })
+  const yes = (c) => c.p.locator('.gc-need.open .btn', { hasText: 'Yes' })
+  const show = async (whole) => {
+    const c = await cardPage('push', { closed: true })
+    c.state(of(whole))
+    await c.open()
+    await settled(c.p)
+    return c
+  }
+  const tail = `\ngit push origin release-notes${'\n   '.repeat(14)}\n`
+  const c = await show(tail)
+  const tall = await c.p.locator('.gc-about code').evaluate((e) => [e.clientHeight, e.scrollHeight])
+  ok(!(await yes(c).isDisabled()) && tall[0] < 24 && tall[1] <= tall[0] + 1, `${which}: blank lines round a command aren't drawn, nor something left to read`, tall)
+  await shot(c.p, `${which}-smart-card-blank-ends`)
+  await yes(c).click()
+  await until(() => posts(c.asked).length === 1, 3000, 50)
+  ok(posts(c.asked)[0]?.[2].shown === tail, `${which}: the answer still says exactly what came, for its computer to check`, posts(c.asked)[0]?.[2])
+  await c.ctx.close()
+  // Something real after many of them is still to be read.
+  const h = await show(`npm test${'\n'.repeat(16)}rm -rf build`)
+  ok(await yes(h).isDisabled() && await h.p.getByText('More under the empty lines. Scroll to the end to answer Yes').isVisible(), `${which}: a command under many empty lines: Yes waits for it, and it says there's more`)
+  await shot(h.p, `${which}-smart-card-blank-within`)
+  await h.p.evaluate(() => { const e = document.querySelector('.gc-about code'); e.scrollTop = e.scrollHeight / 2 - 40 })
+  await h.p.waitForTimeout(300)
+  ok(await yes(h).isDisabled(), `${which}: among the empty lines isn't its end`)
+  await h.p.evaluate(() => { const e = document.querySelector('.gc-about code'); e.scrollTop = e.scrollHeight })
+  ok(!!(await until(async () => !(await yes(h).isDisabled()), 3000, 50)) && await h.p.locator('.gc-about code').innerText().then((x) => /rm -rf build$/.test(x)), `${which}: read to its end, it can be answered`)
+  await h.ctx.close()
+  const n = await show(' \n\n ')
+  ok(!(await yes(n).count()) && await n.p.locator('.gc-need.open .btn', { hasText: 'No' }).count() === 1, `${which}: nothing but blank lines is no command: no Yes`)
+  await n.ctx.close()
+  // A character that doesn't show isn't a blank line: it's what it is, and never a Yes.
+  const z = await show('npm test\n\u200b\u2800\n')
+  ok(!(await yes(z).count()), `${which}: a line of characters that don't show isn't left out as a blank one: no Yes`)
+  await z.ctx.close()
+})
+
 await part('from the keys', async () => {
   const c = await cardPage('quiet')
   const at = () => c.p.evaluate(() => (document.activeElement.getAttribute('aria-label') || document.activeElement.innerText || document.activeElement.className).trim())
