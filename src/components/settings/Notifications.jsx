@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, refetch, usePoll, phoneApp, phoneComputers } from '../../api.js'
+import { api, refetch, usePoll, phoneComputers } from '../../api.js'
 import { useSettings, SaveNote } from './General.jsx'
 import { pushSupport, pushState, enablePush, disablePush, isIOS } from '../../pwa.js'
 import { ScreenNotify } from '../remote/Settings.jsx'
@@ -53,10 +53,10 @@ function Sounds() {
 
 function ThisDevice() {
   const support = pushSupport()
-  // A phone's browser showing one of your other computers, reached through the computer it paired
+  // A phone showing one of your other computers, reached through the computer it paired
   // with: its notifications come from that one, which passes on what needs you on this one too (one
   // set of notifications for each page, which is that computer's).
-  const via = phoneApp ? null : phoneComputers()?.list?.().find((c) => c.current)?.via || null
+  const via = phoneComputers()?.list?.().find((c) => c.current)?.via || null
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -71,7 +71,7 @@ function ThisDevice() {
   return (
     <section className="st-sec" data-setting="this-device">
       <h4>{t('Notifications on this device')}</h4>
-      {phoneApp ? <p className="muted small">{t('Notifications aren\'t in the Bridge AI app yet. To get them today, open your relay\'s address in {browser}, pair it with a new code, and add it to your Home Screen.', { browser: isIOS() ? 'Safari' : 'Chrome' })}</p>
+      {support.why === 'app-from-before' ? <p className="muted small">{t('This Bridge AI app is from before it had notifications. Update it, then turn them on here.')}</p>
         : support.why === 'desktop' ? <DesktopNotes onMsg={setMsg} />
         : support.why === 'ios-home-screen' ? <p className="muted small">{isIOS() ? t('On iPhone and iPad, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.') : t('On this device, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.')}</p>
         : support.why === 'insecure' ? <p className="muted small">{tn('Notifications need a secure connection. Open Bridge AI through its phone link ({place}), or on this computer at {address}.', { address: <code>http://127.0.0.1</code>, place: where('phone') })}</p>
@@ -149,7 +149,7 @@ function WhatToSend() {
       <Advanced order={30}>
         <section className="st-sec" data-setting="notify-more">
           <h4>{t('Your Phone and Muted Agents')}</h4>
-          <label className="ph-check" title={t('Where the phone shows them: Android and Chrome on a computer, not iPhone. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /><span>{t('Answer buttons for simple questions (yes or no, or two short choices)')}</span></label>
+          <label className="ph-check" title={t('Shown in the Bridge AI phone app, on Android, and in Chrome on a computer; not in the iPhone\'s Home Screen app. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /><span>{t('Answer buttons for simple questions (yes or no, or two short choices)')}</span></label>
           <label className="ph-check" title={t('Otherwise your phone stays quiet while Bridge AI is in front on this computer, or you typed or clicked in it in the last 2 minutes. This computer\'s own notifications don\'t change.')}><input type="checkbox" checked={!!n.phoneAtComputer} onChange={(e) => set('phoneAtComputer', e.target.checked)} /><span>{t('Notify my phone even when I\'m at the computer')}</span></label>
           {muted.length > 0 && (
             <>

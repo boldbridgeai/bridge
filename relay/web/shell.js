@@ -737,6 +737,34 @@ window.bridgeOpenTalk = () => {
   else talkOnLoad = true
 }
 
+// A notification was tapped (the phone apps, push/README.md): Bridge AI at what it's about, now or as
+// it opens. Only an address of its own page's (/?agent=…).
+let linkOnLoad = null
+window.bridgeOpenLink = (url) => {
+  if (typeof url !== 'string' || !/^\/(?:\?[^#]*)?$/.test(url)) return
+  const w = appShown && $('app').contentWindow
+  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-link', { detail: { url } }))
+  else linkOnLoad = url
+}
+// One of its buttons, on Android, where this phone's key for your computer is this page's (the iPhone
+// app has it, and answers by itself). Its token goes to the computer, which types the answer if the
+// agent still asks that; what came of it goes back to the app, and anything but a yes opens it.
+window.bridgeAnswerNote = (id, token, url) => {
+  const parts = []
+  let status = 0
+  const over = (r) => {
+    try { window.bridgeAndroid.noteAnswered(JSON.stringify({ id, ok: r?.ok === true, ...(typeof r?.said === 'string' ? { said: r.said.slice(0, 200) } : {}) })) } catch { /* an app from before */ }
+    if (r?.ok !== true) window.bridgeOpenLink(r?.url || url || '/')
+  }
+  tunnel({ m: 'POST', u: '/api/notify/answer', h: [['content-type', 'application/json']], body: utf8(JSON.stringify({ token: String(token) })) }, {
+    postMessage: (x) => {
+      if (x.head) status = x.head.s
+      else if (x.chunk) parts.push(text(new Uint8Array(x.chunk)))
+      else if (x.end) { let r = null; try { r = status === 200 ? JSON.parse(parts.join('')) : null } catch { /* not an answer */ } over(r) } else if (x.error) over(null)
+    },
+  }).catch(() => over(null))
+}
+
 // ---------- the link ----------
 let ws = null
 let session = null
@@ -1946,7 +1974,8 @@ function showApp() {
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
-  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
+  const src = linkOnLoad ? linkOnLoad : openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
+  linkOnLoad = null
   openOnLoad = null
   talkOnLoad = false
   const n = ++shown

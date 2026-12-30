@@ -3,6 +3,7 @@ import { hasScreen } from '../shared/remote.js'
 import { handed } from './screenHanded.js'
 import { openInsights } from './components/insights/open.js'
 import { openModels } from './components/models/open.js'
+import { iosApp, androidApp } from './download.js'
 
 // Bridge AI as an app on your phone (or in your browser): the service worker, push notifications
 // for this device, and links from notifications. The desktop app has its own notifications, so
@@ -14,6 +15,14 @@ export function registerServiceWorker() {
   navigator.serviceWorker.register('/sw.js').catch(() => {})
   // A tapped notification while the app is open: go where it points.
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open') openLink(e.data.url) })
+}
+
+// The phone apps: a notification tapped there, at what it's about (the relay page says where:
+// bridgeOpenLink), and this phone's address for them, kept current.
+export function heedApp() {
+  if (embedded || (!iosApp && !androidApp)) return
+  window.addEventListener('bridge-open-link', (e) => { if (/^\/(?:\?[^#]*)?$/.test(e.detail?.url || '')) openLink(e.detail.url) })
+  keepPush()
 }
 
 // "@screen " at the start of an agent's message box (as ScreenUse.jsx screenDraft does), before the
@@ -107,8 +116,50 @@ export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navi
 const topWin = () => { try { return window.top.matchMedia ? window.top : window } catch { return window } }
 export const isStandalone = () => topWin().matchMedia?.('(display-mode: standalone)').matches || topWin().navigator.standalone === true
 
+// ---------- The phone apps ----------
+// Theirs come through the app itself (push/README.md), which this page asks: { do: 'state' | 'on' |
+// 'off', key: the computer's own key }. It answers with bridge-push: { permission, on, subscription,
+// error }. null in a browser, and in an app from before it could.
+const appPush = iosApp?.push ? (m) => iosApp.post({ type: 'push', ...m }) : androidApp && typeof window.bridgeAndroid?.push === 'function' ? (m) => window.bridgeAndroid.push(JSON.stringify(m)) : null
+function askApp(what, key, ms) {
+  return new Promise((resolve, reject) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    let timer = null
+    const off = () => { clearTimeout(timer); window.removeEventListener('bridge-push', on) }
+    const on = (e) => { if (e.detail?.id === id) { off(); resolve(e.detail) } }
+    window.addEventListener('bridge-push', on)
+    timer = setTimeout(() => { off(); reject(new Error('The app didn\'t answer. Close it and open it again, then try once more.')) }, ms)
+    try { appPush({ id, do: what, key }) } catch (e) { off(); reject(e) }
+  })
+}
+const pushKey = async () => (await api('/push/key')).publicKey
+// The address given to this computer last, so one that changed since (Apple or Google gave the app
+// another token) is given again. By the computer's key: the app's pages share one storage.
+const givenAt = (key) => `bridge-push:${key.slice(-24)}`
+const given = { get: (key) => { try { return localStorage.getItem(givenAt(key)) } catch { return null } }, set: (key, v) => { try { if (v) localStorage.setItem(givenAt(key), v); else localStorage.removeItem(givenAt(key)) } catch { /* asked again next time */ } } }
+const idOf = (endpoint) => btoa(endpoint).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(-16) // (server/push.js subscribe)
+async function giveIt(key, subscription) {
+  await api('/push/subscribe', { method: 'POST', body: { subscription, label: deviceName() } })
+  given.set(key, subscription.endpoint)
+}
+// On, as both the phone and the computer have it: one you removed on the computer is off here too.
+async function appState() {
+  const key = await pushKey()
+  const st = await askApp('state', key, 15000)
+  const sub = st.on ? st.subscription : null
+  if (!sub) return { on: false, permission: st.permission, error: st.error }
+  if (given.get(key) !== sub.endpoint) { await giveIt(key, sub); return { on: true, permission: st.permission } }
+  const there = (await api('/push/devices')).some((d) => d.id === idOf(sub.endpoint))
+  if (!there) { given.set(key, null); await askApp('off', key, 15000).catch(() => {}) }
+  return { on: there, permission: st.permission }
+}
+// As Bridge AI opens in the app: a new address goes to the computer by itself.
+export function keepPush() { if (appPush) appState().catch(() => { /* next time */ }) }
+
 // Can this device get push notifications, and if not, why not.
 export function pushSupport() {
+  if (appPush) return { ok: true }
+  if (iosApp || androidApp) return { ok: false, why: 'app-from-before' }
   if (inDesktopApp()) return { ok: false, why: 'desktop' }
   if (!window.isSecureContext) return { ok: false, why: 'insecure' }
   if (isIOS() && !isStandalone()) return { ok: false, why: 'ios-home-screen' }
@@ -122,6 +173,7 @@ async function registration() {
 
 export async function pushState() {
   if (!pushSupport().ok) return { on: false, permission: 'default' }
+  if (appPush) return appState()
   const reg = await registration()
   const sub = await reg?.pushManager.getSubscription()
   return { on: !!sub, permission: Notification.permission }
@@ -136,12 +188,20 @@ export function deviceName() {
   const ua = navigator.userAgent
   const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || isIOS() ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Device'
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) && !/Edg\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ''
-  return isStandalone() ? `${os} (app)` : [os, browser].filter(Boolean).join(', ')
+  return isStandalone() || iosApp || androidApp ? `${os} (app)` : [os, browser].filter(Boolean).join(', ')
 }
 
 export async function enablePush() {
   const support = pushSupport()
   if (!support.ok) throw new Error('Notifications aren\'t available here')
+  if (appPush) {
+    const key = await pushKey()
+    const st = await askApp('on', key, 120000) // (you may be reading what the phone asks)
+    if (st.permission === 'denied') throw new Error(`Notifications are off for Bridge AI on this ${isIOS() ? 'iPhone. Open Settings › Notifications › Bridge AI, allow them, and' : 'phone. Open its Settings › Apps › Bridge AI › Notifications, allow them, and'} try again.`)
+    if (!st.on || !st.subscription) throw new Error(st.error || 'Notifications weren\'t allowed')
+    await giveIt(key, st.subscription)
+    return true
+  }
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new Error(permission === 'denied' ? 'Notifications are blocked for this site. Allow them in your browser or phone settings, then try again.' : 'Notifications weren\'t allowed')
   const reg = await registration()
@@ -155,6 +215,14 @@ export async function enablePush() {
 }
 
 export async function disablePush() {
+  if (appPush) {
+    const key = await pushKey()
+    const was = given.get(key)
+    if (was) await api('/push/unsubscribe', { method: 'POST', body: { endpoint: was } })
+    given.set(key, null)
+    await askApp('off', key, 15000)
+    return
+  }
   const reg = await registration()
   const sub = await reg?.pushManager.getSubscription()
   if (sub) {

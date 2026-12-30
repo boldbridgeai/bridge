@@ -3,7 +3,8 @@
 // way). Each channel is { name, ready(), send(note) }.
 //
 // A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'tool' | 'week' | 'test', title, body, paneId?,
-// url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token }); onlyHere
+// url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token, safe? };
+// safe: it lets nothing happen, so a phone app takes it on a locked phone too); onlyHere
 // means you're at the computer, so only its own devices get it; skip, devices left out (push.js).
 // Settings: "notify": { "needsYou": true, "finished": true, "quotaBelow": 15 (percent left; 0 = off),
 // "phoneAtComputer": false, "actions": true, "inbox": true (files landed in Bridge AI Inbox, said by
@@ -174,7 +175,7 @@ function claimsOf(t) {
 function buttons(a, q) {
   if (!q?.simple || !q.brief) return []
   const claims = { p: a.paneId, s: a.seq, h: q.id, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + TOKEN_MS }
-  return q.simple.map((o, j) => ({ action: `a${j}`, title: o.title, token: token({ ...claims, k: o.n }) }))
+  return q.simple.map((o, j) => ({ action: `a${j}`, title: o.title, token: token({ ...claims, k: o.n }), ...(o.no ? { safe: true } : {}) }))
 }
 // The app opens its needs-you inbox at that agent's question (older apps open the agent).
 export const linkTo = (paneId) => `/?agent=${encodeURIComponent(paneId)}&ask=1&inbox=1`
@@ -190,7 +191,7 @@ export function alsoWaiting(agents, a) {
 // kind (onButton: fn(args, { by }) gives { ok, said }), once, within its time.
 const doers = new Map()
 export const onButton = (kind, fn) => { doers.set(kind, fn) }
-export const button = (kind, args, { action, title, ms = 12 * 3600 * 1000 }) => ({ action, title, token: token({ b: kind, a: args, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + ms }) })
+export const button = (kind, args, { action, title, safe = false, ms = 12 * 3600 * 1000 }) => ({ action, title, ...(safe ? { safe: true } : {}), token: token({ b: kind, a: args, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + ms }) })
 async function pressed(c, ctx) {
   const now = Date.now()
   for (const [k, x] of used) if (x < now) used.delete(k)
