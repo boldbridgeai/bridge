@@ -78,8 +78,9 @@ function vaultLines(who) {
   try { v = vault() } catch { /* none */ }
   if (!v?.vault || !v.memory) return []
   const at = String(v.vault).replace(/[\r\n`]/g, '')
-  const folder = String(v.folder || 'Bridge AI').replace(/[\r\n`/\\]/g, '') || 'Bridge AI'
-  return [`- **${who}'s Obsidian vault** is \`${at}\`. Each project's memory has a page there, \`${folder}/Memory/Projects/<Project>/<Project>.md\`, with a note for each kept note beside it: a copy, kept up to date by Bridge AI, for ${who} to read. You may read the vault; write in it only when ${who} asks you to. With Obsidian's command line, \`obsidian bridge-ai-sync:sync\` brings it up to date first.`]
+  // (The folder picked for memory in the plugin, its own path in the vault.)
+  const memoryIn = String(v.memoryFolder || `${v.folder || 'Bridge AI'}/Memory`).replace(/[\r\n`\\]/g, '').slice(0, 300)
+  return [`- **${who}'s Obsidian vault** is \`${at}\`. Each project's memory has a page there, \`${memoryIn}/Projects/<Project>/<Project>.md\`, with a note for each kept note beside it: a copy, kept up to date by Bridge AI, for ${who} to read. You may read the vault; write in it only when ${who} asks you to. With Obsidian's command line, \`obsidian bridge-ai-sync:sync\` brings it up to date first.`]
 }
 
 // About You, as shared with your agents: a heading, what it is, then the text, as data.
