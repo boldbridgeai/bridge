@@ -166,7 +166,19 @@ const limited = async (limiter, key) => (limiter ? !(await limiter.limit({ key }
 const nameOf = async (s) => b64u((await subtle.digest('SHA-256', enc.encode(s))).slice(0, 16))
 // Who's asking, as a name only this Worker could make, so an IP address goes nowhere, not even to the
 // limiter. Many share one (an office, a mobile network), so its limits are wide.
-const from = async (req, env) => nameOf(`${env.PUSH_SECRET}:${req.headers.get('cf-connecting-ip') || ''}`)
+// By the network for IPv6 (its first half: one home has the whole other half to pick from).
+export function networkOf(ip) {
+  const s = String(ip || '').split('%')[0].toLowerCase()
+  if (!s.includes(':')) return s
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s)
+  if (v4) return v4[1]
+  const [a, b] = s.split('::')
+  const head = a ? a.split(':') : []
+  const tail = b ? b.split(':') : []
+  const all = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
+  return `${all.slice(0, 4).map((x) => (parseInt(x, 16) || 0).toString(16)).join(':')}::/64`
+}
+const from = async (req, env) => nameOf(`${env.PUSH_SECRET}:${networkOf(req.headers.get('cf-connecting-ip'))}`)
 const SLOW = [429, 'Too many at once', { 'Retry-After': '60' }]
 // A body no bigger than it may be, however long it says it is.
 async function bytesOf(req, max) {
@@ -198,7 +210,9 @@ async function address(req, env, origin) {
   if (typeof m.key !== 'string' || !(await computerKey(m.key))) return no(400, 'Not a computer\'s key')
   if (!ready[platform](env)) return no(503, 'Notifications aren\'t on for this kind of phone yet')
   if (platform === 'ios' && m.sandbox === true && !env.APNS_SANDBOX) return no(503, 'Builds run from Xcode get no notifications here')
-  if (await limited(env.ADDRESSES, await nameOf(m.token)) || await limited(env.ADDRESSES, await nameOf(m.key))) return no(...SLOW)
+  if (await limited(env.ADDRESSES, await nameOf(m.token))
+    // (For one computer, by who's asking: its key isn't a secret, and a stranger can't use it up for others.)
+    || await limited(env.ADDRESSES, `${(await from(req, env)).slice(0, 11)}${(await nameOf(m.key)).slice(0, 11)}`)) return no(...SLOW)
   const sealed = await sealAddress(env, { p: platform, t: m.token, k: m.key, ...(platform === 'ios' && m.sandbox === true ? { s: 1 } : {}) })
   return said(200, { endpoint: `${origin}/v1/send/${sealed}`, max: MAX_PLAIN })
 }

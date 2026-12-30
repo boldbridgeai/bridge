@@ -24,7 +24,7 @@ ANDROID_PACKAGE = "dev.bridgeai.phone"
 #   FCM_SERVICE_ACCOUNT   the Firebase project's service account, as its JSON
 
 # How often a minute, at one Cloudflare location. For one phone: notifications, and new addresses (these
-# for one computer's key too).
+# for one computer's key too, by who asks).
 [[ratelimits]]
 name = "SENDS"
 namespace_id = "7421"
@@ -41,7 +41,7 @@ name = "COMPUTER_SENDS"
 namespace_id = "7423"
 simple = { limit = 300, period = 60 }
 
-# And for whoever's asking, by IP address, made into a name nothing can be read from (worker.js). Wide,
+# And for whoever's asking, by IP address (its network, for IPv6), made into a name nothing can be read from (worker.js). Wide,
 # as an office or a mobile network shares one. Without these, a stranger with made-up phones could send
 # Apple and Google enough bad messages in Bridge AI's name for them to slow everyone's.
 [[ratelimits]]
