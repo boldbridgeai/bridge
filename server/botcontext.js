@@ -109,6 +109,18 @@ export function makeContext(dir) {
     try { save() } catch (e) { d.people = people; throw e }
     return { kept: p.kept.length, proposed: p.proposed.length }
   }
+  // What was asked in some exchanges, whoever's, with a part of it taken out (rest(x, whose): what stays).
+  // One that couldn't be written stays as it was, for the next try.
+  function trim(rest) {
+    const d = load()
+    const people = d.people
+    let n = 0
+    const each = (l, id) => l.map((x) => { const asked = clip(rest(x, id), ASKED_MAX); if (asked === x.asked) return x; n++; return { ...x, asked } })
+    d.people = Object.fromEntries(Object.entries(people).map(([id, p]) => [id, { ...p, kept: each(p.kept, id), proposed: each(p.proposed, id) }]))
+    if (!n) { d.people = people; return 0 }
+    try { save() } catch (e) { d.people = people; throw e }
+    return n
+  }
   // What's given with a question of theirs asked at `place`: what you've kept, less the conversation
   // it's part of (that's given as its own turns); in a channel, only what was said where others could
   // read it anyway, or there.
@@ -119,7 +131,7 @@ export function makeContext(dir) {
     return p.kept.filter((x) => x.conv !== conv && (dm || !x.where?.private || x.where.id === place?.id))
   }
   return {
-    add, keep, drop, forget, given,
+    add, keep, drop, forget, trim, given,
     of: (pid) => { const p = one(pid); return p ? { id: String(pid), name: p.name, at: p.at, kept: [...p.kept], proposed: [...p.proposed] } : null },
     list: () => Object.entries(load().people).map(([id, p]) => ({ id, name: p.name, at: p.at, kept: p.kept.length, proposed: p.proposed.length })),
     // Why it couldn't be read, when it couldn't (null when it could, or isn't there yet).

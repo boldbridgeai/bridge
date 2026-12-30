@@ -507,11 +507,15 @@ what it remembers about them and learned from what they said deleted (from Recen
 their words in its record blanked, with the names of the files they sent (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
 they were in deleted, with every other copy of those conversations Bridge AI keeps (what went into the
-agent's terminal, what it was asked and said, its line among the closed agents). What it was answering
-them stops first; an answer to someone else that had read what they said goes on, and its copies go
-once it's finished. It never reads what they said before again. That they asked something, and when,
-and what the bot answered stay in the record; another bot it passed their question on to keeps its own
-record, and they're told which. Deleting a deleted bot's activity history deletes the record and those
+agent's terminal, what it was asked and said, its line among the closed agents). The
+copies of other people's conversations whose agent had read what they said, or was given what it had
+learned from them, go too, and so does what it learned from their words in someone else's question.
+What it was answering them stops first; an answer to someone else that had read what they said goes on, and its copies go
+once it's finished. It doesn't read what they said before again while its record is kept. That they
+asked something, and when, what the bot answered and the files it made stay in the record; another bot
+that has what they said, passed on with a question they asked or joined, keeps its own record, and
+they're told which, and whether to say it to that bot too or to ask you. What you kept as your own in
+Pointers stays, and they're told. Deleting a deleted bot's activity history deletes the record and those
 copies for everyone. A copy from an older version that can't be told from your own agents' is left, and
 they, or you, are told so. If Bridge AI is stopped part way, it goes on when it starts again. Either way the answering agent's own log of
 the conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) is that agent's and stays:

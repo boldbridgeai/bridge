@@ -209,11 +209,12 @@ const keep = trash.records('pointer', {
   },
 })
 
-// A bot's own, gone for good with what it's from: those it learned from a person (their !forget me), or
-// all of them (its activity history deleted), and any of those you had deleted (trash.js). One you kept
-// is yours, and stays. { gone, left }: how many went, and how many couldn't.
-export async function forgetBot({ bot, person = null }) {
-  const its = (x) => fromBot(x) && !x.yours && x.by.bot === bot && (person == null || String(x.person?.id ?? '') === String(person))
+// A bot's own, gone for good with what it's from: those it learned from a person (their !forget me; also:
+// others that are in their words, by id), or all of them (its activity history deleted), and any of those
+// you had deleted (trash.js). One you kept is yours, and stays. { gone, left, yours }: how many went, how
+// many couldn't, and how many of those in their words are yours now.
+export async function forgetBot({ bot, person = null, also = new Set() }) {
+  const its = (x) => fromBot(x) && !x.yours && x.by.bot === bot && (person == null || String(x.person?.id ?? '') === String(person) || also.has(x.id))
   const d = load()
   const was = d.items
   const mine = was.filter(its)
@@ -223,7 +224,7 @@ export async function forgetBot({ bot, person = null }) {
   const n = here()
   for (const e of trash.waiting('pointer').filter(inTrash)) { try { await trash.purge(e.id) } catch { /* counted below */ } }
   if (here()) await trash.sweep()
-  return { gone: mine.length + n - here(), left: here() }
+  return { gone: mine.length + n - here(), left: here(), yours: load().items.filter((x) => fromBot(x) && x.yours && x.by.bot === bot && also.has(x.id)).length }
 }
 
 // Added by Chief of Staff or one of your agents (bin/bridge pointer add): never yours, never over one of

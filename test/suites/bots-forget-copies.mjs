@@ -1,10 +1,10 @@
 // Where else a bot's conversations are kept (BR-479): copies from a version before, whose record
 // doesn't say which terminal they were in; the files people sent with a question still waiting; a
 // history deleted, the bot put back, and deleted again; the words in what it passed on to another
-// bot, in what it learned from them and in the names of their files; and a bot's old terminal in
-// herdr, whose number is an agent of yours now. After "!forget me" or Delete its activity history
-// none of it is left, or they're told what may be. With the stand-in Slack and Claude Code, in the
-// test's own folders.
+// bot, in what it learned from them (given to somebody else since, too), in a question of somebody
+// else's they joined, and in the names of their files; and a bot's old terminal in herdr, whose number
+// is an agent of yours now. After "!forget me" or Delete its activity history none of it is left, or
+// they're told what may be. With the stand-in Slack and Claude Code, in the test's own folders.
 import fs from 'node:fs'
 import path from 'node:path'
 import { checks, until, sleep } from '../lib/harness.mjs'
@@ -120,7 +120,7 @@ try {
 let k = null
 try {
   k = await botKit('bots-forget-passed', { folders: ['marketing', 'notes'] })
-  const { kit, slack, posted } = k
+  const { kit, slack, posted, startsOf, briefOf } = k
   const D = kit.data
   const find = (w) => search(w, D)
   fs.writeFileSync(path.join(kit.home, 'notes', 'on.md'), 'x')
@@ -131,19 +131,29 @@ try {
   for (const n of ['Chief', 'Marketing']) await kit.api('/bots', { name: n, description: n === 'Chief' ? 'Answers first, and passes things on' : 'The launch plan and campaigns' })
   const ids = Object.fromEntries((await kit.api('/bots')).bots.map((x) => [x.name, x.id]))
   await kit.app(`/connections/${C}`, { owner: OWNER, defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: ids.Chief }] }, 'PATCH')
-  const set = { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], auto: true, trustYou: true, memory: 'auto' }
+  const set = { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }, { id: 'U0EVE', name: 'Eve' }], auto: true, trustYou: true, memory: 'auto' }
   await kit.app(`/bots/${ids.Chief}/settings`, { ...set, readsFrom: ['~/notes'] })
   await kit.app(`/bots/${ids.Marketing}/settings`, { ...set, readsFrom: ['~/marketing'] })
   await until(async () => (await kit.api(`/connections/${C}`)).state === 'connected', 20000)
   await kit.app(`/connections/${C}`, { chief: ids.Chief }, 'PATCH')
   await sleep(1500)
   const thread = (ts, re) => until(async () => (await posted()).filter((x) => x.thread_ts === ts).map((x) => x.text).find((x) => re.test(x)), 40000)
+  const evs = (n) => k.events(ids[n])
+  // Which of these words a bot still has, and where: in its own record and memory, the pointers, and
+  // the note for your agents (its: only); else in any file at all.
+  const has = (words, n = null) => Object.fromEntries(words.map((w) => [w, find(w).filter((f) => !n || f.startsWith(`bots/${ids[n]}/`) || f === 'pointers.json' || f.startsWith('for-agents/'))]).filter(([, l]) => l.length))
+  const goneFrom = async (words, n, ms = 10000) => { await until(() => !Object.keys(has(words, n)).length, ms); return has(words, n) }
   const q1 = await slack.ask({ user: 'U0DANA', text: `${M} What about Quillfeather? [ask-bot Marketing What of Quillfeather and Larkspur?] [remember the launch is Foxglove] [remember-me likes Hollyhock] [pointer the Thistledown doc => ~/notes/on.md] [answer Asked.]` })
   const got1 = await thread(q1.ts, /Asked/)
   const q2 = await slack.ask({ user: 'U0DANA', text: `${M} Send me the Nightshade brief [hand-to Marketing Dana wants the Buttercup brief] [answer Handed on.]` })
   const got2 = await thread(q2.ts, /Handed on|handed/i)
-  const q3 = await slack.ask({ user: 'U0DANA', text: `${M} See the file [answer Seen.]`, files: [{ name: 'Pennywhistle.txt', content: 'Wickerwork' }] })
+  const q3 = await slack.ask({ user: 'U0DANA', text: `${M} See the file [answer Seen.]`, files: [{ name: 'Pennywhistle.txt', content: 'Wickerwork' }, { name: 'plan.txt', content: 'Wickerwork' }] })
   const got3 = await thread(q3.ts, /Seen/)
+  // (Sam's, after: given what it learned from Dana, and with a file that has the name one of Dana's has.)
+  const s1 = await slack.ask({ user: 'U0SAM', text: `${M} When is the Cobblestone launch? [answer Soon, says Primrose.]`, files: [{ name: 'plan.txt', content: 'Bluebell' }] })
+  const gotS = await thread(s1.ts, /Primrose/)
+  const plans = (ts) => evs('Chief').filter((e) => e.type === 'run.started' && e.ts === ts).flatMap((e) => (e.attached || []).map((x) => x.name))
+  ok(gotS && startsOf('Cobblestone launch').some((x) => /Foxglove/.test(briefOf(x))) && plans(s1.ts).includes('plan.txt') && plans(q3.ts).includes('plan.txt'), 'Sam asks it something, and its agent is given what it learned from Dana', { gotS, given: startsOf('Cobblestone launch').map((x) => briefOf(x).slice(-500)), plans: [plans(s1.ts), plans(q3.ts)] })
   const q4 = await slack.ask({ user: 'U0DANA', text: `${M} !what do you know about me` })
   await sleep(2500)
   const W = ['Quillfeather', 'Larkspur', 'Foxglove', 'Hollyhock', 'Thistledown', 'Nightshade', 'Buttercup', 'Pennywhistle', 'Wickerwork']
@@ -151,12 +161,51 @@ try {
   const bye = await slack.ask({ user: 'U0DANA', text: `${M} !forget me` })
   const said = await thread(bye.ts, /./) || ''
   await sleep(2500)
-  const mine = (w) => find(w).filter((f) => f.startsWith(`bots/${ids.Chief}/`) || ['pointers.json'].includes(f) || f.startsWith('for-agents/'))
-  const left = Object.fromEntries(W.map((w) => [w, mine(w)]).filter(([, l]) => l.length))
+  const left = has(W, 'Chief')
   ok(!Object.keys(left).length, 'all of them go from Chief\'s record, its memory and the pointers: the question it asked for Dana, its note, their file\'s name', left)
-  ok(/Marketing has what you asked too, in its own record: say !forget me to it as well\./.test(said) && find('Larkspur').some((f) => f.startsWith(`bots/${ids.Marketing}/`)), 'and they\'re told Marketing has it too, as its record isn\'t Chief\'s to change', said)
+  // (What it learned, it alone had: nowhere at all now, Sam's agent's words with it.)
+  ok(!Object.keys(await goneFrom(['Foxglove', 'Hollyhock', 'Thistledown', 'Pennywhistle', 'Wickerwork'])).length, 'nor in what Sam\'s agent was given: what it learned from Dana is in no file at all', has(['Foxglove', 'Hollyhock', 'Thistledown', 'Pennywhistle', 'Wickerwork']))
+  ok(evs('Chief').some((e) => e.type === 'received' && e.ts === s1.ts && /Cobblestone/.test(e.text || '')) && evs('Chief').some((e) => e.type === 'sent' && /Primrose/.test(e.text || '')) && plans(s1.ts).includes('plan.txt') && !plans(q3.ts).includes('plan.txt'), 'and Sam\'s own question, answer and file\'s name stay, though Dana\'s file had the same name', { plans: [plans(s1.ts), plans(q3.ts)] })
+  ok(/Marketing has what you said too, in its own record: say !forget me to it as well\./.test(said) && /with my answers and any files I made\./.test(said) && find('Larkspur').some((f) => f.startsWith(`bots/${ids.Marketing}/`)), 'and they\'re told Marketing has it too, as its record isn\'t Chief\'s to change', said)
   const a = await kit.api(`/bots/${ids.Chief}/activity`)
   ok(a.check?.ok !== false && a.trace?.ok !== false && !JSON.stringify(a).includes('changed or taken out'), 'the record still holds', { check: a.check, trace: a.trace })
+  const bye2 = await slack.ask({ user: 'U0DANA', text: `${M} Marketing: !forget me` })
+  const said2 = await thread(bye2.ts, /./) || ''
+  ok(DONE.test(said2) && !/Chief has/.test(said2) && !Object.keys(await goneFrom(W)).length, 'said to Marketing too, not one file has a word of Dana\'s', { said2, left: has(W) })
+
+  // ---------- In a question of Sam's that Eve joined ----------
+  // Eve adds a line to each while it works: what Chief makes of it goes to Marketing (handed on with a
+  // note, and asked), and is learned.
+  const joins = async (sam, eve) => {
+    const q = await slack.ask({ user: 'U0SAM', text: `${M} ${sam} [work 6] [answer Looked.]` })
+    await until(() => evs('Chief').some((e) => e.type === 'run.started' && e.ts === q.ts), 30000)
+    await sleep(1500)
+    await slack.ask({ user: 'U0EVE', thread: q.ts, text: `${M} ${eve}` })
+    return q
+  }
+  const E = ['Snapdragon', 'Goldenrod', 'Wintergreen', 'Moonflower']
+  const j1 = await joins('About the Marigold budget', 'and Snapdragon too [hand-to Marketing Sam and Eve want Snapdragon in it]')
+  const handed = await until(() => evs('Marketing').find((e) => e.type === 'sent' && e.ts === j1.ts), 60000)
+  const j2 = await joins('About the Columbine list', 'and Goldenrod, the code is Wintergreen [ask-bot Marketing What of Goldenrod?] [remember the code is Wintergreen] [pointer the Moonflower doc => ~/notes/on.md]')
+  const asked = await thread(j2.ts, /Looked/)
+  await sleep(2500)
+  ok(handed && asked && ['Chief', 'Marketing'].every((n) => ['Snapdragon', 'Goldenrod'].every((w) => Object.keys(has([w], n)).length)) && find('Wintergreen').includes(`bots/${ids.Chief}/memory.json`) && find('Moonflower').includes('pointers.json'), 'Eve joins two of Sam\'s questions: Chief hands one on and asks Marketing for the other, and learns from what Eve said', { handed: !!handed, asked, at: has(E) })
+  // (Marketing doesn't answer Eve any more: it would refuse a !forget me of theirs.)
+  await kit.app(`/bots/${ids.Marketing}/settings`, { askers: set.askers.filter((x) => x.id !== 'U0EVE') })
+  const byeE = await slack.ask({ user: 'U0EVE', text: `${M} !forget me` })
+  const saidE = await thread(byeE.ts, /./) || ''
+  await goneFrom(E, 'Chief')
+  ok(!Object.keys(has(E, 'Chief')).length, 'Eve forgotten: gone from Chief\'s record, its note, its question, its memory and the pointers', has(E, 'Chief'))
+  ok(/Marketing has what you said too, in its own record, and doesn't answer you: ask Tester about it\./.test(saidE), 'they\'re told Marketing has it too, and whom to ask, as it doesn\'t answer Eve', saidE)
+  ok(evs('Chief').some((e) => e.type === 'received' && e.ts === j1.ts && /Marigold/.test(e.text || '')) && evs('Chief').some((e) => e.type === 'received' && e.ts === j2.ts && /Columbine/.test(e.text || '')), 'and Sam\'s two questions stay')
+  await kit.app(`/bots/${ids.Marketing}/settings`, { askers: set.askers })
+  const byeM = await slack.ask({ user: 'U0EVE', text: `${M} Marketing: !forget me` })
+  const saidM = await thread(byeM.ts, /./) || ''
+  ok(DONE.test(saidM) && !/Chief has/.test(saidM) && !Object.keys(await goneFrom(E)).length, 'then said to Marketing, not one file has a word of Eve\'s', { saidM, left: has(E) })
+  const kept = evs('Marketing').find((e) => e.type === 'received' && e.ts === j1.ts && e.person?.id === 'U0SAM')
+  ok(/Marigold/.test(kept?.text || '') && !/handed this to you/.test(kept?.text || ''), 'what Sam asked stays in Marketing\'s record, without the note Chief made of what Eve said', kept?.text)
+  const both = [await kit.api(`/bots/${ids.Chief}/activity`), await kit.api(`/bots/${ids.Marketing}/activity`)]
+  ok(both.every((y) => y.check?.ok !== false && y.trace?.ok !== false && !JSON.stringify(y).includes('changed or taken out')), 'and both records still hold', both.map((y) => ({ check: y.check, trace: y.trace })))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(k?.kit.log().slice(-3000))

@@ -545,6 +545,11 @@ try {
     await slack.ask({ user: 'U0DANA', thread: qj.ts, text: 'please hand it on [hand Hiring] [edit Hiring/offers/dana-crew.md Dana was here] [answer ok]' })
     const pj = await until(() => events(HI).find((e) => e.type === 'write.proposed' && e.ts === qj.ts), 60000)
     ok(events(HI).some((e) => e.type === 'received' && e.ts === qj.ts && e.person?.id === OWNER.id) && events(HI).some((e) => e.type === 'received' && e.joined && e.handed?.by === CH && e.person?.id === 'U0DANA'), 'handed on, Hiring hears it as yours, with Dana joined', events(HI).filter((e) => e.type === 'received' && e.handed?.by === CH).map((e) => e.person?.id))
+    // (Chief's session had heard only you: what Dana adds goes on in a new one, at what they may do. The
+    // question goes on in it: it isn't one of those the old one's end stops.)
+    const swap = events(CH).filter((e) => e.type === 'session.started' && e.ts === qj.ts)
+    const cut = events(CH).filter((e) => e.type === 'stopped' && e.ts === qj.ts)
+    ok(swap.length === 2 && swap[1].from === swap[0].sid && !cut.length, 'Chief went on in a new session with less, and the question under way wasn\'t stopped by it', { sessions: swap.map((e) => ({ sid: e.sid, from: e.from })), stopped: cut.map((e) => e.why) })
     ok(pj && !pj.direct && pj.waits && pj.by?.id === OWNER.id && pj.also?.some((p) => p.id === 'U0DANA') && !fs.existsSync(H('offers', 'dana-crew.md')), 'and the change waits for you, saying she asked too: never made as yours alone', pj && { direct: pj.direct, waits: pj.waits, also: pj.also })
     const wj = await waitingOf('tidy the offers folder')
     if (wj) await kit.api(`/bots/questions/${wj.id}`, { send: false })

@@ -2,8 +2,8 @@
 // with questions of theirs waiting their turn, just asked or being answered, someone else's answer
 // under way or waiting to be sent, a terminal's number given to the next agent as it closes (herdr
 // does), and Bridge AI killed part way. What's theirs is gone and stays gone, nothing of theirs is
-// answered after, and nobody else loses an answer, a file or an agent. With the stand-in Slack,
-// Claude Code and Codex, in the test's own folders.
+// answered after, and nobody else loses an answer, a file or an agent, nor what they add to a question
+// while it's answered. With the stand-in Slack, Claude Code and Codex, in the test's own folders.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -68,6 +68,30 @@ try {
     const at = await t.none([word], 20000)
     ok(!at && t.find(his).length > 0, `${who}: then its copies of what Dana said go too, and Sam's own question stays in the record`, { at, his: t.find(his) })
   }
+  // The same, and Sam adds a line to it before it's finished: both are answered, by an agent that has
+  // none of what Dana said.
+  for (const who of ['claude', 'codex']) {
+    await t.app('/bots/b1/settings', { answerers: [`agent:${who}`], fallback: false })
+    const [word, one, two] = who === 'claude' ? ['Silverthorn', 'Bluebell', 'Harebell'] : ['Whitethorn', 'Campion', 'Speedwell']
+    const root = await t.slack.ask({ user: 'U0SAM', text: 'The plans, anyone?' })
+    await t.slack.ask({ user: 'U0DANA', text: `Mine are under ${word}`, thread: root.ts }) // (to no bot)
+    const x = await t.ask('U0SAM', `${M} I want the ${one} plan [work 9] [answer Both plans are here.]`, { wait: 0, thread: root.ts })
+    await t.started(x.at)
+    await sleep(1500)
+    const said = await t.forgetMe()
+    const add = await t.slack.ask({ user: 'U0SAM', text: `${M} And the ${two} plan`, thread: root.ts })
+    const joined = await until(() => t.events().find((e) => e.type === 'received' && e.ts === add.ts), 10000)
+    const got = await until(async () => (await t.inThread(root.ts)).find((y) => (who === 'claude' ? /Both plans are here/ : /^Done/).test(y.text)), 60000)
+    const q = joined?.q
+    const runs = t.events().filter((e) => e.type === 'run.started' && e.q === q)
+    const last = runs.at(-1)
+    ok(/I'm still writing an answer for someone else/.test(said) && joined?.joined === true, `${who}: Sam adds a line to an answer under way that had read what Dana said, once Dana is forgotten`, { said, joined: joined && { q, joined: joined.joined } })
+    ok(!!got && !t.events().some((e) => e.type === 'stopped' && e.q === q) && t.events().some((e) => e.type === 'sent' && e.q === q && e.kind === 'answer') , `${who}: Sam still has an answer: it isn't dropped without a word`, { thread: (await t.inThread(root.ts)).map((y) => y.text), sent: t.events().filter((e) => e.q === q).map((e) => `${e.type}${e.why ? `: ${e.why}` : ''}`) })
+    ok(runs.length === 2 && !last.from && !last.resumed && last.with.length === 2 && last.with.includes(add.ts), `${who}: by an agent started afresh, given Sam's question and what Sam added`, runs.map((r) => ({ from: r.from, resumed: r.resumed, with: r.with })))
+    if (who === 'claude') { const b = t.startsOf(two).at(-1); ok(!!b && t.briefOf(b).includes(one) && !t.briefOf(b).includes(word), 'claude: its brief has both of Sam\'s lines, and nothing Dana said', b && t.briefOf(b).slice(-600)) }
+    const at = await t.none([word], 20000)
+    ok(!at && t.find(one).length > 0 && t.find(two).length > 0, `${who}: then what Dana said is gone from its copies too, and Sam's own two lines stay`, at)
+  }
   await t.app('/bots/b1/settings', { answerers: ['agent:claude'], fallback: true })
 
   // ---------- Someone else's, waiting for you with a file ----------
@@ -102,7 +126,8 @@ try {
 // ---------- A terminal's number given to the next agent, and Bridge AI killed part way ----------
 try {
   t = await forgetKit('bots-forget-numbers', { set: { answerers: ['agent:codex'], fallback: false, limits: { atOnce: 3 } }, env: { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'pane-numbers.mjs')).href}`, BRIDGE_TEST_CLOSE_MS: '400' } })
-  const F = await t.bot('Front Desk', 2, { answerers: ['agent:codex'], fallback: false })
+  // (A name too long for its tab: the tab keeps its question's number, which is what tells it from another.)
+  const F = await t.bot('Front Desk for the Whole Company', 2, { answerers: ['agent:codex'], fallback: false })
   {
     const a = await t.ask('U0DANA', `${M} About Quillfeather [work 40]`, { wait: 0 })
     const b = await t.ask('U0DANA', `${M} About Larkspur [work 40]`, { wait: 0 })
@@ -113,11 +138,13 @@ try {
     const s = await t.slack.ask({ user: 'U0SAM', text: `${M2} Where is Cobblestone? [work 6]` })
     await until(() => t.json('chief-helpers.json')?.helpers.some((h) => h.from === F && h.state === 'queued'), 10000)
     const numbers = t.json('chief-helpers.json').helpers.filter((h) => h.from === 'b1').map((h) => h.paneId)
+    const tab = until(async () => (await t.api('/fleet')).agents.find((a) => /^Answer: Front Desk/.test(a.tab || ''))?.tab, 60000, 500)
     const said = await t.forgetMe()
     const sam = await until(() => { const h = t.json('chief-helpers.json').helpers.find((x) => x.from === F); return h?.state === 'ended' ? h : null }, 40000)
     ok(numbers.includes(sam?.paneId) && sam.end === 'finished' && !!(await until(async () => (await t.inThread(s.ts, 'A2')).find((x) => /Cobblestone/.test(x.text)), 15000)), 'someone else\'s agent in a terminal with the number one of Dana\'s had: not closed, and Sam has the answer', { numbers, sam: sam && { paneId: sam.paneId, end: sam.end }, thread: (await t.inThread(s.ts)).map((x) => x.text) })
     const at = await t.none(['Quillfeather', 'Larkspur'])
     ok(DONE.test(said) && !at, 'and none of Dana\'s is left', { said, at })
+    ok(/^Answer: Front Desk for the .*…: question 1$/.test(await tab || ''), 'the tab of a bot with a long name keeps its question\'s number', await tab)
   }
   // A bot deleted with its history a moment after it's asked something.
   {
@@ -126,7 +153,7 @@ try {
     const r = await t.app(`/bots/${F}?history=1`, undefined, 'DELETE').catch((e) => ({ error: e.message }))
     await sleep(6000)
     const at = await t.none(['Periwinkle'], 3000)
-    ok(r.ok && !r.historyLeft && !at && !(await t.inThread(s.ts, 'A2')).some((x) => /Periwinkle/.test(x.text)) && !(await t.api('/fleet')).agents.some((a) => /^Answer: Front Desk/.test(a.tab || '')), 'a bot deleted with its history just after it was asked: nothing of it starts, or is left', { r: { ok: r.ok, left: r.historyLeft, error: r.error }, at, thread: (await t.inThread(s.ts)).map((x) => x.text) })
+    ok(r.ok && !r.historyLeft && !r.older && !at && !(await t.inThread(s.ts, 'A2')).some((x) => /Periwinkle/.test(x.text)) && !(await t.api('/fleet')).agents.some((a) => /^Answer: Front Desk/.test(a.tab || '')), 'a bot deleted with its history just after it was asked: nothing of it starts, or is left', { r: { ok: r.ok, left: r.historyLeft, error: r.error }, at, thread: (await t.inThread(s.ts)).map((x) => x.text) })
   }
   // Killed after the first of it is deleted, with answers of hers and Sam's still in their terminals.
   {

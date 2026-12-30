@@ -10275,9 +10275,11 @@ async function closePane(x, { archived = true } = {}) {
     if (f.down || String(f.session || '') !== String(x.session || '')) return 'unseen'
     const a = (f.agents || []).find((y) => y.paneId === x.paneId)
     if (!a?.tabId) return 'gone'
-    const named = a.tab === x.label && !x.label.endsWith('…') // (a long name is cut, its number with it)
+    // (A name cut at its end, from before its number was kept there, says nothing of which it is.)
+    const cut = (l) => String(l || '').endsWith('…')
+    const named = a.tab === x.label && !cut(x.label)
     if (a.sessionId && x.sessionId) return a.sessionId === x.sessionId ? a : named ? 'unsure' : 'other'
-    return named ? a : a.workspace === BOT_RUNS && a.tab !== x.label ? 'other' : 'unsure'
+    return named ? a : a.workspace === BOT_RUNS && a.tab !== x.label && !cut(a.tab) ? 'other' : 'unsure'
   }
   let a = await theirs()
   if (archived && a.tabId) { await archiveWhere((y) => y.tabId === a.tabId).catch(() => {}); a = await theirs() }

@@ -158,7 +158,7 @@ import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
 import { makeMemory } from './botmemory.js'
-import { makeForget } from './botforget.js'
+import { makeForget, noteStart, withoutNote } from './botforget.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -667,7 +667,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // it's in, so a thread started under it is that conversation too.)
   // (writes: each change to files it made or proposed, by its id, as the record has it.)
   // (forgot: each person who said !forget me, by their id: when, their question that said so, whether
-  // it's still under way (open), and someone else's answers it waits for (waits): botforget.js.)
+  // it's still under way (open), someone else's answers it waits for (waits), and what was remembered
+  // from them (items): botforget.js.)
   const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map(), forgot: new Map() })
   // Changes to it that aren't part of a conversation (its settings, its memory, someone's running
   // context, its record deleted): the latest, for Activity, each with who made it and on which device.
@@ -686,7 +687,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       st.convs.set(e.conv, c)
       const had = st.questions.get(e.q)
       if (had) { had.more.push({ person: e.person, text: e.text || '', ts: e.ts, at: e.at, files: named(e.files), ...(e.flags ? { flags: e.flags } : {}) });return }
-      st.questions.set(e.q, { id: e.q, bot: e.bot, conv: e.conv, how: e.how, from: e.person || null, text: e.text || '', channel: e.channel, place: e.place || null, thread: e.thread_ts || null, ts: e.ts, reply: e.reply || null, at: e.asked || e.at, heardAt: e.at, late: !!e.late, migrated: !!e.migrated, state: e.how === 'command' ? 'command' : 'received', more: [], runs: [], files: named(e.files), try: !!e.try, ...(e.program ? { program: true } : {}), routine: e.routine || null, carried: !!e.carried, ...(e.consult ? { consult: e.consult } : {}), ...(e.how === 'steer' ? { steer: true } : {}), ...((e.consult || e.handed)?.people ? { chiefPeople: (e.consult || e.handed).people } : {}), ...(e.handed?.by ? { handedBy: String(e.handed.by) } : {}), ...(e.untyped ? { untyped: true } : {}), ...(e.about ? { about: e.about } : {}) })
+      st.questions.set(e.q, { id: e.q, bot: e.bot, conv: e.conv, how: e.how, from: e.person || null, text: e.text || '', channel: e.channel, place: e.place || null, thread: e.thread_ts || null, ts: e.ts, reply: e.reply || null, at: e.asked || e.at, heardAt: e.at, late: !!e.late, migrated: !!e.migrated, state: e.how === 'command' ? 'command' : 'received', more: [], runs: [], files: named(e.files), try: !!e.try, ...(e.program ? { program: true } : {}), routine: e.routine || null, carried: !!e.carried, ...(e.consult ? { consult: e.consult } : {}), ...(e.how === 'steer' ? { steer: true } : {}), ...((e.consult || e.handed)?.people ? { chiefPeople: (e.consult || e.handed).people } : {}), ...(e.handed?.by ? { handedBy: String(e.handed.by), handedAs: e.handed.name || null } : {}), ...(e.untyped ? { untyped: true } : {}), ...(e.about ? { about: e.about } : {}) })
       c.questions.push(e.q)
       return
     }
@@ -697,7 +698,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (e.type === 'settings.changed' && e.setting === 'deleted' && e.new === 'no') Object.assign(st, { cleared: null, clearing: null })
     if (e.type === 'history.deleting') st.clearing = { by: e.by || null, why: e.why || undefined, device: e.device || null }
     if (e.type === 'history.kept') st.clearing = null
-    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [] })
+    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [] })
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })
@@ -819,7 +820,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     for (const conv of e.convs || []) {
       const c = st.convs.get(conv)
       if (!c) continue
-      Object.assign(c, { session: null, cut: f?.at || e.at })
+      Object.assign(c, { session: null, cut: e.at })
       for (const q of c.questions.map((x) => st.questions.get(x))) if (q?.paused) q.paused = q.from?.id === String(e.person?.id) ? null : { ...q.paused, how: 'again', session: null, transcript: null }
     }
   }
@@ -1152,7 +1153,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (!m.try && !m.scheduled && !m.from?.untyped && PUSH_WORDS.test(String(m.text || '')) && await byPushWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
     // (From someone being forgotten, or to a bot whose history is being deleted: it waits until that's
     // over, and is heard then as a new message, botforget.js.)
+    // (Read late, one at a time, after being offline: the next ones don't wait for it.)
     const mark = forget.held(id, m.from?.id)
+    if (mark && m.late) { mark.done.then(() => hear(id, m0)).catch((e) => record(id, 'connection', { what: 'event', ok: false, why: oneLine(e.message, 300) })); return }
     if (mark) { await mark.done; return hear(id, m0) }
     if (bots.get(id)?.st !== st || st.keys.has(`${m.channel}:${m.ts}`)) return
     // Where it's answered: a question at the top of a channel in the channel itself, where its Answer
@@ -1226,7 +1229,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       }
     }
     if (q && m.files?.length && qid !== busy?.id) q.attach = m.files
-    else if (busy && m.files?.length) busy.attachMore = [...(busy.attachMore || []), ...m.files]
+    else if (busy && m.files?.length) busy.attachMore = [...(busy.attachMore || []), ...m.files.map((f) => ({ ...f, by: m.from?.id || null }))]
     // Not someone it answers: a polite no, or nothing, as you said (and nothing for a reply in a
     // thread that didn't mention it, which may not have been for it).
     if (why) {
@@ -1378,7 +1381,10 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     if (cmd === 'forget me') {
       // (What came of it, and what stays, is said in botforget.js.)
-      return forget.person(id, q.from, { by: q.from?.name || q.from?.id || 'them', cmd: q })
+      const over = forget.person(id, q.from, { by: q.from?.name || q.from?.id || 'them', cmd: q })
+      if (!m.late) return over
+      over.catch((err) => say(`That didn't work: ${err.message}`))
+      return
     }
     return say(`I don't know "!${cmd}". Say !help for what I can do.`)
   }
@@ -1398,7 +1404,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const bot = botOf(id)
     if (!b || !bot || bot.memory === 'off') return null
     const q = x.q
-    if (q && forget.gone(b.st, q.from?.id, q.heardAt)) return null // (from someone since forgotten)
+    if (q && (forget.gone(b.st, q.from?.id, q.heardAt) || forget.heardThem(id, q))) return null // (from someone since forgotten, or an answer that had read them)
     const priv = x.kind === 'bot' && !!q && !q.try && !isPublic(q.place)
     const dm = q?.place?.kind === 'dm'
     const y = priv ? { ...x, kind: 'channel', of: q.channel, ofName: dm ? null : q.place?.name || null, private: true, place: { kind: dm ? 'dm' : 'channel', name: dm ? q.from?.name || null : q.place?.name || null } } : x
@@ -1457,6 +1463,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const forget = makeForget({
     bots, sessions, delegate, record, at, apply, fresh, botOf, keptOf, sending, going, next, queue, changed, doer, safeName, nameSafe, ownerName, forgetRuns, tasks, space: SPACE, close, closeOwn, keyOfPane, kept: keptRuns,
     dirs: { FILES, OUT, BRIEFS, WRITES, SESSIONS }, stopRun, endSession, sessionBusy: (s) => sessionBusy(s, null),
+    refuses: (x, pid) => !!refusal(botOf(x), { id: pid }),
     abort: (q) => { for (const r of q.runs) chatRuns.get(r.helper)?.ctl.abort() },
     // (A question ended before it was answered: nothing waits for it, nor asks you about it.)
     unwait: (id, q) => { consultWaits.delete(q.id); react(id, q, q.ts, 'eyes', true); if (q.screen?.handle?.via === 'slack') Promise.resolve(bots.get(id).channel?.settle?.(q.screen.handle, { outcome: 'Stopped' })).catch(() => {}) },
@@ -1473,7 +1480,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const bot = botOf(id)
     if (!b || !bot || bot.memory === 'off' || q.try || q.routine) return
     const by = new Map()
-    for (const x of [{ person: q.from, text: q.text, at: q.heardAt }, ...q.more]) {
+    for (const x of [{ person: q.from, text: withoutNote(q.text, q.handedAs), at: q.heardAt }, ...q.more]) {
       if (!x.person?.id || forget.gone(b.st, x.person.id, x.at)) continue
       const p = by.get(x.person.id) || { person: x.person, words: [] }
       if (x.text) p.words.push(x.text)
@@ -1564,6 +1571,11 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // (Its session, when this conversation has one going: what it may do is the lowest of everyone
     // who has spoken in it, this turn's words too, never more than before: tierOf.)
     const sess0 = !resume ? sessionFor(id, q) : null
+    // (Something came while it answered, and what it was answering from had read someone forgotten since:
+    // not gone on with, in its session or a copy of its conversation. It's answered afresh, from the
+    // question and all that was added to it, as anything new is, botforget.js.)
+    const anew = !!sess0?.forget || (!!after && forget.heardThem(id, q))
+    if (anew) pending = null
     // (The conversation it was asked in, read first, once: whoever's words in it reach its agent count
     // among the people its session has heard, so they're known before what it may do is. What it's
     // given later is this, from where it last read: sinceOf.)
@@ -1641,13 +1653,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     // (One that heard someone forgotten since, or is being deleted: the conversation goes on in a new one,
     // given none of it, botforget.js.)
-    if (s?.forget) { await endSession(s, { why: 'What it had read is being deleted', archived: false }); look(); s = null }
+    // (Not the question itself, which may be answering still: what came meanwhile is given to it now.)
+    if (s?.forget) { await endSession(s, { why: 'What it had read is being deleted', archived: false, but: q }); look(); s = null }
     // (A session someone who may do less has spoken in: ended, and the conversation goes on in a new
     // one at what they may do, which has none of what the wider one read or ran: never --resume.)
     let narrowedFrom = null
     if (s && ((s.tier?.all && !tier.all) || (s.tier?.change && !tier.change) || (s.full && !full))) {
       narrowedFrom = s
-      await endSession(s, { why: 'Someone who may do less spoke in it: the conversation goes on in a new session' })
+      await endSession(s, { why: 'Someone who may do less spoke in it: the conversation goes on in a new session', but: q })
       look()
       s = null
     }
@@ -1715,7 +1728,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // folder, while that's still one it reads from (or its own empty one, or its copy of the
     // repository for a change) and the same agent answers. A run stopped at its time limit goes on
     // from its own conversation the same way (resumed); one that can't starts again.
-    const was = resume?.session ? { id: resume.session, kind: resume.kind, cwd: resume.cwd, upTo: null } : after && !after.chat ? { id: after.sessionId, kind: after.kind, cwd: after.cwd, upTo: null } : c?.session
+    const was = anew ? null : resume?.session ? { id: resume.session, kind: resume.kind, cwd: resume.cwd, upTo: null } : after && !after.chat ? { id: after.sessionId, kind: after.kind, cwd: after.cwd, upTo: null } : c?.session
     // (A bot that changes files has a new copy each run, made from the folders as they are: it starts
     // afresh there, given what was said before from the record. A session goes on from its own
     // conversation, never a copy of one: --resume, below.)
@@ -1762,6 +1775,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (s && !route.fork && canResume(s, route.cwd)) Object.assign(route, { resume: s.claudeSession, followUp: true })
     if (s && !route.fork && !route.resume && s.claudeSession) record(id, 'session.restarted', at(q, { sid: s.id, why: 'fresh', detail: route.cwd !== s.cwd ? 'its folder is another now' : 'its conversation wasn\'t found' }))
     if (s) route.dirs = [...route.dirs, path.join(SESSIONS, s.id)]
+    // (A session begun just now has none of what was asked before: the whole question, not only what was
+    // added to it.)
+    if (made.began && !route.fork) pending = null
     const auto = goesNow(bot, q) && (route.enforced || !!route.full) && !q.try && !q.steer
 
     // The conversation it was asked in (not for what came while it answered: that's given as is; nor
@@ -1776,11 +1792,18 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (!q.routine) record(id, 'context', at(q, { kind: ctx.kind, since, messages: ctx.messages || [], pins: ctx.pins || [], problem: ctx.problem || null }))
       ctx = heardFrom(bot, ctx)
       if (full) ctx = withoutOwn(ctx)
+      // (Read only now, once what a new session may do was settled: nothing in it from someone who may do
+      // less than that, as their words weren't counted.)
+      if (!ctxRaw && made.began) {
+        const less = (p) => { const x = tierOf(bot, { tier }, [p]); return ['all', 'change', 'full'].some((k) => tier[k] && !x[k]) }
+        const stays = (m) => m.you || m.masked || !m.person?.id || !less(m.person)
+        ctx = { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
+      }
     }
     // The files attached, copied into a folder of its own for the agent to read (as data).
     const attached = []
     const fileProblems = []
-    const toCopy = [...(pending ? [] : q.attach || []), ...(pending ? q.attachMore || [] : [])].slice(0, FILES_IN)
+    const toCopy = [...(pending ? [] : q.attach || []), ...(q.attachMore || [])].slice(0, FILES_IN)
     if (toCopy.length) {
       const dir = s ? path.join(SESSIONS, s.id, 'files', `turn-${n}`) : path.join(FILES, q.id)
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -1797,7 +1820,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       look()
       if (attached.length && !s) route.dirs = [...route.dirs, dir]
     }
-    const memory = bot.memory !== 'off' ? b.memory.given({ channel: q.channel, person: q.from?.id }) : []
+    const memory = bot.memory !== 'off' ? b.memory.given({ channel: q.channel, person: q.from?.id }).filter((x) => !forget.leaving(id, x.id)) : []
     // What was said before, where its agent doesn't go on from its own conversation (which has it):
     // the conversation's earlier turns, those messages left out of what it read around the question;
     // and, when every word it's answering is the asker's, their running context. Either one that
@@ -1854,7 +1877,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if ((guarded || sessionOpts?.bash || full) && (!mcp?.guard || (full && !mcp.full))) {
         if (stage && !s) await botwrite.tidy(stage)
         if (tree && !s) await changes.tidy(tree)
-        if (s && !s.claudeSession) await endSession(s, { why: 'It couldn\'t be set up' })
+        if (s && !s.claudeSession) await endSession(s, { why: 'It couldn\'t be set up', but: q })
         else if (s) sessions.patch(s.id, { state: 'idle', paneId: null })
         next(id)
         return toYou(id, q, `Its copy couldn't be set up to change files safely: ${mcp?.problem || 'its settings couldn\'t be written'}`)
@@ -1943,7 +1966,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       ...(handsTo.length ? { handsTo: handsTo.map((x) => ({ id: x.id, name: x.name })) } : {}), answerer: label(entry),
     }
     if (s) {
-      if (out.helper.state === 'ended' && out.helper.end === 'failed') { if (!s.claudeSession) await endSession(s, { why: 'It couldn\'t start' }); else sessions.patch(s.id, { state: 'idle', paneId: null }) } else {
+      if (out.helper.state === 'ended' && out.helper.end === 'failed') { if (!s.claudeSession) await endSession(s, { why: 'It couldn\'t start', but: q }); else sessions.patch(s.id, { state: 'idle', paneId: null }) } else {
         sessions.patch(s.id, {
           helper: out.helper.id, paneId: h.paneId || null, term: { kind: h.term || null, session: h.session || '' }, claudeSession: h.sessionId || (route.resume ? s.claudeSession : null), cwd: h.cwd || route.cwd, access: full ? 'owner' : !tree && !stage ? 'read' : 'change', state: 'live', lastAt: now(), turns: n,
           full, fullWhy, ...(full && !s.repo && fullRepo ? { repo: fullRepo } : {}),
@@ -2202,7 +2225,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     // What some words turned out to mean (POINTER: lines): that person's pointer, for this bot, only for
     // a file or folder inside its own folders (pointers.js learnFromBot), each said in its record.
-    if (said.pointers.length && q.from?.id && !q.routine && !q.consult) {
+    if (said.pointers.length && q.from?.id && !q.routine && !q.consult && !forget.heardThem(id, q)) {
       const own = (await foldersOf(bot).catch(() => [])).filter((f) => f.ok)
       const place = q.place ? { kind: q.place.kind, id: q.place.id || q.channel, private: !isPublic(q.place) } : null
       for (const x of said.pointers) {
@@ -3865,10 +3888,11 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // its agent: voices.)
   const peopleOf = (s, q, voices = []) => [...new Map([...(s.people || []), ...[...speakersOf(q), ...voices].map((p) => ({ id: p.you ? 'you' : p.id || 'you', name: p.name || null, ...(flagsOf(p) || {}) }))].map((p) => [p.id, p])).values()].slice(0, 50)
   // Put away: its pane closed, its copies and folder gone; not to be gone on with again. What came of its
-  // pane (closeOwn), or false where it was put away already.
-  async function endSession(s, { why = 'Ended', by = null, archived = true } = {}) {
+  // pane (closeOwn), or false where it was put away already. What it's answering stops with it, but for
+  // the question that's about to be answered in a new one (but).
+  async function endSession(s, { why = 'Ended', by = null, archived = true, but = null } = {}) {
     if (!s || s.state === 'closed') return false
-    for (const q of questionsIn(s).filter((x) => x.state === 'answering')) await stopRun(s.bot, q, { why: 'ended', by }).catch(() => {})
+    for (const q of questionsIn(s).filter((x) => x !== but && x.state === 'answering')) await stopRun(s.bot, q, { why: 'ended', by }).catch(() => {})
     // (Its helper, or as it was where it's off the helpers' list since: only the latest are kept.)
     const h = (s.helper ? delegate.get(s.helper) : null) || (s.paneId ? { id: s.helper, role: 'answer', title: s.launch?.title || '', paneId: s.paneId, session: s.term?.session, term: s.term?.kind, state: 'ended' } : null)
     if (s.full) await stopShellsOf(s)
@@ -4274,7 +4298,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     done(q)
     changed()
     const also = moreOf(bots.get(id).st, q).filter((x) => x.person?.id).map((x) => ({ person: { id: x.person.id, name: x.person.name || null }, text: x.text || '', ts: x.ts, at: x.at, ...(flagsOf(x.flags) ? { flags: flagsOf(x.flags) } : {}) }))
-    await hear(to.id, { ts: q.ts, channel: q.channel, thread: q.thread, mention: true, dm: q.place?.kind === 'dm', from: asker, text: ask.note ? `${q.text}\n\n(${bot.name} handed this to you: ${oneLine(ask.note, 600)})` : q.text, place: q.place, at: q.at, late: false, reply: q.reply, platform: platOf(q), handed: { by: id, name: bot.name, also, people: keptPeople(people) } })
+    await hear(to.id, { ts: q.ts, channel: q.channel, thread: q.thread, mention: true, dm: q.place?.kind === 'dm', from: asker, text: ask.note ? `${q.text}\n\n${noteStart(bot.name)}${oneLine(ask.note, 600)})` : q.text, place: q.place, at: q.at, late: false, reply: q.reply, platform: platOf(q), handed: { by: id, name: bot.name, also, people: keptPeople(people) } })
   }
   // ask_bot: one of the bots on its connection asked, as whoever asked the Chief (their rights, that
   // bot's rules), in a session of its own for this conversation; its answer goes nowhere but back to

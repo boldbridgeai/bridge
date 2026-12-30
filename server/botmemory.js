@@ -23,8 +23,9 @@ const KINDS = ['bot', 'channel', 'person']
 const SOURCES = ['remember', 'edit', 'asked', 'owner', 'import', 'program']
 const clean = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
 
-// Something it remembers that's about a person, or came from what they said (from).
-const theirs = (x, person) => (x?.kind === 'person' && x.of === String(person)) || String(x?.from?.person?.id ?? '') === String(person)
+// Something it remembers that's about a person, or came from what they said (from; also: others in their
+// words, by id, with the question each came from).
+const theirs = (x, person, also = new Map()) => (x?.kind === 'person' && x.of === String(person)) || String(x?.from?.person?.id ?? '') === String(person) || (!!x?.from?.q && also.get(x.id) === x.from.q)
 
 export function makeMemory(dir) {
   const FILE = path.join(dir, 'memory.json')
@@ -107,11 +108,11 @@ export function makeMemory(dir) {
   // One deleted, back where it was (trash.js).
   function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
   // A person's items, all gone (their !forget me): those about them, and what it learned of a channel or
-  // for anywhere from what they said. What went.
-  function forgetPerson(personId) {
+  // for anywhere from what they said (also: botforget.js). What went.
+  function forgetPerson(personId, also) {
     const d = load()
     const was = d.items
-    const gone = was.filter((x) => theirs(x, personId))
+    const gone = was.filter((x) => theirs(x, personId, also))
     if (gone.length) { d.items = was.filter((x) => !gone.includes(x)); try { save() } catch (e) { d.items = was; throw e } }
     return gone
   }
@@ -121,10 +122,13 @@ export function makeMemory(dir) {
   return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
 }
 
+// Which ones those are, by id: what it remembers, and what you had deleted.
+export const idsOf = (bot, memory, person) => [...memory.list(), ...waiting('botmemory').filter((e) => e.data.bot === bot).map((e) => e.data.item)].filter((x) => theirs(x, person)).map((x) => x.id)
+
 // And out of Recently Deleted: what a bot remembered of them that you had deleted. -> how many went, and
 // how many are still on this computer (left): not deleted, or deleted before with their files still here.
-export async function forgetDeleted(bot, person) {
-  const its = (e) => e.data.bot === bot && theirs(e.data.item, person)
+export async function forgetDeleted(bot, person, also) {
+  const its = (e) => e.data.bot === bot && theirs(e.data.item, person, also)
   const here = () => waiting('botmemory').filter(its).length + uncleared('botmemory', its)
   const was = here()
   for (const e of waiting('botmemory').filter(its)) { try { await purge(e.id) } catch { /* counted below */ } }

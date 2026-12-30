@@ -182,8 +182,9 @@ export function makeTrace(dir, base = () => ({})) {
 
   // Someone's words blanked where they're in it (!forget me): pick(e) gives the paths of the words to
   // blank in an event ([] for none), and of anything else of theirs in it (a file's name). Each is set to
-  // null and its hash kept in `blanked`, so the chain holds; a month's file is written whole again, as it
-  // was but for those. How many events changed.
+  // null, or to what's left of it where only a part is theirs ([path, what stays]), and its hash kept in
+  // `blanked`, so the chain holds; a month's file is written whole again, as it was but for those. How
+  // many events changed.
   function forget(pick) {
     let n = 0
     for (const f of months()) {
@@ -192,12 +193,12 @@ export function makeTrace(dir, base = () => ({})) {
       const out = all.map((raw) => {
         let e
         try { e = JSON.parse(raw) } catch { return raw }
-        const paths = (pick(e) || []).filter((p) => typeof getAt(e, p) === 'string')
-        if (!paths.length) return raw
+        const cuts = new Map((pick(e) || []).map((p) => (Array.isArray(p) ? p : [p, null])).filter(([p, rest]) => typeof getAt(e, p) === 'string' && getAt(e, p) !== rest))
+        if (!cuts.size) return raw
         const words = wordPaths(e)
-        if (!e.was && (e.v !== 2 || paths.some((p) => !words.includes(p)))) { e.was = hashOfLine(raw, e); if (e.v === 2) e.as = true }
+        if (!e.was && (e.v !== 2 || [...cuts].some(([p, rest]) => rest != null || !words.includes(p)))) { e.was = hashOfLine(raw, e); if (e.v === 2) e.as = true }
         e.blanked = { ...(e.blanked || {}) }
-        for (const p of paths) { e.blanked[p] = sha(getAt(e, p)); setAt(e, p, null) }
+        for (const [p, rest] of cuts) { e.blanked[p] = sha(getAt(e, p)); setAt(e, p, rest) }
         if (e.as) e.as = asKept(e)
         changed = true
         n++
@@ -306,7 +307,7 @@ const csvCell = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? 
 // The words an event carries, whichever field holds them.
 // (Words blanked by !forget me read as such.)
 const FORGOTTEN = '(forgotten)'
-export const wordsOf = (e) => (e.blanked?.text || e.blanked?.after ? FORGOTTEN : null) ?? e.text ?? e.after ?? e.item?.text ?? (e.blanked?.['item.text'] ? FORGOTTEN : null) ?? e.why ?? e.error ?? e.url ?? (e.messages ? e.messages.map((m) => `${m.person?.name || m.person?.id || '?'}: ${m.text ?? FORGOTTEN}`).join(' | ') : e.files ? e.files.map((x) => x.what || x.name).join(', ') : e.name ? `${e.removed ? 'removed' : 'added'} :${e.name}:` : e.setting ? `${e.setting}: ${JSON.stringify(e.old)} → ${JSON.stringify(e.new)}` : e.branch || e.what || e.command || '')
+export const wordsOf = (e) => ((e.blanked?.text && e.text == null) || (e.blanked?.after && e.after == null) ? FORGOTTEN : null) ?? e.text ?? e.after ?? e.item?.text ?? (e.blanked?.['item.text'] ? FORGOTTEN : null) ?? e.why ?? e.error ?? e.url ?? (e.messages ? e.messages.map((m) => `${m.person?.name || m.person?.id || '?'}: ${m.text ?? FORGOTTEN}`).join(' | ') : e.files ? e.files.map((x) => x.what || x.name).join(', ') : e.name ? `${e.removed ? 'removed' : 'added'} :${e.name}:` : e.setting ? `${e.setting}: ${JSON.stringify(e.old)} → ${JSON.stringify(e.new)}` : e.branch || e.what || e.command || '')
 export function toCsv(events) {
   const head = ['at', 'type', 'conversation', 'question', 'channel', 'thread_ts', 'ts', 'person_id', 'person', 'words']
   return [head.join(','), ...events.map((e) => [e.at, e.type, e.conv, e.q, e.channel, e.thread_ts, e.ts, e.person?.id, e.person?.name, wordsOf(e)].map(csvCell).join(','))].join('\r\n') + '\r\n'

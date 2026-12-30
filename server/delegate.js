@@ -186,7 +186,13 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     const role = memoryRole(h.role)
     return { BRIDGE_MEMORY_KEY: memoryKey(h.id), ...(role ? { BRIDGE_MEMORY_ROLE: role } : {}), ...(h.project ? { BRIDGE_MEMORY_PROJECT: h.project } : {}) }
   }
-  const tabName = (h) => clip(`${h.role[0].toUpperCase()}${h.role.slice(1)}: ${h.title}`, 48)
+  // (A bot's answer keeps the number at its end, however long its bot's name: that's what tells its tab
+  // from that bot's others, for closing it, index.js closePane.)
+  const tabName = (h) => {
+    const name = `${h.role[0].toUpperCase()}${h.role.slice(1)}: ${h.title}`
+    const end = (h.role === 'answer' && /: (question|session) \S+$/.exec(name)?.[0]) || ''
+    return `${clip(name.slice(0, name.length - end.length), 48 - end.length)}${end}`
+  }
   const launching = new Map() // helper id -> its start under way
 
   // Its agent started, in its own folder with edits allowed when you said helpers may, else asking
