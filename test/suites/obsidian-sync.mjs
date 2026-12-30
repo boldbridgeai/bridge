@@ -40,6 +40,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import http from 'node:http'
 import { startKit, checks, until, rawFetch, IS_WIN, windowHeader } from '../lib/harness.mjs'
 import * as notesync from '../../shared/notesync.js'
 import { sync, take, keyOf } from '../../obsidian-plugin/src/engine.js'
@@ -56,7 +57,9 @@ const { ok, skip, done } = checks('obsidian-sync')
   ok(man.version === pkg.version && vers[man.version] === man.minAppVersion && man.id === 'bridge-ai-sync' && !/obsidian/i.test(man.id + man.name) && /\.$/.test(man.description), 'the plugin: one version in its manifest, package and versions.json, and a name and description Obsidian\'s list takes', man.version)
   const main = plug('src/main.js')
   ok(/if \(typeof this\.registerCliHandler === 'function'\)/.test(main) && /registerCliHandler\('bridge-ai-sync:sync'/.test(main) && /registerCliHandler\('bridge-ai-sync:status'/.test(main), 'the plugin: sync and status on Obsidian\'s command line, where Obsidian has one')
-  const tab = fs.readFileSync(new URL('../../src/components/settings/ObsidianSync.jsx', import.meta.url), 'utf8')
+  const tab = ['ObsidianSync.jsx', 'obsidianplugin.js'].map((f) => fs.readFileSync(new URL(`../../src/components/settings/${f}`, import.meta.url), 'utf8')).join('\n')
+  const readme = plug('README.md')
+  ok(/Project memory/.test(readme) && /go back to Bridge AI, as proposals/.test(readme) && !/Nothing goes back/.test(readme), 'the plugin\'s page says what goes back to Bridge AI: changes to project memory, as proposals')
   ok(/github\.com\/boldbridgeai\/bridge-ai-sync#install/.test(tab) && !/browse for Bridge AI Sync/.test(tab) && /## Install/.test(plug('README.md')), 'Settings links to the plugin\'s page, which says how to install it, and doesn\'t send you browsing for it')
 }
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -391,6 +394,26 @@ try {
     flaky.meeting = (id) => (id === A ? Promise.reject(new Error('Bridge AI answered 502.')) : real(id))
     const r = await sync({ client: flaky, vault: fsVault(PLUGIN), state: {}, settings: { folder: 'Bridge AI' }, full: true })
     ok(r.failed.length === 1 && r.failed[0].id === A && /502/.test(r.failed[0].why) && r.failed[0].title, 'a meeting that can\'t be fetched: named, with why, and the rest go on', r.failed)
+    // A Bridge AI from before project memory (3.29) turns the plugin's key away from it (401), and one
+    // from before that says there's no such page: the meetings sync, and nothing is said to be wrong.
+    for (const code of [401, 404]) {
+      const older = http.createServer((q, s) => {
+        const at = q.url.split('?')[0]
+        const say = (n, j) => s.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(j))
+        if (/^\/api\/sync\/(memory|proposals)/.test(at)) return say(code, { error: 'Bridge AI needs its key for this.', code: 'apiKey' })
+        const bearer = { headers: { authorization: q.headers.authorization } }
+        return rawFetch(`${kit.url}${q.url}`, bearer).then(async (x) => s.writeHead(x.status, { 'content-type': x.headers.get('content-type') || 'application/json' }).end(Buffer.from(await x.arrayBuffer())), (x) => say(502, { error: x.message }))
+      })
+      await new Promise((go) => older.listen(0, '127.0.0.1', go))
+      try {
+        const at = path.join(kit.home, `older-${code}`), root = path.join(kit.home, `Older vault ${code}`)
+        fs.mkdirSync(at, { recursive: true }); fs.mkdirSync(path.join(root, '.obsidian'), { recursive: true })
+        fs.writeFileSync(path.join(at, 'obsidian-sync.json'), JSON.stringify({ url: `http://127.0.0.1:${older.address().port}`, key: JSON.parse(read(KEYFILE)).key }))
+        const o = await sync({ client: bridgeClient(at), vault: fsVault(root), state: {}, settings: { folder: 'Bridge AI' }, full: true })
+        const all = (await bridgeClient(at).list()).meetings.map((m) => m.id), got = notesIn(root).map((n) => prop(n.text, 'meeting_id'))
+        ok(all.length > 0 && all.every((id) => got.includes(id)) && !o.failed.length && o.memory === null, `a Bridge AI with no project memory (${code}): every meeting synced, and nothing is said to have failed`, { all, got, failed: o.failed, memory: o.memory })
+      } finally { await new Promise((go) => older.close(go)) }
+    }
     // Turned off: the key file goes, and the key the plugin had stops working.
     const old = JSON.parse(read(KEYFILE)).key
     await settings({ obsidianSync: { on: false } })
