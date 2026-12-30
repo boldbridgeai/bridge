@@ -236,13 +236,22 @@ try {
   const c = await pair('android')
   await c.phone.close()
   await kit.api(`/relay/devices/${c.id}`, undefined, 'DELETE')
+  // Pressed as soon as the page is there, as the app does, so before it hears it was removed.
+  await c.ctx.addInitScript(([t, u]) => {
+    if (window !== window.top) return
+    window.told = []
+    const wait = setInterval(() => {
+      if (!window.bridgeAnswerNote) return
+      clearInterval(wait)
+      window.pressed = Date.now()
+      window.bridgeAndroid = { ...(window.bridgeAndroid || {}), noteAnswered: (s) => window.told.push({ ...JSON.parse(s), ms: Date.now() - window.pressed }) }
+      window.bridgeAnswerNote('n4', t, u)
+    }, 1)
+  }, [no?.token, note?.note.url])
   const back = await c.ctx.newPage()
   await back.goto(relay.url, { waitUntil: 'commit' })
-  await until(() => back.evaluate(() => typeof window.bridgeAnswerNote === 'function').catch(() => false), 15000, 50)
-  const pressed = Date.now()
-  await back.evaluate(([t, u]) => { window.told = []; window.bridgeAndroid = { ...(window.bridgeAndroid || {}), noteAnswered: (s) => window.told.push(JSON.parse(s)) }; window.bridgeAnswerNote('n4', t, u) }, [no?.token, note?.note.url])
-  const fourth = await until(() => back.evaluate(() => window.told[0]), 25000, 100)
-  ok(fourth?.id === 'n4' && fourth.why === 'unpaired' && Date.now() - pressed < 12000, 'removed while the app was closed, it says so as soon as it knows', { fourth, ms: Date.now() - pressed, saw: await phoneSaw(back) })
+  const fourth = await until(() => back.evaluate(() => window.told?.[0]).catch(() => null), 25000, 100)
+  ok(fourth?.id === 'n4' && fourth.why === 'unpaired' && fourth.ms < 12000, 'removed while the app was closed, it says so as soon as it knows', { fourth, saw: await phoneSaw(back) })
   await a.ctx.close()
 
   // ---------- An app from before ----------
