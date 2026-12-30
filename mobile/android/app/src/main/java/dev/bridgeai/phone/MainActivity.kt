@@ -212,7 +212,11 @@ class MainActivity : Activity() {
         val t = answering.remove(m.optString("id")) ?: return
         say(NoteAnswer.words(m, t.label))
     }
-    private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()
+    // (Android cuts a toast after two lines, so what may not fit in them waits for your OK instead.)
+    private fun say(words: String) {
+        if (isFinishing || isDestroyed || words.length <= 60 / resources.configuration.fontScale) Toast.makeText(applicationContext, words, Toast.LENGTH_LONG).show()
+        else AlertDialog.Builder(this).setMessage(words).setPositiveButton("OK", null).show()
+    }
 
     // Whether the page shows its own computer, not another of yours reached through it, and (up) is
     // connected to it now.
@@ -853,6 +857,8 @@ class MainActivity : Activity() {
         if (pendingTap?.relay == url) pendingTap = null
         WebStorage.getInstance().deleteOrigin(url)
         if (url != relay) return tellPage()
+        AgentsService.forget(this)
+        lastActivity = null
         val next = computers.optJSONObject(0)?.optString("relay")
         relay = next
         if (next != null) openPage(next) else showStart(null)

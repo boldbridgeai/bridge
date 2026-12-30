@@ -91,6 +91,15 @@ class AgentsService : Service() {
             context.stopService(Intent(context, AgentsService::class.java))
         }
 
+        // The computer whose agents these are is forgotten: nothing here is about it any more.
+        fun forget(context: Context) {
+            stop(context)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.cancel(ENDED)
+            nm.cancel(NEEDS_YOU)
+            lastBlocked = 0
+        }
+
         private fun channels(nm: NotificationManager) {
             // Default importance but no sound: Android hides "silent" (low importance) ones from
             // the lock screen unless you change its settings. A channel's importance can't be

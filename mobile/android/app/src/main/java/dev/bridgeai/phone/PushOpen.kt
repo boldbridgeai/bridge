@@ -103,7 +103,8 @@ object PushOpen {
 
 // What came of an answer pressed on a notification, in a few words. m is the page's: { ok, said?, why? }
 // (window.bridgeAnswerNote, relay/web/shell.js), why being no when the computer didn't take it (it asks
-// something else by now, say) and offline when it never went. Anything else, and nobody here can know:
+// something else by now, say), offline when it never went, and unpaired when it couldn't: this phone
+// has no pairing with that computer any more. Anything else, and nobody here can know:
 // it was on its way when the link went, and may have been typed.
 object NoteAnswer {
     const val UNSURE = "The connection dropped, so it may or may not have been answered. Open Bridge AI to see."
@@ -111,6 +112,7 @@ object NoteAnswer {
         m.opt("ok") == true -> said(m).ifEmpty { "Answered: $label" }
         m.opt("why") == "no" -> said(m).ifEmpty { "That wasn't answered. See what it asks now." }
         m.opt("why") == "offline" -> "Your computer is offline, so nothing was answered."
+        m.opt("why") == "unpaired" -> "This phone isn't paired with that computer any more, so nothing was answered."
         else -> UNSURE
     }
     private fun said(m: JSONObject) = (m.opt("said") as? String).orEmpty().trim().take(200)

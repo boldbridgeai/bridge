@@ -224,6 +224,22 @@ try {
   // Forgotten on the computer: its notifications go with it.
   await kit.api(`/relay/devices/${a.id}`, undefined, 'DELETE')
   ok(!!(await until(async () => !(await devices()).length, 8000, 200)), 'a phone removed on the computer gets no more', await devices())
+  // One it still shows, answered after that: said at once, not after waiting for a computer that's there.
+  await a.phone.locator('#pair-err', { hasText: 'removed' }).waitFor({ timeout: 8000 }).catch(() => {})
+  await a.phone.evaluate(([t, u]) => window.bridgeAnswerNote('n3', t, u), [no?.token, note?.note.url])
+  const third = await until(() => a.phone.evaluate(() => window.told[2]), 3000, 100)
+  ok(third?.id === 'n3' && third.ok === false && third.why === 'unpaired' && answers().length === was + 1, 'nor can it answer one it still shows, and the app is told why', third)
+  // The same with the app closed when it was removed: it learns that as it opens, and doesn't wait for a link.
+  const c = await pair('android')
+  await c.phone.close()
+  await kit.api(`/relay/devices/${c.id}`, undefined, 'DELETE')
+  const back = await c.ctx.newPage()
+  await back.goto(relay.url, { waitUntil: 'commit' })
+  await until(() => back.evaluate(() => typeof window.bridgeAnswerNote === 'function').catch(() => false), 15000, 50)
+  const pressed = Date.now()
+  await back.evaluate(([t, u]) => { window.told = []; window.bridgeAndroid = { ...(window.bridgeAndroid || {}), noteAnswered: (s) => window.told.push(JSON.parse(s)) }; window.bridgeAnswerNote('n4', t, u) }, [no?.token, note?.note.url])
+  const fourth = await until(() => back.evaluate(() => window.told[0]), 25000, 100)
+  ok(fourth?.id === 'n4' && fourth.why === 'unpaired' && Date.now() - pressed < 12000, 'removed while the app was closed, it says so as soon as it knows', { fourth, ms: Date.now() - pressed, saw: await phoneSaw(back) })
   await a.ctx.close()
 
   // ---------- An app from before ----------

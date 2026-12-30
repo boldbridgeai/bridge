@@ -107,16 +107,14 @@ class CloudCheck(context: Context, params: WorkerParameters) : Worker(context, p
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_STATUS)
                 .addExtras(Bundle().apply { putString(EXTRA_PANE, pane) })
+                .setGroup(CHANNEL)
                 .build()
-            runCatching { nm.notify(TAG, pane.hashCode(), note) }
+            BridgeMessages.together(context, TAG, pane.hashCode(), note)
         }
 
         // A key removed: its agents' notifications go too.
         fun forget(context: Context, provider: String) {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            for (n in nm.activeNotifications) {
-                if (n.tag == TAG && n.notification.extras.getString(EXTRA_PANE)?.startsWith("cloud:$provider:") == true) nm.cancel(TAG, n.id)
-            }
+            BridgeMessages.drop(context) { it.tag == TAG && it.notification.extras.getString(EXTRA_PANE)?.startsWith("cloud:$provider:") == true }
             schedule(context)
         }
 
