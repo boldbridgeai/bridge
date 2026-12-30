@@ -13,6 +13,7 @@ import { boxUp, readsBox, WAITS } from './promptsafe.js'
 import { asking, boxFree, footOf } from './asking.js'
 import { promptUp } from '../src/components/questionParse.js'
 import { hasScreen } from '../shared/remote.js'
+import { NOTE_DAYS } from '../relay/web/link.js'
 
 const FILE = cacheFile('queue.json')
 let q = {}
@@ -79,17 +80,26 @@ export function opened(paneId, text) {
   sent.set(k, [...(sent.get(k) || []), { id: crypto.randomBytes(4).toString('hex'), text: said, at: new Date().toISOString() }])
 }
 
-// What the app sent under its own id (cid) and what came of it, for a while: a phone whose
-// connection dropped before the answer came sends it again, and gets the same answer rather than
-// the message going twice.
-const ONCE_MS = 30 * 60 * 1000
+// What the app sent under its own id (cid) and what came of it: a phone whose connection dropped
+// before the answer came sends it again, and gets the same answer rather than the message going
+// twice. Kept as long as a phone keeps one for a computer it can't reach (relay/web/offline.js), and
+// over a restart: whether it went in or is held, never its words.
+const ONCE_MS = (NOTE_DAYS + 1) * 24 * 3600 * 1000, ONCE_MAX = 2000
+const ONCE_FILE = cacheFile('sent-once.json')
 const once = new Map() // cid -> { at, result }
+try { for (const [cid, at, result] of JSON.parse(fs.readFileSync(ONCE_FILE, 'utf8'))) once.set(String(cid), { at, result }) } catch { /* none kept */ }
 export function recall(cid) {
   if (!cid) return null
   for (const [k, v] of once) if (Date.now() - v.at > ONCE_MS) once.delete(k)
-  return once.get(cid)?.result || null
+  return once.get(String(cid))?.result || null
 }
-export function remember(cid, result) { if (cid) once.set(String(cid), { at: Date.now(), result }) }
+const brief = (r) => Object.fromEntries(['ok', 'queued', 'reason', 'id', 'at', 'now', 'position'].filter((k) => r?.[k] !== undefined).map((k) => [k, r[k]]))
+export function remember(cid, result) {
+  if (!cid) return
+  once.set(String(cid), { at: Date.now(), result })
+  while (once.size > ONCE_MAX) once.delete(once.keys().next().value)
+  try { fs.mkdirSync(path.dirname(ONCE_FILE), { recursive: true }); writeFileAtomic(ONCE_FILE, JSON.stringify([...once].map(([k, v]) => [k, v.at, brief(v.result)]))) } catch { /* known until Bridge AI stops */ }
+}
 
 // Heard as each one's held (index.js: the agents are looked at soon, to deliver it).
 let added = null

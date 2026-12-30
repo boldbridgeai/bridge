@@ -6,7 +6,8 @@
 //     a browser tab's there isn't, nor yours on one not kept yet. One on a version that can't say whose it
 //     was is told to update, or to do it on Desk.
 //   A message a phone left in the relay while Desk was away: Chief of Staff gets it, and its note waits;
-//     one the phone hands over on its own link is yours.
+//     one the phone hands over on its own link is yours. One that came in before the link dropped, and was
+//     left in the phone's outbox too, goes in once, Bridge AI opened again in between or not.
 //   Apply in a bot's chat: a change that only schedules a post, or only makes it answer in a channel, is
 //     yours to apply, as those are anywhere else.
 //   A backup's settings, applied by a program: past the same checks as in Settings.
@@ -154,6 +155,22 @@ try {
     ok(r.json?.results?.[0]?.ok && read().includes('- Handed over by the phone') && !(await waiting()).length, 'one the phone hands over itself is yours, as what you send from it is', { r, file: read().slice(-160) })
     const no = await tried(fetch(`${desk.url}/api/relay/inbox`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${desk.key}`, 'x-bridge-relay': first.deviceId }, body: JSON.stringify({ notes: [await note('Not by it. [playbook Said to be the phone]')] }) }).then(async (x) => { const j = await x.json(); if (!x.ok) throw Object.assign(new Error(j.error), { status: x.status }); return j }))
     ok(no.status >= 400 && !got().includes('Not by it.'), 'a program that only says it\'s that phone hands over nothing', no)
+  })
+
+  const one = { text: 'Once is enough.', cid: 'cid-once-is-enough', typed: 'message' }
+  await part('sent from the phone, and left there too', async () => {
+    // It came to Desk and the link dropped before the answer did, so the phone's page tries again and, Desk away by
+    // then, keeps it in the phone's outbox (relay/web/offline.js) for later: the same message, under the same id.
+    const me = { privateKey: first.device.privateKey, public: await rawPublic(first.device) }
+    const u = `/api/agents/${pane}/prompt`, times = (w) => got().split(w).length - 1
+    const { queueable } = await import('../../relay/web/offline.js')
+    const again = async (body) => sealNote(me, unb64u(first.hostKey), JSON.stringify(queueable('POST', u, new TextEncoder().encode(JSON.stringify(body))).req), 'up')
+    const sent = await first.request('POST', u, one)
+    await heard(one.text)
+    await rested()
+    const r = await first.request('POST', '/api/relay/inbox', { notes: [await again(one)] })
+    await rested()
+    ok(sent.status === 200 && r.json?.results?.[0]?.ok && times(one.text) === 1, 'one that came in before the link dropped isn\'t sent again from the phone\'s outbox', { sent, r, times: times(one.text) })
   })
 
   // ---------- A tab, or a phone not kept ----------
@@ -355,6 +372,21 @@ try {
     ok(await online() && !json(mine).machines[0].device.jwk && !all().length, 'one from before, in the open: sealed, and it still opens the link', { device: Object.keys(json(mine).machines[0].device), all: all(), m: (await studio.api('/machines')).machines })
     await studio.restart()
     ok(!!(await online()), 'and the time after')
+  })
+  await part('left in the phone\'s outbox, Desk opened again', async () => {
+    const { queueable } = await import('../../relay/web/offline.js'), times = () => got().split(one.text).length - 1
+    // (Bridge AI on Desk opened again in between. Last, as that ends every link to it.)
+    await desk.restart()
+    const back = await linkKept(desk, rd.url, { name: 'Second', about: { name: 'Second' } })
+    links.push(back)
+    const late = { privateKey: back.device.privateKey, public: await rawPublic(back.device) }
+    const note = await sealNote(late, unb64u(back.hostKey), JSON.stringify(queueable('POST', `/api/agents/${pane}/prompt`, new TextEncoder().encode(JSON.stringify(one))).req), 'up')
+    await until(async () => (await status()) === 'idle', 25000)
+    const r2 = await back.request('POST', '/api/relay/inbox', { notes: [note] })
+    await rested()
+    ok(r2.json?.results?.[0]?.ok && times() === 1, 'one that came in before the link dropped isn\'t sent again from the phone\'s outbox after Bridge AI was opened again either', { r2, times: times() })
+    const kept = JSON.stringify(fs.readdirSync(path.join(desk.data, 'cache')).filter((f) => f === 'sent-once.json').map((f) => fs.readFileSync(path.join(desk.data, 'cache', f), 'utf8')))
+    ok(kept.includes(one.cid) && !kept.includes(one.text), 'what\'s kept for that is the message\'s id, not its words', kept.slice(0, 400))
   })
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
   for (const c of links) { try { c.close?.() } catch { /* closed */ } }
