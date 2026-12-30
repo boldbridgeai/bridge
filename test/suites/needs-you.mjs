@@ -323,6 +323,10 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   for (const [x, y] of [['✻ Delete the backups of staging… first', '✻ Delete the backups of production… first'], ['⠿ target db-prod-1 in 30s', '⠿ target db-prod-2 in 30s']].map((p) => p.map(choose))) {
     ok(notify.question(x).simple?.length === 2 && id(x) !== id(y) && !sameQuestion(parseScreen(y), oneYes(x)), 'a choice that differs only on a line that looks like an agent at work is another one', [notify.question(x), id(y)])
   }
+  // A command that begins with an empty line of its own, all of it there: its Yes, under all of it.
+  const led = await at(prompt([' Bash command', '', '', ...cmd, '']))
+  const ledFaint = await at(prompt([' Bash command', '', '', cmd[0], '   \x1b[2mTidy every bed in the plan\x1b[22m', '']))
+  ok([led, ledFaint].every((r) => r.whole === 'node tools/tidy.js --all\nTidy every bed in the plan' && r.yes === 'Yes'), 'a command that begins with an empty line has its Yes, under all of it', [led, ledFaint])
   const apart = notify.question(prompt([' Bash command', '', '   npm test', ...Array(9).fill(''), '   rm -rf build', '   Run the tests', '']))
   ok(/^npm test\n{10}rm -rf build/.test(apart.whole), 'a command after many blank lines is in what its Yes needs on show', apart.whole)
 

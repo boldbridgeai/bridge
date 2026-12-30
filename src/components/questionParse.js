@@ -73,9 +73,10 @@ function codexTop(lines, start) {
 const CUT = /…\s*$|(?:…|\.{3})\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|[[(]\s*\+?\s*\d+\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:lines?|rows?|characters?)\s+(?:omitted|hidden|truncated|not shown|left out)\b|\bctrl\s*\+\s*\w+\s+(?:(?:to\s+)?(?:view|see|show|expand|open)|for)\b|[[(]truncated|truncated[\])]/i
 const cutBy = (text) => CUT.test(text)
 // Claude Code's prompt for a command has it right under its heading, and under it, dimmed, what the agent
-// says it's for. More than the one blank line under the heading, or nothing there but dimmed words: the
-// command itself isn't on the screen (it was read as it was being drawn, or there's no more to it than
-// blanks), so what is there doesn't say what it would run (bare). rows: the panel's, as drawn.
+// says it's for. Nothing there but dimmed words, or one line alone with more than the one blank line over
+// it: the command itself isn't on the screen (it was read as it was being drawn, or there's no more to it
+// than blanks), so what is there doesn't say what it would run (bare). (A command can begin with an empty
+// line of its own: it's there, over what it's for.) rows: the panel's, as drawn.
 const COMMAND = /^\s*(?:Bash|PowerShell) command\b/
 function dimmed(row) {
   let dim = false, any = false
@@ -93,8 +94,8 @@ function bareOf(lines, rows) {
   if (at < 0 || !COMMAND.test(lines[at])) return false
   const under = lines.slice(at + 1)
   if (/\?\s*$/.test(blankEnds(under).at(-1) || '')) under.splice(under.findLastIndex((l) => l.trim()))
-  const first = under.findIndex((l) => l.trim())
-  return first < 0 || first > 1 || under.every((l, i) => !l.trim() || dimmed(rows[at + 1 + i]))
+  const said = under.flatMap((l, i) => (l.trim() ? [i] : []))
+  return (said.length < 2 && !(said[0] <= 1)) || said.every((i) => dimmed(rows[at + 1 + i]))
 }
 export const leftOut = (text) => /…/.test(text) || cutBy(text)
 function wholeOf(lines, start, raw) {
