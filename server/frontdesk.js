@@ -699,7 +699,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (e.type === 'settings.changed' && e.setting === 'deleted' && e.new === 'no') Object.assign(st, { cleared: null, clearing: null })
     if (e.type === 'history.deleting') st.clearing = { by: e.by || null, why: e.why || undefined, device: e.device || null }
     if (e.type === 'history.kept') st.clearing = null
-    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [] })
+    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [], maybe: e.maybe || [] })
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })

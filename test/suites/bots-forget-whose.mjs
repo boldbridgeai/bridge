@@ -86,6 +86,14 @@ try {
     }
     t.append('draft', { ...at(id, 2), text: 'I am not sure.', auto: false, sources: [] })
   }
+  const stuck = bot('Desk stuck', { memory: 'auto', auto: false })
+  {
+    const t = traceOf(stuck)
+    got(t, stuck, 1, DANA, 'The Foxglove budget is final')
+    got(t, stuck, 2, SAM, 'Who signs refunds?')
+    const item = makeMemory(dirOf(stuck)).add({ kind: 'bot', text: 'Priya signs refunds for Foxglove and every customer', source: 'remember', from: { q: `${stuck}-q2`, conv: 'C0LAUNCH:1.0', person: SAM }, keep: true, by: 'kept straight away' }).item
+    t.append('memory.proposed', { ...at(stuck, 2), item: { id: item.id, kind: 'bot', of: null, ofName: null, text: item.text, source: 'remember', state: 'kept' }, by: 'Desk' })
+  }
   const own = bot('Desk own', { memory: 'auto', auto: false })
   got(traceOf(own), own, 1, DANA, 'When does the Snapdragon shop open?')
   traceOf(own).append('draft', { ...at(own, 1), text: 'I am not sure.', auto: false, sources: [] })
@@ -181,9 +189,20 @@ try {
     ok(r.script.was === 1 && !r.script.now, 'in a script without spaces too', r.script)
     ok(stays(r.said) && stays(r.its), 'words Sam said as well, or the bot had said before Dana did, aren\'t Dana\'s', [r.said, r.its])
     const id = ids.may
+    const soon = await say(id, DANA, '!forget me')
+    ok(!/^Done/.test(soon) && /1 thing I remember .+ may repeat what you said/.test(soon) && kept(id)[0]?.doubt, 'asked again before you\'ve looked, their words long blanked: still not Done', soon)
     d.memory.keep(id, r.may.now.id)
     const again = await say(id, DANA, '!forget me')
     ok(kept(id)[0]?.state === 'kept' && !kept(id)[0].doubt && /^Done: /.test(again), 'kept once you\'ve looked: it isn\'t asked again', [kept(id), again])
+  })
+  if (process.platform !== 'win32') await part('A memory that can\'t be written', async () => {
+    const id = stuck
+    fs.chmodSync(dirOf(id), 0o500) // (its record, in a folder of its own, can)
+    const no = await say(id, DANA, '!forget me')
+    fs.chmodSync(dirOf(id), 0o700)
+    const was = kept(id)[0]
+    const then = await say(id, DANA, '!forget me')
+    ok(/^Not all of it/.test(no) && was && !was.doubt && !/^Done/.test(then) && /may repeat what you said/.test(then) && kept(id)[0]?.doubt, 'one that may repeat them, in a memory that couldn\'t be written: not all of it, and you\'re asked the next time', [no, was, then, kept(id)])
   })
   await part('Your corrections of answers to them', async () => {
     await d.decide(`${own}-q1`, { send: true, text: 'At 9, and at 10 on Sundays.', by: 'Tester' })

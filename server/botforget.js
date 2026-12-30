@@ -102,7 +102,7 @@ export function makeForget(d) {
   //                  on from a conversation they'd spoken in, and that as the bot it went to has it
   function trail(id, pid, f = bots.get(id).st.forgot.get(pid)) {
     const b = bots.get(id)
-    const out = { asked: new Set(), joined: new Set(), read: new Set(), items: new Set(f.items), learned: new Map(), maybe: new Map(), points: new Set(), cuts: new Map(), posts: false }
+    const out = { asked: new Set(), joined: new Set(), read: new Set(), items: new Set(f.items), learned: new Map(), maybe: new Map(f.maybe), points: new Set(), cuts: new Map(), posts: false }
     const convs = new Map()
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(b.st.questions.get(e.q)?.heardAt) <= f.at)
     const evs = b.trace.events()
@@ -330,8 +330,9 @@ export function makeForget(d) {
     if (!b || !who?.id) return Promise.resolve()
     const pid = String(who.id)
     // (What it remembered from them, by id: kept with it, as what was given it is found by that after it's gone.)
-    const items = [...trail(id, pid, { at: new Date().toISOString(), ts: cmd.ts, items: idsOf(id, b.memory, pid) }).items]
-    record(id, 'forget.started', at(cmd, { person: { id: pid, name: who.name || null }, by, items }))
+    // And what only may be theirs, the last time's too: once their words are blanked, nothing tells it.
+    const its = trail(id, pid, { at: new Date().toISOString(), ts: cmd.ts, items: idsOf(id, b.memory, pid), maybe: b.st.forgot.get(pid)?.maybe })
+    record(id, 'forget.started', at(cmd, { person: { id: pid, name: who.name || null }, by, items: [...its.items], ...(its.maybe.size ? { maybe: [...its.maybe] } : {}) }))
     for (const q of qsOf(id)) if (q.attachMore) q.attachMore = q.attachMore.filter((x) => x.by !== pid)
     return again(id, pid)
   }
@@ -358,7 +359,7 @@ export function makeForget(d) {
     // (Your corrections of what it answered them, for you, without what they'd asked.)
     let yours = 0
     for (const { item, n } of yourReplies(items)) { try { await d.keepMemory(id, item, n); yours++ } catch (e) { console.log(`A bot's answer you had corrected couldn't be kept in Recently Deleted (${e.code || e.message})`) } }
-    const doubts = goes(() => b.memory.doubt(new Map([...its.maybe, ...its.learned])), 0)
+    const doubts = goes(() => b.memory.doubt(pid, new Map([...its.maybe, ...its.learned])), 0)
     const waited = await forgetDeleted(id, pid, its.learned) // (and of what you had deleted: trash.js)
     const ctx = goes(() => b.people.forget(pid), { kept: 0, proposed: 0 })
     // (A Chief's note went with someone else's words into their running context, before it was left out.)

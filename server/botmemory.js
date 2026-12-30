@@ -12,7 +12,7 @@
 // An item: { id, kind: 'bot' | 'channel' | 'person', of (the channel's or person's Slack id), ofName,
 //   text, source: 'remember' | 'edit' | 'asked' | 'owner' | 'import' | 'program', from: { q, conv, person },
 //   private, place: { kind: 'dm' | 'channel', name }, state: 'proposed' | 'kept', at, keptAt, by,
-//   doubt (it may repeat what someone since forgotten said: yours to look at), looked (you did) }
+//   doubt: [id] (it may repeat what they said, since forgotten: yours to look at), looked (you did) }
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomic } from './paths.js'
@@ -86,13 +86,15 @@ export function makeMemory(dir) {
   }
   // Those that may repeat what someone who asked to be forgotten said (also, as theirs above): not
   // deleted, as they may not be. Yours to look at: yours stay, and any other is given to no agent until
-  // you keep it. -> how many
-  function doubt(also) {
-    const those = load().items.filter((x) => isFrom(x, also) && !x.looked)
+  // you keep it. -> how many wait for you to look, those from before too
+  function doubt(personId, also) {
+    const who = String(personId)
+    const { items } = load()
+    const those = items.filter((x) => isFrom(x, also) && !x.looked && !x.doubt?.includes(who))
     const was = those.map((x) => ({ ...x }))
-    for (const x of those) Object.assign(x, { doubt: true }, wrote(x) ? {} : { state: 'proposed' })
+    for (const x of those) Object.assign(x, { doubt: [...(x.doubt || []), who] }, wrote(x) ? {} : { state: 'proposed' })
     if (those.length) { try { save() } catch (e) { those.forEach((x, i) => { delete x.doubt; Object.assign(x, was[i]) }); throw e } }
-    return those.length
+    return items.filter((x) => x.doubt?.includes(who)).length
   }
   function edit(id, text, by = null) {
     const x = find(id)
