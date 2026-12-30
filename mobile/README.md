@@ -245,16 +245,38 @@ page and the app say to each other), and the phone opens it.
   `-push <address>` makes its addresses with a notification service run on the Mac, and
   `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent.
 
+## Apple Watch
+
+Bridge AI on the Watch comes with the iPhone app: raise your wrist and talk to your Chief of Staff, hear
+or read its answer, answer what needs you, and see who's working. A button for the watch face opens it
+listening (`ios/WatchWidgets`), and so do two taps of finger and thumb (watchOS 11, on watches that
+have it).
+
+- The Watch has no pairing and no way to your computer. watchOS keeps WebSockets, which the encrypted link
+  is made of, to calls and audio apps, so the Watch asks the iPhone (`ios/Watch/Phone.swift`), which iOS
+  wakes for it, and the iPhone does a short list of things over its own link (`ios/Wrist/WristDesk.swift`):
+  the iPhone has to be in reach, on the same Wi-Fi or beside it.
+- What you say is recorded on the Watch, goes to your computer in pieces and is turned into words there, as
+  Talk's is, never by the Watch or a cloud. Answers are read in the Watch's own voice (Read Answers Aloud).
+- What the Chief of Staff is about to send is said first, with Stop, and goes three seconds after it has
+  been heard. Not read aloud, or cut short, it waits for Send Now.
+- A permission's Yes is only under all of what it's for; without it, there's No, and the iPhone.
+- `npm test -- ios-watch` runs the Watch's and the iPhone's own code on a Mac, against a real relay and
+  Bridge AI. In the Simulator, pair a Watch simulator with an iPhone one
+  (`xcrun simctl pair <watch> <iphone>`), and launch a debug build of the Watch app with `-hear <file.m4a>`
+  to say what's in that file.
+
 ## Building
 
 - iPhone: needs Xcode (26 or later: the App Store takes nothing older) and XcodeGen
   (`brew install xcodegen`). `npm run mobile:ios` makes the Xcode project and opens it, signed by the
   project's team (`DEVELOPMENT_TEAM` in `ios/project.yml`, every target). To run it on your phone with
   an account of your own, choose your team under Signing & Capabilities for each target (BridgeAI,
-  Widgets, Share and Notify), and a bundle ID of your own; the project is made again each time, so they're chosen again
+  Widgets, Share, Notify, Watch and WatchWidgets), and a bundle ID of your own; the project is made again each time, so they're chosen again
   too. For the Simulator with no signing, from `mobile/ios`:
-  `xcodegen generate && xcodebuild -project BridgeAI.xcodeproj -scheme BridgeAI -sdk iphonesimulator
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`. CI builds it that
+  `xcodegen generate && xcodebuild -project BridgeAI.xcodeproj -scheme BridgeAI
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` (no `-sdk`: the Watch app
+  inside is built with its own; Xcode needs its watchOS platform too, in Settings › Components). CI builds it that
   way (Release) on every push and pull request (`.github/workflows/test.yml`), with Swift warnings
   failing the build, and `npm test -- ios-app` checks what the App Store asks of its files.
 - Android: needs Android Studio. `npm run mobile:android` opens the project; run it on a phone or

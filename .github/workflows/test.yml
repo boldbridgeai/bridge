@@ -386,7 +386,8 @@ jobs:
 
       # The iPhone app (mobile/ios), built for the iPhone Simulator as it ships (Release), with no
       # signing, so a change to it or to what it carries (the phone page, the demo, Cloud agents)
-      # can't break it unseen. With the newest Xcode here (the App Store takes Xcode 26 or later), a
+      # can't break it unseen, with the Watch app in it (so no -sdk, which would build that for the
+      # iPhone too). With the newest Xcode here (the App Store takes Xcode 26 or later), a
       # Swift warning fails it, and XcodeGen is a pinned release, refused unless it matches its
       # checksum. The demo and Cloud agents are built first, so the app's own build finds them current.
       - name: iPhone app
@@ -408,10 +409,10 @@ jobs:
           cd mobile/ios
           "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate
           xcodebuild -quiet -project BridgeAI.xcodeproj -scheme BridgeAI -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios" \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios" \
             CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
           app="$RUNNER_TEMP/ios/Build/Products/Release-iphonesimulator/Bridge AI.app"
-          for f in PrivacyInfo.xcprivacy demo/index.html cloud/index.html cloud/providers.json tools/index.html web/index.html PlugIns/Widgets.appex/Widgets PlugIns/Share.appex/Share PlugIns/Notify.appex/Notify; do
+          for f in PrivacyInfo.xcprivacy demo/index.html cloud/index.html cloud/providers.json tools/index.html web/index.html PlugIns/Widgets.appex/Widgets PlugIns/Share.appex/Share PlugIns/Notify.appex/Notify "Watch/Bridge AI Watch.app/Bridge AI Watch" "Watch/Bridge AI Watch.app/PlugIns/WatchWidgets.appex/WatchWidgets"; do
             [ -e "$app/$f" ] || { echo "::error::The iPhone app has no $f"; exit 1; }
           done
 
