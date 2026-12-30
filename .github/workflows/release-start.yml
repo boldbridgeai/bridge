@@ -3,8 +3,9 @@
 # your computer (nothing personal in the repo, both package.json files on a version Bridge AI is
 # released as, its CHANGELOG.md section, its tag not there yet, this run at main's newest commit),
 # says who it goes to, and pushes the tag v<version>. A tag pushed with GitHub's own token starts no
-# workflow, so this then starts the two a pushed tag would, at the tag: the release (release.yml:
-# every test, the builds, then the release published) and the Docker image (docker.yml).
+# workflow, so this then starts the one a pushed tag would, at the tag: the release (release.yml:
+# every test, the builds, then the release published). The Docker image (docker.yml) follows by
+# itself once that has published it.
 #   Actions › Release start › Run workflow (on main), or
 #   gh workflow run release-start.yml --repo boldbridgeai/bridge --ref main
 # Bold Bridge's admin view starts it (Release) with a token that can only start workflows, and sends
@@ -33,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # the tag
-      actions: write # starting release.yml and docker.yml at it
+      actions: write # starting release.yml at it
     steps:
       - name: From main
         run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::A release starts from main only, not $GITHUB_REF"; exit 1; }'
@@ -61,11 +62,10 @@ jobs:
           node scripts/release.js
           echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: The release and the Docker image, at the tag
+      - name: The release, at the tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-          gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-          echo "Started Release and Docker image at $TAG: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Started Release at $TAG (its Docker image follows once it's out): $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions" | tee -a "$GITHUB_STEP_SUMMARY"
