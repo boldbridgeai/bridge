@@ -96,13 +96,19 @@ jobs:
 
       # Unsigned on purpose (Gradle's warning that Google Play won't take it is expected): it's
       # signed in the next step. The bundled UIs (the demo, Cloud agents) are built by Gradle,
-      # through the shell named here (app/build.gradle.kts).
+      # through the shell named here (app/build.gradle.kts). Notifications while the app is closed
+      # need the Firebase project's four public values, the repo's variables (mobile/README.md);
+      # without them the app says they aren't on yet. A check also runs the app's own tests.
       - name: Build
         if: steps.key.outputs.kind
         working-directory: mobile/android
         env:
           SHELL: /bin/bash
-        run: ./gradlew --no-daemon --stacktrace assembleRelease ${{ steps.key.outputs.kind == 'throwaway' && 'assembleDebug' || '' }}
+          BRIDGE_FIREBASE_PROJECT_ID: ${{ vars.BRIDGE_FIREBASE_PROJECT_ID }}
+          BRIDGE_FIREBASE_APP_ID: ${{ vars.BRIDGE_FIREBASE_APP_ID }}
+          BRIDGE_FIREBASE_API_KEY: ${{ vars.BRIDGE_FIREBASE_API_KEY }}
+          BRIDGE_FIREBASE_SENDER_ID: ${{ vars.BRIDGE_FIREBASE_SENDER_ID }}
+        run: ./gradlew --no-daemon --stacktrace assembleRelease ${{ steps.key.outputs.kind == 'throwaway' && 'assembleDebug testDebugUnitTest' || '' }}
 
       - name: Sign
         if: steps.key.outputs.kind

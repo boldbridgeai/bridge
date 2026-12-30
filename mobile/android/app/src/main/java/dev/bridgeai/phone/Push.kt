@@ -1,0 +1,270 @@
+package dev.bridgeai.phone
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+// Notifications from your computer while the app is closed, turned on and off for each computer
+// (push/README.md). Bridge AI's page asks (src/pwa.js), and the app does the rest: it asks Android,
+// gets Google's address for this phone, makes keys for that computer alone, has Bridge AI's
+// notification service seal the address for it (push/worker.js), and hands the page what the computer
+// needs to send here. What comes is opened and shown by BridgeMessages.
+
+// This phone's keys for each computer that may notify it. The private key and the secret are sealed
+// with an AES key that stays in Android's Keystore, in the app's no-backup folder, as Cloud agents'
+// keys are (CloudVault): never in a backup, and never given to the page (which needs the public key
+// and the secret alone, for the computer).
+object PushVault {
+    // relay: the address its page is at. key: the computer's own public key. token: Google's address
+    // for this phone when the endpoint was made from it, as a hash, to know when Google gave another.
+    class Computer(val relay: String, val key: String, val keys: PushOpen.Keys, val token: String, val endpoint: String, val max: Int)
+
+    private const val ALIAS = "bridge-push-keys"
+    private fun file(context: Context) = File(context.noBackupFilesDir, "push-keys.json")
+
+    private fun read(context: Context): List<JSONObject> {
+        val list = runCatching { JSONArray(file(context).readText()) }.getOrDefault(JSONArray())
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+    }
+    private fun write(context: Context, list: List<JSONObject>) {
+        val to = file(context)
+        val tmp = File("${to.path}.tmp")
+        tmp.writeText(JSONArray(list).toString())
+        tmp.renameTo(to)
+    }
+
+    private fun secret(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build())
+        return gen.generateKey()
+    }
+    private fun seal(plain: ByteArray): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
+        return PushOpen.b64u(c.iv + c.doFinal(plain))
+    }
+    private fun unseal(box: String): ByteArray {
+        val b = PushOpen.unb64u(box)!!
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, b, 0, 12)) }
+        return c.doFinal(b, 12, b.size - 12)
+    }
+
+    private fun of(o: JSONObject): Computer? = runCatching {
+        val own = unseal(o.getString("box"))
+        Computer(o.getString("relay"), o.getString("key"), PushOpen.Keys(own.copyOf(32), PushOpen.unb64u(o.getString("pub"))!!, own.copyOfRange(32, 48)), o.getString("token"), o.getString("endpoint"), o.getInt("max"))
+    }.getOrNull()
+
+    @Synchronized fun all(context: Context): List<Computer> = read(context).mapNotNull(::of)
+    @Synchronized fun get(context: Context, relay: String, key: String): Computer? = read(context).find { it.optString("relay") == relay && it.optString("key") == key }?.let(::of)
+    @Synchronized fun any(context: Context): Boolean = read(context).isNotEmpty()
+    @Synchronized fun has(context: Context, relay: String): Boolean = read(context).any { it.optString("relay") == relay }
+
+    @Synchronized fun put(context: Context, c: Computer) {
+        val o = JSONObject().put("relay", c.relay).put("key", c.key).put("pub", PushOpen.b64u(c.keys.pub)).put("box", seal(c.keys.priv + c.keys.auth))
+            .put("token", c.token).put("endpoint", c.endpoint).put("max", c.max)
+        write(context, read(context).filterNot { it.optString("relay") == c.relay && it.optString("key") == c.key } + o)
+    }
+
+    // One turned off, or (no key) all of a computer you let go of. Whether there was any.
+    @Synchronized fun drop(context: Context, relay: String, key: String? = null): Boolean {
+        val list = read(context)
+        val left = list.filterNot { it.optString("relay") == relay && (key == null || it.optString("key") == key) }
+        if (left.size == list.size) return false
+        write(context, left)
+        return true
+    }
+}
+
+class Push(private val activity: MainActivity) {
+    private val app: Context = activity.applicationContext
+    private val prefs = activity.getSharedPreferences("bridge", Context.MODE_PRIVATE)
+
+    // The page's request, { id, do: 'state' | 'on' | 'off', key }, from the computer at that relay (the
+    // one showing, as WebView says: MainActivity's PageBridge), and its answer: { id, permission, on,
+    // subscription?, error? }.
+    fun ask(relay: String, json: String, answer: (JSONObject) -> Unit) {
+        val m = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val id = m.optString("id").take(80).ifEmpty { return }
+        val key = m.optString("key")
+        val say = { on: PushVault.Computer?, error: String? -> main.post { answer(said(id, on, error)) }; Unit }
+        if (!COMPUTER.matches(key)) return say(null, "Bridge AI on your computer didn't say which computer it is. Update it there, then try again.")
+        when (m.optString("do")) {
+            "state" -> work.execute { say(state(relay, key), unavailable(app)) }
+            "on" -> {
+                unavailable(app)?.let { return say(null, it) }
+                activity.showsOwn { own ->
+                    if (!own) say(null, "This phone reaches this computer through another one, which sends its notifications. Turn them on there.")
+                    else permitted { if (it) work.execute { turnOn(relay, key, say) } else say(null, null) }
+                }
+            }
+            "off" -> work.execute {
+                val had = PushVault.drop(app, relay, key)
+                say(null, null)
+                if (had) noneLeft(app)
+            }
+        }
+    }
+
+    private fun said(id: String, on: PushVault.Computer?, error: String?) = JSONObject().put("id", id).put("permission", permission()).put("on", on != null).also { out ->
+        if (on != null) out.put("subscription", JSONObject().put("endpoint", on.endpoint).put("max", on.max)
+            .put("keys", JSONObject().put("p256dh", PushOpen.b64u(on.keys.pub)).put("auth", PushOpen.b64u(on.keys.auth))))
+        else if (error != null) out.put("error", error)
+    }
+
+    // On for that computer now: with the address it had, or another when Google gave this phone a new
+    // one since (the page gives it to the computer). With no network to ask, the one it had. (The page
+    // waits 15 seconds for this.)
+    private fun state(relay: String, key: String): PushVault.Computer? {
+        if (unavailable(app) != null || !BridgeMessages.shown(app)) return null
+        val c = PushVault.get(app, relay, key) ?: return null
+        val token = runCatching { token(5) }.getOrNull() ?: return c
+        if (hash(token) == c.token) return c
+        return runCatching { addressed(relay, key, c.keys, token, 4) }.getOrDefault(c)
+    }
+
+    private fun turnOn(relay: String, key: String, say: (PushVault.Computer?, String?) -> Unit) {
+        val was = PushVault.get(app, relay, key)
+        val token = runCatching { token(30) }.getOrElse { return say(null, "Google didn't give this phone an address for notifications. Check the connection, then try again.") }
+        if (was != null && was.token == hash(token)) return say(was, null)
+        runCatching { addressed(relay, key, was?.keys ?: PushOpen.makeKeys(), token, 30) }
+            .onSuccess { say(it, null) }
+            .onFailure { say(null, (it as? Refused)?.message ?: "Couldn't reach Bridge AI's notification service. Check the connection, then try again.") }
+    }
+
+    // ---------- Android's question (Android 13 and later) ----------
+    private val waiting = mutableListOf<(Boolean) -> Unit>()
+    private fun permitted(then: (Boolean) -> Unit) {
+        if (Build.VERSION.SDK_INT < 33 || CloudCheck.allowed(app)) return then(BridgeMessages.shown(app))
+        waiting += then
+        if (waiting.size == 1) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION)
+    }
+
+    // What you answered (MainActivity), whoever asked: the agents at work and Cloud agents do too.
+    // Nothing at all: Android didn't get to ask.
+    fun permissionAnswered(asked: Int, results: IntArray) {
+        if (results.isNotEmpty()) prefs.edit().putBoolean(ASKED, true).apply()
+        if (asked != PERMISSION) return
+        val on = results.firstOrNull() == PackageManager.PERMISSION_GRANTED && BridgeMessages.shown(app)
+        waiting.toList().also { waiting.clear() }.forEach { it(on) }
+    }
+
+    // default: Android can still ask you (it does twice, and says so with its rationale in between).
+    private fun permission(): String = when {
+        BridgeMessages.shown(app) -> "granted"
+        Build.VERSION.SDK_INT >= 33 && !CloudCheck.allowed(app) && (!prefs.getBoolean(ASKED, false) || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) -> "default"
+        else -> "denied"
+    }
+
+    class Refused(why: String) : Exception(why)
+
+    companion object {
+        const val PERMISSION = 5
+        private const val ASKED = "askedPushNotify"
+        private const val SERVICE = "https://push.boldbridge.ai"
+        private val COMPUTER = Regex("[A-Za-z0-9_-]{87}")
+        private val ADDRESS = Regex("https://push\\.boldbridge\\.ai/v1/send/[A-Za-z0-9_-]{40,3000}")
+        private val main = Handler(Looper.getMainLooper())
+        // One at a time, so a computer let go of while its keys were being made has none after.
+        private val work = Executors.newSingleThreadExecutor()
+
+        // A computer let go of (MainActivity.forget): its keys go with it, and what it had said.
+        fun letGo(context: Context, relay: String) {
+            val had = PushVault.drop(context, relay)
+            BridgeMessages.clear(context, relay)
+            work.execute { if (PushVault.drop(context, relay) || had) noneLeft(context) }
+        }
+
+        // On for no computer: Google's address for this phone is given up too.
+        private fun noneLeft(context: Context) {
+            if (PushVault.any(context) || firebase(context) == null) return
+            @Suppress("DEPRECATION")
+            runCatching { Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 15, TimeUnit.SECONDS) }
+        }
+
+        // Why this phone can't have them, if it can't.
+        private fun unavailable(context: Context): String? = when {
+            firebase(context) == null -> "This version of the Bridge AI app can't get notifications yet. They come with an update."
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS -> "Notifications come through Google Play services, which this phone doesn't have, or which needs an update."
+            else -> null
+        }
+
+        // Google's messaging, started here by hand and only when it's asked for: with the four values the
+        // app was built with (app/build.gradle.kts), or null without them.
+        @Synchronized private fun firebase(context: Context): FirebaseApp? = runCatching {
+            if (listOf(BuildConfig.FIREBASE_PROJECT_ID, BuildConfig.FIREBASE_APP_ID, BuildConfig.FIREBASE_API_KEY, BuildConfig.FIREBASE_SENDER_ID).any { it.isEmpty() }) return null
+            FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+                .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
+                .setApplicationId(BuildConfig.FIREBASE_APP_ID)
+                .setApiKey(BuildConfig.FIREBASE_API_KEY)
+                .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID)
+                .build())
+        }.getOrNull()
+
+        // Google's address for this phone. (Its newer installation ids aren't the same thing: the
+        // notification service takes tokens, push/worker.js, and an app has one or the other.)
+        @Suppress("DEPRECATION")
+        private fun token(seconds: Long): String = Tasks.await(FirebaseMessaging.getInstance().token, seconds, TimeUnit.SECONDS)
+        private fun hash(token: String) = PushOpen.b64u(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
+    }
+
+    // The address a computer sends to, from the notification service, kept with its keys.
+    private fun addressed(relay: String, key: String, keys: PushOpen.Keys, token: String, seconds: Int): PushVault.Computer {
+        val conn = URL("$SERVICE/v1/address").openConnection() as HttpURLConnection
+        val got = try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = seconds * 1000
+            conn.readTimeout = seconds * 1000
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("User-Agent", "BridgeAI/${BuildConfig.VERSION_NAME} (Android)")
+            conn.outputStream.use { it.write(JSONObject().put("platform", "android").put("token", token).put("key", key).toString().toByteArray()) }
+            when (conn.responseCode) {
+                200 -> JSONObject(conn.inputStream.use { String(it.readNBytesUpTo(8192)) })
+                429 -> throw Refused("That was too many tries at once. Wait a minute, then try again.")
+                503 -> throw Refused("Bridge AI's notification service isn't on for Android phones right now. Try again later.")
+                else -> throw Refused("Bridge AI's notification service didn't take this phone (${conn.responseCode}). Try again later.")
+            }
+        } finally { conn.disconnect() }
+        val endpoint = got.optString("endpoint").takeIf { ADDRESS.matches(it) } ?: throw Refused("Bridge AI's notification service gave no address for this phone. Try again later.")
+        return PushVault.Computer(relay, key, keys, hash(token), endpoint, got.optInt("max").takeIf { it in 500..4000 } ?: 2700).also { PushVault.put(app, it) }
+    }
+
+    // (InputStream.readNBytes comes with Android 13.)
+    private fun java.io.InputStream.readNBytesUpTo(most: Int): ByteArray {
+        val buf = ByteArray(most)
+        var n = 0
+        while (n < most) { val r = read(buf, n, most - n); if (r < 0) break; n += r }
+        return buf.copyOf(n)
+    }
+}

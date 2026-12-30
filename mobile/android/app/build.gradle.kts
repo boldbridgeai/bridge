@@ -28,6 +28,18 @@ if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = tr
     !uploadStore!!.isFile -> throw GradleException("Release signing: no keystore at $uploadStore (BRIDGE_UPLOAD_STORE_FILE)")
 }
 
+// Notifications while the app is closed come through Google (Push.kt, push/README.md), which asks for
+// four values of the project's Firebase app. They're public (every APK that uses it has them), but
+// they aren't in the repo, nor is a google-services.json: they come from ~/.gradle/gradle.properties or
+// environment variables of the same names (the repo's Actions variables, in CI). Without them the app
+// builds and works as ever, and says it can't get notifications yet.
+val firebaseNames = listOf("BRIDGE_FIREBASE_PROJECT_ID", "BRIDGE_FIREBASE_APP_ID", "BRIDGE_FIREBASE_API_KEY", "BRIDGE_FIREBASE_SENDER_ID")
+val firebase = firebaseNames.associateWith { providers.gradleProperty(it).orElse(providers.environmentVariable(it)).orNull?.trim().orEmpty() }
+firebase.filterValues { it.isEmpty() }.keys.let { missing ->
+    if (missing.isNotEmpty() && missing.size < firebaseNames.size) throw GradleException("Notifications need all four of Firebase's values, or none: ${missing.joinToString()} not set")
+}
+firebase.forEach { (name, v) -> if (!Regex("[A-Za-z0-9:._-]*").matches(v)) throw GradleException("$name isn't one of Firebase's values") }
+
 android {
     namespace = "dev.bridgeai.phone"
     compileSdk = 36
@@ -39,6 +51,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        firebase.forEach { (name, v) -> buildConfigField("String", name.removePrefix("BRIDGE_"), "\"$v\"") }
     }
 
     signingConfigs {
@@ -158,4 +171,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    // Notifications while the app is closed (Push.kt, BridgeMessages.kt): Google's messaging alone, no
+    // Analytics, and nothing of it starts by itself (AndroidManifest.xml).
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+    // Opening them is checked against the messages the computer's own tests use (src/test).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20260814")
 }
