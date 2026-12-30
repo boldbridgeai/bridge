@@ -203,11 +203,12 @@ class Push(private val activity: MainActivity) {
             work.execute { if (PushVault.drop(context, relay) || had) noneLeft(context) }
         }
 
-        // On for no computer: Google's address for this phone is given up too.
+        // On for no computer: Google's address for this phone is given up too, if it can be told now
+        // (the page asks how things are next, and waits for this).
         private fun noneLeft(context: Context) {
             if (PushVault.any(context) || firebase(context) == null) return
             @Suppress("DEPRECATION")
-            runCatching { Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 15, TimeUnit.SECONDS) }
+            runCatching { Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 5, TimeUnit.SECONDS) }
         }
 
         // Why this phone can't have them, if it can't.
