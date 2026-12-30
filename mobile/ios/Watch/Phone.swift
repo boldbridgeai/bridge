@@ -6,6 +6,9 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
     static let shared = Phone()
     struct Away: LocalizedError { var errorDescription: String? { "Your iPhone isn't in reach. Bring it closer, or turn on its Bluetooth." } }
 
+    // Asked, and no answer came: whether it was done isn't known.
+    struct Quiet: LocalizedError { var errorDescription: String? { "Your iPhone hasn't answered. Bring it closer, then try again." } }
+
     private var ready: [CheckedContinuation<Void, Never>] = []
 
     func start() { if WCSession.default.delegate == nil { WCSession.default.delegate = self; WCSession.default.activate() } }
@@ -17,7 +20,18 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
         for _ in 0..<20 where !WCSession.default.isReachable { try await Task.sleep(nanoseconds: 150_000_000) }
         guard WCSession.default.isReachable else { throw Away() }
         let d: Data = try await withCheckedThrowingContinuation { c in
-            WCSession.default.sendMessageData(Wrist.pack(ask, sound), replyHandler: { c.resume(returning: $0) }, errorHandler: { c.resume(throwing: (($0 as? WCError)?.code == .notReachable) ? Away() : $0) })
+            let once = Once(c)
+            WCSession.default.sendMessageData(Wrist.pack(ask, sound), replyHandler: { once.end(.success($0)) }, errorHandler: { once.end(.failure(($0 as? WCError)?.code == .notReachable ? Away() : Quiet())) })
+            // (An iPhone that goes away in the middle of it: nothing is said of that for minutes.)
+            Task {
+                var waited = 0.0, away = 0.0
+                while !once.over {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    waited += 0.5
+                    away = WCSession.default.isReachable ? 0 : away + 0.5
+                    if waited >= Wrist.patience(ask.what) || away >= Wrist.gone { once.end(.failure(Quiet())) }
+                }
+            }
         }
         return (try? JSONDecoder().decode(WristTold.self, from: d)) ?? WristTold(error: "Update Bridge AI on your iPhone and your watch.")
     }
@@ -25,4 +39,13 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         DispatchQueue.main.async { let all = self.ready; self.ready = []; for c in all { c.resume() } }
     }
+}
+
+// One answer, whichever comes first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var c: CheckedContinuation<Data, Error>?
+    init(_ c: CheckedContinuation<Data, Error>) { self.c = c }
+    var over: Bool { lock.withLock { c == nil } }
+    func end(_ r: Result<Data, Error>) { lock.withLock { defer { c = nil }; return c }?.resume(with: r) }
 }

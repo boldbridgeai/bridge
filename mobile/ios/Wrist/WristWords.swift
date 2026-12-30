@@ -65,6 +65,17 @@ enum Wrist {
     // What one message may hold: WatchConnectivity refuses more than about 64 KB.
     static let most = 60_000
     static let piece = 48_000
+    // How long the watch waits for the iPhone, in seconds: a little more than the iPhone gives your computer, so
+    // it's the iPhone that says what's wrong when it can.
+    static func patience(_ what: WristAsk.What) -> Double {
+        switch what {
+        case .hear: return 100
+        case .talk: return 60
+        case .look, .answer: return 40
+        case .how, .send: return 32
+        }
+    }
+    static let gone = 4.0 // ...and how long once it's out of reach, as it can be for a moment
 
     static func pack(_ ask: WristAsk, _ sound: Data? = nil) -> Data {
         var d = (try? JSONEncoder().encode(ask)) ?? Data()

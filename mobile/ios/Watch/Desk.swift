@@ -24,6 +24,7 @@ final class Desk: ObservableObject {
     @Published private(set) var doing: String?
     @Published private(set) var sends: [WristTold.Send] = []
     @Published private(set) var note: String?
+    @Published private(set) var pressing: [String: String] = [:] // a send's Stop or Send Now, on its way: its id -> which
     @Published private(set) var level: Double = 0
     @Published private(set) var speaking = false
 
@@ -114,7 +115,10 @@ final class Desk: ObservableObject {
             guard !words.isEmpty else { stage = .failed("I didn't catch that."); return }
             said = words
             stage = .asking
-            let t = try await Phone.shared.ask(WristAsk(what: .talk, relay: computer?.relay ?? relay, text: words, cid: id))
+            // (No answer to it: asked once more, as the same words, which the computer takes once.)
+            let these = WristAsk(what: .talk, relay: computer?.relay ?? relay, text: words, cid: id)
+            let t: WristTold
+            do { t = try await Phone.shared.ask(these) } catch is Phone.Quiet { t = try await Phone.shared.ask(these) }
             if let e = t.error { stage = .failed(e); return }
             stage = .answering
             try await follow(t)
@@ -165,8 +169,22 @@ final class Desk: ObservableObject {
     func act(_ s: WristTold.Send, _ what: String) async {
         var what = what
         if what == "now" || what == "said", !(await wearer("Send to \(s.to)")) { note = Self.passcode; if what == "now" { return }; what = "ask" }
-        let t = try? await Phone.shared.ask(WristAsk(what: .send, relay: computer?.relay ?? relay, id: s.id, act: what))
-        if let e = t?.error { if what == "stop" || what == "now" { note = e } } else if let left = t?.sends { sends = left }
-        if what == "stop", t?.error == nil { note = "Stopped. Nothing was sent to \(s.to)."; WKInterfaceDevice.current().play(.success) }
+        let pressed = what == "stop" || what == "now"
+        if pressed {
+            // (Stop goes also while Send Now is on its way.)
+            if pressing[s.id] == what { return }
+            pressing[s.id] = what
+            note = nil
+        }
+        defer { if pressed, pressing[s.id] == what { pressing[s.id] = nil } }
+        do {
+            let t = try await Phone.shared.ask(WristAsk(what: .send, relay: computer?.relay ?? relay, id: s.id, act: what))
+            if let e = t.error { if pressed { note = e; WKInterfaceDevice.current().play(.failure) }; return }
+            if let left = t.sends { sends = left }
+            if what == "stop" { note = "Stopped. Nothing was sent to \(s.to)."; WKInterfaceDevice.current().play(.success) }
+        } catch {
+            // (Not known to have got there: never said to be stopped, or sent.)
+            if pressed { note = "It may \(what == "stop" ? "still be" : "not have been") sent. \(error.localizedDescription)"; WKInterfaceDevice.current().play(.failure) }
+        }
     }
 }

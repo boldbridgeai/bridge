@@ -19,7 +19,22 @@ struct WatchApp: App {
 
 enum Look1 {
     static let accent = Color(red: 0.42, green: 0.64, blue: 1)
+    static let fill = Color(red: 0.16, green: 0.42, blue: 0.92) // (under white words)
     static let card = Color.white.opacity(0.12)
+}
+
+// A button as wide as the cards beside it.
+struct Wide: ButtonStyle {
+    var fill = Look1.fill
+    @Environment(\.isEnabled) private var on
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(fill, in: RoundedRectangle(cornerRadius: 23))
+            .opacity(configuration.isPressed ? 0.6 : on ? 1 : 0.5)
+    }
 }
 
 struct Home: View {
@@ -37,7 +52,7 @@ struct Home: View {
                         .frame(maxWidth: .infinity, minHeight: 84)
                     }
                     .foregroundStyle(.white)
-                    .listRowBackground(RoundedRectangle(cornerRadius: 22).fill(Look1.accent.gradient.opacity(0.85)))
+                    .listRowBackground(RoundedRectangle(cornerRadius: 22).fill(Look1.fill.gradient))
                     .doubleTaps()
                     .accessibilityLabel("Talk to Chief of Staff")
                 }
@@ -133,7 +148,7 @@ struct NeedPage: View {
             } else if let n = desk.needs?.first(where: { $0.id == id }), n.qid != qid {
                 VStack(spacing: 10) {
                     Text("\(n.name) is asking something else now.").font(.headline).multilineTextAlignment(.center)
-                    Button("See It") { desk.path = [.need(n.id, n.qid)] }.buttonStyle(.borderedProminent)
+                    Button("See It") { desk.path = [.need(n.id, n.qid)] }.buttonStyle(Wide())
                 }
                 .padding(.top, 16)
             } else if let n = desk.needs?.first(where: { $0.id == id }) {
@@ -145,8 +160,8 @@ struct NeedPage: View {
                     }
                     if let p = desk.answerProblem { Text(p).font(.footnote).foregroundStyle(.orange) }
                     ForEach(n.answers, id: \.n) { a in
-                        Button { press(n, a) } label: { if busy == a.n { ProgressView() } else { Text(a.title).frame(maxWidth: .infinity) } }
-                            .buttonStyle(.borderedProminent).tint(a.no ? .gray : Look1.accent).disabled(busy != nil)
+                        Button { press(n, a) } label: { if busy == a.n { ProgressView() } else { Text(a.title) } }
+                            .buttonStyle(Wide(fill: a.no ? Color.white.opacity(0.22) : Look1.fill)).disabled(busy != nil)
                     }
                     if n.answers.isEmpty || (n.kind == "permission" && n.answers.allSatisfy(\.no)) {
                         Text("Open Bridge AI on your iPhone to \(n.kind == "review" ? "read" : "answer") this.").font(.footnote).foregroundStyle(.secondary)
