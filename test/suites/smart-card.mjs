@@ -211,7 +211,8 @@ await part('a long command', async () => {
   // From the keys: into it, down to its end, then on to Yes.
   for (let i = 0; i < 3; i++) await c.p.keyboard.press('ArrowDown') // (its heading, the agent, the command)
   ok(await c.p.evaluate(() => document.activeElement.tagName) === 'CODE', `${which}: the arrows go into it`)
-  await until(async () => { await c.p.keyboard.press('ArrowDown'); return !(await yes.isDisabled()) }, 15000, 30)
+  // (Held a moment, as a finger does: WebKit scrolls for as long as the key is down, and a busy Mac draws nothing between a press and its end.)
+  await until(async () => { await c.p.keyboard.press('ArrowDown', { delay: 40 }); return !(await yes.isDisabled()) }, 15000, 30)
   ok(!(await yes.isDisabled()) && !(await c.p.getByText('Scroll to the end to answer Yes').isVisible()), `${which}: read to its end, Yes can be pressed`)
   await yes.click()
   ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and is taken`)
@@ -433,6 +434,58 @@ await part('an answer to what was answered already', async () => {
   ok(/didn't take/.test(await f.p.locator('.gc-said').innerText()) && await f.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).count() === 1, `${which}: an answer that didn't take is still said in red, and stays`)
   await shot(f.p, `${which}-smart-card-not-taken`)
   await f.ctx.close()
+})
+
+// An answer's button isn't taken for a moment after it comes or moves (a press then was meant for what was
+// there before): it doesn't look ready either, and is taken as soon as it does.
+await part('pressed too soon', async () => {
+  // Yes comes on a card that's open, and is clicked in its page once it has been there each of these ms (the
+  // second and later ones as the browser counts a double click's). frames: how long it has been where it is, and
+  // how it looks, at each. Again, on a Mac too busy to click when it's meant to.
+  const come = async (at) => {
+    for (let left = 6; ; left--) {
+      const c = await cardPage('push', { closed: true })
+      c.state({ ...STATES.push, needs: needsOf() })
+      await c.open()
+      await settled(c.p)
+      await c.p.evaluate((at) => {
+        const w = window.__yes = { frames: [], ages: [] }
+        let y = null, since = 0
+        const f = () => {
+          const e = [...document.querySelectorAll('.gc-need.open .btn')].find((x) => x.textContent === 'Yes'), n = performance.now()
+          if (e) {
+            const top = e.getBoundingClientRect().top
+            if (y === null || Math.abs(top - y) > 1) { y = top; since = n }
+            w.frames.push([Math.round(n - since), +getComputedStyle(e).opacity])
+            if (w.ages.length < at.length && n - since >= at[w.ages.length]) { w.ages.push(Math.round(n - since)); e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: w.ages.length })) }
+          }
+          requestAnimationFrame(f)
+        }
+        f()
+      }, at)
+      c.state(STATES.push)
+      const ages = await until(() => c.p.evaluate((n) => window.__yes.ages.length === n && window.__yes.ages, at.length), 15000, 50)
+      if (left <= 1 || ages?.every((x, i) => x < at[i] + 90)) return { ...c, ages, frames: () => c.p.evaluate(() => window.__yes.frames) }
+      await c.ctx.close()
+    }
+  }
+  const c = await come([60])
+  await c.p.waitForTimeout(900)
+  const frames = await c.frames()
+  ok(!posts(c.asked).length, `${which}: a click on a Yes that has only just come isn't taken`, { ages: c.ages, sent: posts(c.asked) })
+  ok(frames.some(([n]) => n < 400) && frames.every(([n, o]) => n >= 400 || o < 0.6) && frames.at(-1)[1] === 1, `${which}: and it never looks ready before it is`, frames.filter(([n, o], i) => i < 3 || (n < 400 && o >= 0.6)).slice(0, 8))
+  await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: once it does, it's taken`, posts(c.asked))
+  await c.ctx.close()
+  const d = await come([60, 200])
+  await d.p.waitForTimeout(700)
+  ok(!posts(d.asked).length, `${which}: nor is a double click's second`, { ages: d.ages, sent: posts(d.asked) })
+  await d.ctx.close()
+  // Pressed again, as one is that seems not to have heard, before the browser counts from one again.
+  const m = await come([60, 300, 650])
+  await m.p.waitForTimeout(700)
+  ok(posts(m.asked).length === 1, `${which}: pressed again once it's ready, it's taken, once`, { ages: m.ages, sent: posts(m.asked) })
+  await m.ctx.close()
 })
 
 await part('blank lines in what a Yes is for', async () => {
@@ -1006,7 +1059,8 @@ await part('on a phone', async () => {
     ok(await c.p.locator('.topbar').locator('.needs-chip, .rec-pill, .focus-btn, .sound-btn').count() === 0, 'and the bar has no other chip for it')
     await c.open()
     ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')) && (await c.btn.getAttribute('aria-expanded')) === 'true', 'the card has the focus, not one of its buttons')
-    await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+    // (As a person would: once it looks ready. On a slow computer it has only just come, and isn't.)
+    await c.p.locator('.gc-need.open .gc-acts:not([data-wait]) .btn', { hasText: 'Yes' }).tap()
     ok(!!(await until(() => posts(c.asked).some(([, u, x]) => u === '/api/needs-you/answer' && x.paneId === 'p1' && x.n === '1'), 3000, 50)), 'Yes is taken here too', posts(c.asked))
     await c.p.locator('.gc-head', { hasText: 'Needs You' }).click()
     ok(!!(await until(async () => await c.p.locator('.ny-panel.phone').isVisible() && !(await c.box.count()), 8000)), 'its heading opens Needs You, and the card closes')

@@ -154,8 +154,8 @@ function LiveQuestion({ it, onDone }) { // (onDone: once it's answered; with wha
   // (One that lets something happen is answered here only under all of what it's about.)
   const some = lets(q) && (q.roles ? leftOut(q.context) || hasUnseen(q.context) : !q.shows?.all)
   if (!q || some) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
-  const send = async (steps, picked) => {
-    if (!still.ok()) return
+  const send = (steps, picked) => (still.ok() ? answer(steps, picked) : false) // (false: not taken yet)
+  const answer = async (steps, picked) => {
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     const expect = expectOf(q, steps)
@@ -357,11 +357,11 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
       {problem?.key === key && <p className="ny-problem" role="alert"><Icon name="alert" size={12} />{problem.text}</p>}
       <div className="ny-acts" ref={still.ref}>
         {h.how === 'pick' && it.answers.map((o, i) => (
-          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy || (!read && !isNo(o))} onClick={still.hold(() => answer(o))}>{o.title}</button>
+          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy || (!read && !isNo(o))} {...still.press(() => answer(o))}>{o.title}</button>
         ))}
         {h.how === 'open' && h.cut && <button type="button" className="btn small primary" onClick={() => onOpen(it, 'read')}>{t('Open to Read It All')}</button>}
-        {h.no && <button type="button" className="btn small" disabled={busy} onClick={still.hold(() => answer(h.no))}>{h.no.title}</button>}
-        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={still.hold(again)}>{busy ? t('Trying…') : t('Try Again')}</button>}
+        {h.no && <button type="button" className="btn small" disabled={busy} {...still.press(() => answer(h.no))}>{h.no.title}</button>}
+        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} {...still.press(again)}>{busy ? t('Trying…') : t('Try Again')}</button>}
         {!off && isAsk(it) && it.qid && !it.old && !h.cut && !a.cloud && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}

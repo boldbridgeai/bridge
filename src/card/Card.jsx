@@ -104,7 +104,7 @@ function NeedOpen({ it, act }) {
   const own = useRef(null)
   const tall = useRef(0)
   useLayoutEffect(() => { if (!it.over) tall.current = own.current?.offsetHeight || 0 })
-  const { ref, hold } = useStill(key)
+  const { ref, press } = useStill(key)
   const [text, setText] = useState('')
   const [seen, setSeen] = useState(null) // what has been on show to its end
   const how = howTo(it)
@@ -141,14 +141,14 @@ function NeedOpen({ it, act }) {
       {h.how === 'off' && <p className="gc-hint">{t('It can be answered once {name} is back.', { name: it.device })}</p>}
       {h.how === 'pick' && (
         <div className="gc-acts" ref={ref}>
-          {it.answers.map((o, i) => <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={!read && !isNo(o)} onClick={hold(() => act.answer(it, o))}>{o.title}</button>)}
+          {it.answers.map((o, i) => <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={!read && !isNo(o)} {...press(() => act.answer(it, o))}>{o.title}</button>)}
         </div>
       )}
       {(h.how === 'open' || h.how === 'again') && (
         <div className="gc-acts" ref={ref}>
-          {h.how === 'again' ? <button type="button" className="btn small primary" onClick={hold(() => act.again(it))}>{t('Try Again')}</button>
+          {h.how === 'again' ? <button type="button" className="btn small primary" {...press(() => act.again(it))}>{t('Try Again')}</button>
             : <button type="button" className="btn small primary" onClick={() => (h.cut ? act.read(it) : act.need(it))}>{it.type === 'signin' ? t('Sign In…') : h.cut ? t('Open to Read It All') : t('Open to Answer')}</button>}
-          {h.no && <button type="button" className="btn small" onClick={hold(() => act.answer(it, h.no))}>{h.no.title}</button>}
+          {h.no && <button type="button" className="btn small" {...press(() => act.answer(it, h.no))}>{h.no.title}</button>}
         </div>
       )}
       {h.how === 'reply' && (
@@ -316,16 +316,17 @@ function Pop({ items, label, className = '', children, button = 'gc-round quiet'
 // turned to Stop, stops nothing, and one meant for Stop, just as the recording ended, starts nothing.
 function Quick({ list }) {
   const on = list.find((q) => q.on)?.on || ''
-  const { ref, hold } = useStill(on)
+  const { ref, press } = useStill(on)
   const turned = useRef({ on, at: -SETTLE })
-  useLayoutEffect(() => { if (turned.current.on !== on) turned.current = { on, at: performance.now() } }, [on])
-  const start = (fn) => () => { if (performance.now() - turned.current.at >= SETTLE) fn() }
+  if (turned.current.on !== on) turned.current = { on, at: performance.now() }
+  const early = () => performance.now() - turned.current.at < SETTLE
+  const start = (fn) => ({ onClick: () => { if (!early()) fn() }, 'data-held': early() ? '' : undefined })
   return (
     <div className="gc-quick" role="group" aria-label={t('Quick Actions')} ref={ref}>
       {list.map((q) => {
         const face = <><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></>
         return q.menu ? <Pop key={q.id} items={q.menu} label={q.label} button="" className="gc-q">{face}</Pop>
-          : <button key={q.id} type="button" className={q.id === 'record' ? 'gc-q-rec' : undefined} onClick={q.on ? hold(q.run) : q.id === 'record' ? start(q.run) : q.run}>{face}</button>
+          : <button key={q.id} type="button" className={q.id === 'record' ? 'gc-q-rec' : undefined} {...(q.on ? press(q.run) : q.id === 'record' ? start(q.run) : { onClick: q.run })}>{face}</button>
       })}
     </div>
   )
