@@ -63,13 +63,25 @@ export const micId = `mic-${Math.random().toString(36).slice(2, 12)}`
 let telling = null
 // (One question to Talk is said too, held or tapped: a conversation on another device ends for it, talk.js newest. What
 // begins a conversation is told as one.)
-const tellMic = (on, what) => api('/dictation/listening', { method: 'POST', body: { id: micId, on, what } }).catch(() => {})
+// The question listened for now, or last: { id, at (when it began), off (when its microphone went off; 0: it hasn't) }.
+let one = null
+// (Not one that another window listens for.)
+export const question = () => (lent ? null : one)
+// ask: which one, and since when, as it's the computer that says which device has Talk (server/talk.js holds). n: which
+// of the things it has said is the newer (server/listening.js).
+let saidN = 0
+const tellMic = (on, what) => {
+  const q = what === 'talk' ? one : null
+  return api('/dictation/listening', { method: 'POST', body: { id: micId, on, what, n: ++saidN, ...(q ? { ask: q.id, ago: Date.now() - q.at } : {}) } }).then((r) => { if (on && r?.taken && q === one) onMoved?.(q.id) }, () => {})
+}
 const isTalk = () => st.target?.kind === 'talk' || !!st.target?.ask
 subs.add(() => {
   const on = (st.phase === 'opening' || st.phase === 'listening') && (!isTalk() || (!st.target?.auto && (st.mode === 'hold' || !st.target?.onFree)))
+  if (one) one.off = isTalk() && (st.phase === 'opening' || st.phase === 'listening') ? 0 : one.off || Date.now()
   if (on === !!telling) return
   clearInterval(telling)
   const what = isTalk() ? 'talk' : 'dictation'
+  if (on && isTalk()) one = { id: `ask-${Math.random().toString(36).slice(2, 12)}`, at: pressAt, off: 0 }
   telling = on ? setInterval(() => tellMic(true, what), 4000) : null
   tellMic(on, what)
 })
@@ -141,7 +153,8 @@ let keeper = null
 export function keepHere(k) { keeper = k; return () => { if (keeper === k) keeper = null } }
 // Talking to the Chief of Staff (voice/talk.js, { kind: 'talk' }): its own way to take the words.
 let talker = null
-export function registerTalk(fn) { talker = fn; return () => { if (talker === fn) talker = null } }
+let onMoved = null // (the computer says another device has Talk now: talk.js moved)
+export function registerTalk(fn, moved = null) { talker = fn; onMoved = moved; return () => { if (talker === fn) { talker = null; onMoved = null } } }
 // The agent an id is now ({ id, name }): the same one, or the one its conversation went on in after a
 // restart on another model or account; null when there's none any more (App.jsx, Solo.jsx).
 let agentAt = null

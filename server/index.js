@@ -2854,6 +2854,7 @@ app.post('/api/talk', wrap(async (req) => {
   const words = String(req.body?.text || '').trim().slice(0, 4000)
   if (!words) throw Object.assign(new Error('Nothing was said'), { status: 400 })
   return onlyOnce(cidOf(req), async () => {
+    if (!talkHere(req.body?.from)) throw talkMoved()
     const f = await fleetView()
     const mate = mainChief(f)
     const text = talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before))
@@ -2865,6 +2866,18 @@ app.post('/api/talk', wrap(async (req) => {
     return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
+// Talk is on one device at a time, the one it was started on last, and it's for this computer to say which (talk.js
+// holds): a page that hasn't heard yet that you talk somewhere else now would send on what that one hears too. from: the
+// conversation or the question it was said in, { id, page, ago, off } (talk.js, src/voice/talk.js).
+const idOfTalk = (id) => (/^[\w-]{6,64}$/.test(String(id || '')) ? String(id) : null)
+const pageOfTalk = (id) => String(id || '').slice(0, 64)
+function talkHere(from) {
+  const id = idOfTalk(from?.id)
+  if (!id) return true
+  talk.started(id, { ago: from.ago, page: pageOfTalk(from.page) })
+  return talk.holds(id, from.off)
+}
+const talkMoved = () => Object.assign(new Error('You started talking somewhere else, so this wasn\'t sent on.'), { status: 410, code: 'taken' })
 // A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
 // opens, and let go of as it ends. What they can't answer the page sends on, by the route above.
 const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
@@ -2874,11 +2887,11 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); hearNow(); return { ok: true } }
   if (!mayConverse(req)) throw notHere()
   talk.open()
-  const n = talk.conversation(id, true, req.body?.first === true)
+  const n = talk.conversation(id, true, req.body?.first === true, { ago: req.body?.ago, page: pageOfTalk(req.body?.page) })
   hearNow()
   saidNames().catch(() => {})
   const f = await fleetView()
-  return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n }
+  return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n, ...(talk.holds(id) ? {} : { taken: true }) }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
 // Whether this device may have a conversation: at this computer, where the page and Bridge AI are on one machine. A phone
@@ -2922,6 +2935,7 @@ app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4
     talkPage(req)
     if (!mayConverse(req)) throw notHere()
     const conv = talkConv(req)
+    if (!talk.holds(conv)) throw talkMoved()
     const { head, sound } = readAsk(req.body)
     const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before, chief: mainChief(f) }) } })
     if (r.missing) return res.status(409).json({ code: 'missing', have: r.have })
@@ -2952,6 +2966,8 @@ app.get('/api/talk', wrap(async (req) => {
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
   const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  // (conv, ask: what it listens for, if it does. Another device has Talk now: its page may not have heard.)
+  if (!talk.holds(String(req.query.conv || req.query.ask || ''))) out.taken = true
   // (None open, and none could be started for what you'd say: said before you say it.)
   if (!mate && req.query.open === '1') { const cant = await chiefKind().then(() => null, (e) => e.message); if (cant) out.cant = cant }
   const since = Number(req.query.since) || 0
@@ -4605,7 +4621,18 @@ app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: re
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
 // A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
-app.post('/api/dictation/listening', wrap((req) => { talkPage(req); const is = listening.dictating(req.body?.id, req.body?.on === true, req.body?.what); hearNow(); return { listening: is } }))
+// (ask, ago: the question to Talk that it listens for, and how long it has. Another device has Talk since: it's told.
+// n: listening.js.)
+app.post('/api/dictation/listening', wrap((req) => {
+  talkPage(req)
+  const { id, what, ago, n } = req.body || {}
+  const ask = what === 'talk' ? idOfTalk(req.body.ask) : null
+  const from = req.body?.on === true && ask ? talk.started(ask, { ago, page: pageOfTalk(id) }) : 0
+  const has = !from || talk.holds(ask)
+  const is = listening.dictating(id, req.body?.on === true && has, what, { from, n: Number(n) || 0 })
+  hearNow()
+  return { listening: is, ...(has ? {} : { taken: true }) }
+}))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }

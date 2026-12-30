@@ -165,6 +165,45 @@ await part('a send waits till it\'s said', async () => {
   talk.conversation('conv-b', true, true)
   ok(talk.talking() === null, 'one that\'s over isn\'t opened again by what it had asked before')
 })
+// Which device has Talk is the computer's to say, however late it hears of one, or a page does.
+await part('which device has Talk', async () => {
+  const { makeTalk } = await import('../../server/talk.js')
+  const { makeListening } = await import('../../server/listening.js')
+  let at = 100_000
+  const talk = makeTalk({ now: () => at })
+  const conv = (id, ago, page) => talk.conversation(id, true, true, { ago, page })
+  conv('conv-a', 0, 'page-a')
+  ok(talk.holds('conv-a') && talk.holds('conv-of-an-older-page') && talk.holds(''), 'the only one has it, and a page from before goes on as it did')
+  at += 5000
+  talk.started('ask-b', { ago: 1000, page: 'page-b' })
+  ok(!talk.holds('conv-a') && talk.holds('ask-b') && talk.talking() === null, 'a question begun since on another device: that one has it, and the conversation no longer', [talk.holds('conv-a'), talk.holds('ask-b'), talk.talking()])
+  ok(talk.started('ask-b', { ago: 0, page: 'page-b' }) === 104_000, 'since it began, whatever it says later', talk.started('ask-b'))
+  conv('conv-c', 4500, 'page-c')
+  ok(!talk.holds('conv-c') && talk.holds('ask-b') && talk.talking() === null, 'one begun before it that the computer hears of only now doesn\'t take it', [talk.holds('conv-c'), talk.holds('ask-b'), talk.talking()])
+  talk.started('ask-b2', { page: 'page-b' })
+  ok(talk.holds('ask-b'), 'the next question on the same device takes nothing from the last')
+  at += 3000
+  conv('conv-d', 0, 'page-a')
+  ok(!talk.holds('ask-b2') && !talk.holds('ask-b2', 0) && talk.holds('ask-b2', 500) && talk.talking()?.id === 'conv-d', 'a question whose microphone went off before the next began was only on its way: it goes', [talk.holds('ask-b2'), talk.holds('ask-b2', 500), talk.talking()])
+  talk.conversation('conv-d', false)
+  ok(!talk.holds('ask-b2') && !talk.holds('conv-a'), 'that one over: it doesn\'t go back to those from before')
+  // Bridge AI started again while both are open: each says since when.
+  const anew = makeTalk({ now: () => at })
+  anew.conversation('conv-e', true, false, { ago: 2000, page: 'page-e' })
+  anew.conversation('conv-a', true, false, { ago: 9000, page: 'page-a' })
+  ok(anew.holds('conv-e') && !anew.holds('conv-a') && anew.talking()?.id === 'conv-e', 'Bridge AI started again: the one begun last still has it', [anew.talking(), anew.holds('conv-a')])
+  // Every page is told of another question, though one was listened for already.
+  const told = []
+  const l = makeListening({ changed: () => told.push(l.by()), now: () => at })
+  l.dictating('mic-page-b', true, 'talk', { from: 104_000, n: 1 })
+  l.dictating('mic-page-b', true, 'talk', { from: 104_000, n: 2 })
+  l.dictating('mic-page-e', true, 'talk', { from: 108_000, n: 1 })
+  ok(told.join() === 'mic-page-b,mic-page-e' && l.since() === 108_000, 'a question on one device after another\'s: every page is told of it, once', [told, l.since()])
+  l.dictating('mic-page-b', false, 'talk', { n: 3 })
+  l.dictating('mic-page-e', false, 'talk', { n: 3 })
+  l.dictating('mic-page-e', true, 'talk', { from: 108_000, n: 2 })
+  ok(l.now() === null, 'what a page said first, getting here last: old news', [l.now(), l.by()])
+})
 // Quick answers go only where the Chief of Staff's own do.
 await part('quick answers follow the Chief of Staff', async () => {
   const slow = path.join(OUT, 'kits', 'talk-converse-slow.sh')
@@ -1114,6 +1153,92 @@ try {
     await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2500)
     ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended', 'said then, it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
     await A.close(); await B.close()
+  })
+  // One whose page is slow, or out of touch, doesn't know yet that you talk on another device, and its microphone is still
+  // on: what both hear goes once, from the one you pressed last, and the other is told so as soon as it asks anything.
+  await part('a page that hears late that Talk moved on', async () => {
+    const one = (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) })
+    // held.feed: what the computer sends this page by itself waits. held.asks: so does what it asks, but for the words.
+    const late = async (ctx, held) => {
+      await ctx.addInitScript(() => {
+        const add = EventSource.prototype.addEventListener
+        const waits = []
+        window.__feed = (held) => { window.__feedHeld = held; if (!held) for (const f of waits.splice(0)) f() }
+        EventSource.prototype.addEventListener = function (k, f, ...o) { return add.call(this, k, (e) => { if (window.__feedHeld) waits.push(() => f(e)); else f(e) }, ...o) }
+      })
+      const wait = async (r) => { await until(() => !held.asks, 60_000, 50); await r.fallback() }
+      await ctx.route(/\/api\/talk\?/, wait)
+      await ctx.route('**/api/dictation/listening', async (r) => { if (held.on && r.request().postDataJSON().on === true) await sleep(held.on); return wait(r) })
+      await ctx.route(/\/api\/talk\/quick\//, async (r) => { if (!held.place) return r.fallback(); const x = await r.fetch(); await sleep(held.place); return r.fulfill({ response: x }) })
+    }
+    const heldA = {}, heldB = {}
+    const road = await makeRoad(kit.url)
+    const A = await open({ name: 'the computer, late to hear', road, also: (ctx) => late(ctx, heldA) })
+    const B = await open({ name: 'the phone, late to hear', phone: true, also: async (ctx) => { await one(ctx); await late(ctx, heldB) } })
+    const hold = async (T, held, how = {}) => { held.asks = !!how.asks; await T.p.evaluate((x) => window.__feed(x), !!how.feed) }
+    const aloud = (T) => T.voice.asked || []
+    const mics = (T) => T.p.evaluate(() => window.__talk.micsOn())
+    const says = (T) => T.p.locator('.talk-card, .pt, .talkp').first().innerText({ timeout: 1000 }).catch(() => '')
+    const both = async (words) => { const [x] = await Promise.all([B.say(words), A.say(words)]); await sleep(Math.max(0, x.to - await B.now()) + 300) }
+    const again = async () => { await A.p.locator('.talk-card .talk-x').click({ timeout: 1000 }).catch(() => {}); return A.tap() }
+    const press = async () => { await B.talk.tap(); return until(async () => await mics(B) === 1, 8000, 20) }
+
+    // The tap that begins a conversation is listened to as a question first, and that it is gets to the computer after
+    // that it no longer is; or the answer that says when this one began comes late: the phone listens by then.
+    for (const [how, slow] of [['its tap, heard of late', { on: 800 }], ['its own place, known late', { place: 3000 }]]) {
+      Object.assign(heldA, slow)
+      ok(await again(), `${how}: a conversation at the computer`, await A.state())
+      if (slow.on) await sleep(3500) // (every page has been told of it by then, and there's nothing else to tell)
+      await press()
+      const t0 = Date.now()
+      ok(!!(await A.is('ended', 5000)) && await mics(A) === 0 && await mics(B) === 1, `${how}: told of the phone all the same, it stops (${Date.now() - t0} ms)`, [await A.state(), await mics(A), await mics(B)])
+      Object.assign(heldA, { on: 0, place: 0 })
+      await B.talk.tap(); await sleep(1500) // (nothing said: nothing asked)
+    }
+
+    for (const [how, held] of [['nothing it\'s sent gets there', { feed: true }], ['nor an answer to how it\'s going', { feed: true, asks: true }]]) {
+      ok(await again(), `${how}: a conversation at the computer`, await A.state())
+      await hold(A, heldA, held)
+      await press()
+      const c0 = chiefGot().length, a0 = aloud(A).length, b0 = aloud(B).length
+      if (held.asks) { await sleep(1500); ok(await A.state() === 'listening' && await mics(A) === 1, `${how}: it still listens, with the phone listening too`, [await A.state(), await mics(A)]) }
+      await both('tell the payments agent to add a note')
+      await B.talk.tap()
+      ok(!!(await until(() => aloud(B).slice(b0).includes('Noted.'), 14000, 50)), `${how}: what both heard is answered on the phone`, [aloud(B).slice(b0), aloud(A).slice(a0)])
+      ok(await mics(A) === 0 && await A.state() === 'ended' && /started talking somewhere else/.test(await says(A)), 'the computer\'s microphone is off, and its card says why', [await mics(A), await A.state(), await says(A)])
+      await sleep(2500)
+      ok(chiefGot().length === c0 + 1, 'and the Chief of Staff got it once', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
+      ok(!aloud(A).slice(a0).some((x) => /^(Noted|Sending|I'm finishing)/.test(x)), 'the computer reads nothing of it', aloud(A).slice(a0))
+      await hold(A, heldA)
+    }
+
+    // The other way round: the phone doesn't hear that Talk was pressed at the computer while it listened.
+    await sleep(500)
+    await press()
+    await hold(B, heldB, { feed: true, asks: true })
+    await sleep(300)
+    await again()
+    ok(await A.state() === 'listening' && await mics(B) === 1, 'the phone out of touch as Talk is pressed at the computer: both listen', [await A.state(), await mics(B)])
+    const c1 = chiefGot().length, b1 = aloud(B).length
+    await both('tell the payments agent to look at the header')
+    await B.talk.tap()
+    ok(!!(await until(async () => /started talking somewhere else/.test(await says(B)), 9000, 50)) && await mics(B) === 0, 'let go there: the phone says Talk is somewhere else now', [await says(B), await mics(B)])
+    await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2000)
+    ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended' && await mics(A) === 1, 'it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
+    await hold(B, heldB)
+
+    // Out of touch for a moment, and it still has Talk: it goes on, and what's said meanwhile goes once it's back.
+    await A.is('listening', 9000)
+    const c2 = chiefGot().length
+    road.cut()
+    const x = await A.say('tell the payments agent to run the tests')
+    await sleep(Math.max(0, x.to - await A.now()) + 1500)
+    ok(chiefGot().length === c2, 'the computer\'s page out of touch: nothing has gone yet')
+    road.back()
+    ok(!!(await until(() => chiefGot().length === c2 + 1, 14000, 50)) && await mics(A) === 1, 'back again, it still has Talk: what was said goes, and it goes on listening', [chiefGot().length - c2, await A.state(), await mics(A)])
+    await sleep(1500)
+    ok(chiefGot().length === c2 + 1, 'once')
+    await A.close(); await B.close(); road.close()
   })
   // Tapped on a phone before it has the settings: the computer opens no conversation for it, and nothing keeps listening.
   await part('refused a conversation', async () => {
