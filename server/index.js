@@ -2742,6 +2742,19 @@ function onlyOnce(cid, fn) {
   return answering.get(cid)
 }
 const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null)
+// The pane an agent is in now, for a page that still has the one it was in before it was started again.
+// (Not one that's another agent's by now: herdr numbers its panes anew.)
+async function nowIn(pane) {
+  for (let i = 0; i < 9 && replaced.has(pane) && !await findAgent(pane).catch(() => null); i++) pane = replaced.get(pane).to
+  return pane
+}
+// One that isn't there any more: a message to it is refused, and back in the box it was written in, never
+// held for nobody. (Not while it's being started again, or Bridge AI is still finding its agents.)
+async function notClosed(pane) {
+  const back = await Promise.race([terminalsBack().then(() => true), new Promise((r) => setTimeout(r, 50, false))])
+  const f = back ? await fleetView().catch(() => null) : null
+  if (f && !f.down && ![...f.agents, ...(f.tabs || []).flatMap((t) => t.panes || [])].some((a) => a.paneId === pane)) throw Object.assign(new Error('That agent is closed.'), { status: 404, code: 'closed' })
+}
 // Held for later, in the order sent: behind messages still waiting for this agent, and while it
 // works (it would fold what's typed in now into one message with whatever else comes, or take it
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
@@ -2764,13 +2777,14 @@ const holdFor = (paneId, agent, text) => {
 app.post('/api/agents/:pane/prompt', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty prompt')
-  const pane = req.params.pane
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
+    const pane = await nowIn(req.params.pane)
     // (@screen in it, from a person: what that gives, checked now; refused, nothing is sent.)
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
+      if (!agent) await notClosed(pane)
       const why = holdFor(pane, agent, text)
       if (!why) return { agent, r: await sendPrompt(pane, text, agent, cid, want) }
       const item = queue.add(pane, text, { cid, asks: !!want })
@@ -3148,14 +3162,17 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   if (!text) throw new Error('Empty message')
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
-    const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
-    if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
-    const item = queue.add(req.params.pane, text, { cid, asks: !!want })
+    const pane = await nowIn(req.params.pane)
+    const want = await screenUse.claim(req, pane, text, screenNonce(req))
+    const there = await findAgent(pane).catch(() => null)
+    if (there?.cantReopen) throw new Error(rt.NOT_BACK)
+    if (!there) await notClosed(pane)
+    const item = queue.add(pane, text, { cid, asks: !!want })
     screenUse.hold(item.id, want)
-    if (byChief(req)) insights.noteSent(req.params.pane, text, { mine: false })
+    if (byChief(req)) insights.noteSent(pane, text, { mine: false })
     pushFleet()
-    if (req.body?.typed) { youDid(req, 'messages', text); findAgent(req.params.pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
-    return { ...item, queued: true, position: queue.placeOf(req.params.pane, item.id) }
+    if (req.body?.typed) { youDid(req, 'messages', text); findAgent(pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
+    return { ...item, queued: true, position: queue.placeOf(pane, item.id) }
   })
 }))
 // When a message in an agent's chat went in, by its log (ms, 0 when that can't be told): the last there
@@ -3219,12 +3236,13 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
 app.post('/api/agents/:pane/steer', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty message')
-  const pane = req.params.pane
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
+    const pane = await nowIn(req.params.pane)
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
+      if (!agent) await notClosed(pane)
       if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
       if (agent && !agent.reopening && !atQuestion(agent) && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
       const item = queue.add(pane, text, { now: true, cid, asks: !!want })
@@ -3625,6 +3643,7 @@ app.post('/api/tabs/:tab/move', wrap(async (req) => {
   const space = String(newSpace || '').trim()
   if (space || workspaceId) {
     const out = await rt.moveTabToSpace(req.params.tab, { workspaceId: workspaceId ? String(workspaceId) : null, newSpace: space || null, index: index ?? undefined })
+    for (const [from, to] of Object.entries(out?.moved || {})) queue.follow(from, to) // (what's held for each)
     pushFleet()
     return out
   }
@@ -3725,6 +3744,9 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const model = forLaunch(kind, sessionId) // the model you last picked for it, if any
   const fresh = written({ kind, sessionId, cwd: dir }) === false
   const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
+  // (Closed a moment ago, and open again, Undo say: what was still held for it is its own.)
+  const was = archive.all().find((x) => x.sessionId === sessionId)?.oldPaneId
+  if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId)
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -3795,6 +3817,7 @@ async function restartAgent(a, o = {}) {
       multiSubagent.movePane(a.paneId, out.paneId)
       replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
       pruneReplaced()
+      queue.follow(a.paneId, out.paneId) // (what's held for it)
     }
   } finally {
     restarting.delete(a.paneId)
@@ -4375,8 +4398,12 @@ async function lookAtFleet() {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
+      const held = queue.changes()
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      // (One queued as its agents' screens were read isn't in what was read before that: shown that, every
+      // window had it gone until the next look.)
+      else if (queue.changes() !== held) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f

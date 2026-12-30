@@ -1337,7 +1337,6 @@ function App() {
     openAgent(pane)
     try { await sendNow(pane, running ? 'prompt' : 'queue', text, undefined, { typed: 'new' }).sent } catch (e) {
       backInBox({ pane, text })
-      window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
       window.alert(t("Couldn't send it to your Chief of Staff: {why}. It's in its message box.", { why: String(e.message || '').replace(/\.$/, '') }))
     }
   }

@@ -513,7 +513,7 @@ function QueuedMsg({ q, agent, actions, next = false }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why === MAY_ASK && !isWorking(agent) ? t('Held: {name} may be asking you something. Look in the Terminal tab.', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : q.quiet ? t('No answer from your computer yet. It\'s kept here until there is one.') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why === MAY_ASK && !isWorking(agent) ? t('Held: {name} may be asking you something. Look in the Terminal tab.', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
@@ -758,7 +758,9 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   // Held by your computer, and the ones on their way to be.
   const known = new Set([...queued, ...delivered].flatMap((q) => [q.id, q.cid]).filter(Boolean))
   const toHold = going.filter((x) => toBeHeld(x) && !known.has(x.cid) && !known.has(x.answer?.id))
-  const held = [...queued, ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, waiting: x.waiting }))]
+  // (One behind another your computer hasn't answered for yet waits for that too.)
+  const stuckAt = toHold.find((x) => !x.answer && (x.waiting || x.quiet))
+  const held = [...queued, ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, ...(x.answer ? {} : { waiting: stuckAt?.waiting, quiet: stuckAt?.quiet }) }))]
   const sentNow = delivered.filter((d) => !past(d.text, d.at) && !inChat(d.text, d.at))
   // Sent from the phone while your computer was offline: once delivered and in the chat, the
   // message there says so instead.
@@ -880,6 +882,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div key={p.cid} className="msg user pending">
             <div className="msg-text"><UserText text={p.text} paneId={agent.paneId} /></div>
             <div className="msg-time">{p.waiting ? t('Waiting for the connection to your computer…')
+              : p.quiet && !p.answer ? t('No answer from your computer yet. It\'s kept here until there is one.')
               : typedIn(p) && behind ? t('Sent')
               : typedIn(p) && isWorking(agent) && (p.way === 'steer' || Date.now() - p.at > 10000) ? t('Sent. It shows here once the agent takes it in.')
               : typedIn(p) && Date.now() - p.at > 30000 ? <span className="warn-text">{t("Sent, but not in the agent's chat yet. Check the Terminal tab before you send it again.")}</span>
