@@ -1382,6 +1382,8 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
+  // (A question's card answered: its agent may ask the next thing in the same wait, once it has drawn it.)
+  if (expect) for (const ms of [800, 2500]) setTimeout(() => { waiting.again(req.params.pane); sayWaits() }, ms)
   if (!want) return { ok: true }
   const known = typeof want.known === 'string' ? want.known : ''
   const until = Date.now() + 250

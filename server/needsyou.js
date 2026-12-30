@@ -207,6 +207,8 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   }
   const items = () => look().then((x) => x.items)
   const forget = () => { gen++; last = { at: 0, said: null, p: null } }
+  // Answered some other way (in its Chat): what it asks now is read again, not kept from before.
+  const again = (paneId) => { for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k); forget() }
 
   // An answer from the inbox: one of the question's simple answers, typed if it still asks that.
   // A cloud agent's call or plan is allowed with its own provider (cloud.js).
@@ -215,9 +217,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (!paneId || !qid || n == null) return { ok: false, why: 'changed' }
     const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n), shown: typeof had === 'string' ? had : null })
     if (r.ok && seq != null) answered.set(`${paneId}@${Number(seq)}`, String(qid))
-    // (What it asks now is read again, not kept from before: it may ask the next thing already.)
-    for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k)
-    forget()
+    again(paneId) // (it may ask the next thing already)
     return r
   }
   // Cleared: finished work you've looked at, or a failed run you've dealt with. It comes back
@@ -229,5 +229,5 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     return () => { forget(); kept.cleared = kept.cleared.filter((x) => x !== k); save() }
   }
   const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
-  return { items, look, answer, clear, forget, isCleared }
+  return { items, look, again, answer, clear, forget, isCleared }
 }

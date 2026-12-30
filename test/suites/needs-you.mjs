@@ -513,10 +513,15 @@ try {
     const { parseScreen, expectOf } = await import('../../src/components/questionParse.js')
     const at = `/${encodeURIComponent(next.paneId)}`
     const press = { steps: [{ keys: ['1'] }], expect: expectOf(parseScreen((await a.api(`/agents${at}/screen?lines=60`)).ansi), []) }
+    // (The top bar looks each second, and what an agent asks is kept a few.)
+    await until(async () => (await a.api('/needs-you')).items.some((i) => i.paneId === next.paneId && /npm run deploy/.test(i.whole)), 10000, 100)
     const one1 = await a.api(`/panes${at}/input`, press)
     await until(async () => /npm run lint/.test((await a.api(`/agents${at}/screen?lines=60`)).ansi), 5000, 50)
+    const told = Date.now()
     const two2 = await a.api(`/panes${at}/input`, press)
     ok(one1.ok === true && two2.changed === true && typed() === 'npm test,npm run deploy', 'nor from the agent\'s own card', { one1, two2, typed: typed() })
+    const third = await until(async () => (await a.api('/needs-you')).items.find((i) => i.paneId === next.paneId && /npm run lint/.test(i.whole)), 10000, 100)
+    ok(third?.seq === first.seq && Date.now() - told < 3500, 'answered on its own card, the next one is in the inbox in a moment', { ms: Date.now() - told, third: third?.whole })
     const tab = (await a.api('/fleet')).tabs.find((t) => t.panes.some((x) => x.paneId === next.paneId)).tabId
     await a.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
     await until(async () => !(await a.api('/needs-you')).items.some((i) => i.paneId === next.paneId), 10000, 200)
