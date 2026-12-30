@@ -607,7 +607,8 @@ export function list({ for: forId = null } = {}) {
       ...(!(m.state === 'linked' && l?.session) && !m.norelay && l?.error && l.error === l.unreachable?.text ? { unreachable: { host: l.unreachable.host, detail: l.unreachable.detail } } : {}),
       counts: s?.counts || {}, agents: s?.agents || [],
       // What waits on you there (null from a Bridge AI too old to say), and when it last said.
-      needs: s?.needs || null, at: s?.at ? new Date(s.at).toISOString() : null,
+      // unsure: what isn't there may still wait on you (or it's from before it could say).
+      needs: s?.needs || null, unsure: s?.unsure !== false, at: s?.at ? new Date(s.at).toISOString() : null,
       // Everything Home lists from there (null unless Home asked, or from a Bridge AI too old to say).
       home: s?.home || null,
       // How many devices get its notifications (null from a Bridge AI too old to say).
@@ -1008,7 +1009,7 @@ async function refreshNow(m, asked = Date.now()) {
   if (m.waitIn) { const via = m.waitIn; delete m.waitIn; save(); onLinked(m, via) }
   if ((kept.get(m.id)?.asked || 0) > asked) return // a later one came first
   const before = kept.get(m.id)
-  keep(m.id, { asked, name: s.name, os: s.os, version: s.version, counts: s.counts || {}, agents: Array.isArray(s.agents) ? s.agents.slice(0, 40) : [], needs: Array.isArray(s.needs) ? s.needs.slice(0, 60) : null, home: Array.isArray(s.home) ? s.home.slice(0, 100) : null, about: s.about || null, systemName: s.systemName || null, notifies: Number.isFinite(s.notifies) ? s.notifies : null, keepOut: Array.isArray(s.keepOut) ? s.keepOut.filter((x) => typeof x === 'string').slice(0, 200) : [], letIn: Array.isArray(s.letIn) ? s.letIn.filter((x) => typeof x === 'string').slice(0, 500) : null, at: Date.now() })
+  keep(m.id, { asked, name: s.name, os: s.os, version: s.version, counts: s.counts || {}, agents: Array.isArray(s.agents) ? s.agents.slice(0, 40) : [], needs: Array.isArray(s.needs) ? s.needs.slice(0, 60) : null, unsure: s.unsure !== false, home: Array.isArray(s.home) ? s.home.slice(0, 100) : null, about: s.about || null, systemName: s.systemName || null, notifies: Number.isFinite(s.notifies) ? s.notifies : null, keepOut: Array.isArray(s.keepOut) ? s.keepOut.filter((x) => typeof x === 'string').slice(0, 200) : [], letIn: Array.isArray(s.letIn) ? s.letIn.filter((x) => typeof x === 'string').slice(0, 500) : null, at: Date.now() })
   if (s.name && s.name !== m.name) { m.name = String(s.name).slice(0, 60); save() }
   if (s.os !== m.os || s.version !== m.version) { m.os = s.os; m.version = s.version; save() }
   reachOf(m).catch(() => {})

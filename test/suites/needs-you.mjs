@@ -360,6 +360,18 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const later = [await waited([{}, { seq: 3 }], half, first), await waited([{}, { status: 'working' }], half, first)]
   ok(later.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'nor the very same question asked again in a new wait by the second look, or one it no longer waits on', later)
 
+  // A list that couldn't be made says so: what isn't in it isn't taken for answered.
+  {
+    let down = false, many = 1, back = false
+    const w = ny.make({ rt: { read: async () => first, fleet: async () => ({ agents: [a] }) }, fleet: async () => (down ? { down: true, agents: [] } : { agents: Array.from({ length: many }, (_, i) => ({ ...a, paneId: `m${i}`, seq: 1, ...(back && !i ? { status: 'working', reopening: true } : {}) })) }) })
+    const look = async () => { w.forget(); const x = await w.look?.(); return [x?.items.length, x?.unsure] }
+    const all = [await look()]
+    down = true; all.push(await look())
+    down = false; many = 61; all.push(await look())
+    many = 2; back = true; all.push(await look())
+    back = false; all.push(await look())
+    ok(JSON.stringify(all) === '[[1,false],[0,true],[60,true],[1,true],[2,false]]', "with herdr not answering, more waiting than the list has room for, or an agent still coming back, the list says it isn't sure of what it leaves out", all)
+  }
   notify.useRuntime(null)
 }
 
@@ -519,7 +531,7 @@ try {
   }, 40000, 500)
   const migrate = there?.items.find((i) => i.paneId === two.paneId && i.machine === desk.id)
   ok(migrate?.device === 'Desk' && migrate.online && migrate.whole === 'npm run migrate\nRun what it asked for' && migrate.agent.project === 'api-server', "Studio's inbox lists what waits on Desk, with the device and the project", migrate)
-  ok(there?.devices.map((d) => d.name).join() === 'Studio,Desk', 'and says which devices it heard from', there?.devices)
+  ok(there?.devices.map((d) => `${d.name} ${d.unsure}`).join() === 'Studio false,Desk false', 'and says which devices it heard from, and that each could say all that waits there', there?.devices)
   // Answered on Desk, through Studio (the inbox's way: /m/<id>/ reaches that device).
   const through = await fetch(`${a.url}/m/${desk.id}/api/needs-you/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paneId: migrate.paneId, seq: migrate.seq, qid: migrate.qid, n: '1', shown: migrate.whole }) }).then((r) => r.json())
   ok(through.ok === true && answers(c).some((x) => x.command === 'npm run migrate' && x.key === '1'), "answered from Studio, it's typed on Desk", { through, typed: answers(c) })
@@ -636,28 +648,40 @@ try {
     const all = [one(1, { about: 'npm test', whole: 'npm test', answers: yes }), one(2, { about: long, whole: long, answers: yes }), one(3, { about: 'node import.mjs', whole: null, answers: [yes[1]] }), one(4, { about: 'npm run lint', answers: yes, machine: desk.id, device: 'Desk' }),
       one(5, { text: 'Claude wants to use bash', about: 'bash', whole: null, answers: null, qid: null, agent: { title: 'Task 5', kind: 'cloud', cloud: 'Claude' } }),
       one(6, { text: 'Claude wants to use bash', about: 'bash\nnpm ci', whole: 'bash\nnpm ci', answers: [{ n: 'approve', title: 'Allow' }], qid: 'use_1', agent: { title: 'Task 6', kind: 'cloud', cloud: 'Claude' } })]
-    let items = all, down = false, reply = () => ({ ok: true })
+    let items = [], down = false, reply = () => ({ ok: true })
+    let unsure = true, look = null // (at first it can't say what waits here; look: what a look has, for one that takes a while)
     const sent = [], looks = []
     const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
       // This device's notifications from before: one still waiting, one that's answered, one just now (newer than
       // the list may be), and one that something finished.
-      await cx.addInitScript(() => {
+      await cx.addInitScript((desk) => {
         const at = Date.now() - 60_000
         window.__closed = []
-        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
+        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
         Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes, pushManager: { getSubscription: async () => null } }), register: async () => {}, addEventListener: () => {}, ready: new Promise(() => {}) } })
+      }, desk.id)
+      await cx.route(/\/api\/needs-you(\?|$)/, async (r) => {
+        const how = new URL(r.request().url()).search
+        looks.push(how)
+        if (down) return r.fulfill({ status: 502, json: { error: 'Not answering' } })
+        const list = look ? await look(how) : items
+        return r.fulfill({ json: { items: list, devices: [{ id: null, name: 'Studio', online: true, unsure }, { id: desk.id, name: 'Desk', online: true, unsure: true }] } }).catch(() => {})
       })
-      await cx.route(/\/api\/needs-you(\?|$)/, (r) => (looks.push(new URL(r.request().url()).search), down ? r.fulfill({ status: 502, json: { error: 'Not answering' } }) : r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] } })))
-      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: reply() }) })
+      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, async (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: await reply() }) })
     } })
     if (phone) await v.p.setViewportSize({ width: 390, height: 760 })
     const pn = v.p.locator('.ny-panel')
+    // herdr doesn't answer just then, so the list has nothing in it: nobody's word that it was answered.
+    await until(() => looks.length > 1, 20000, 100)
+    await v.p.waitForTimeout(700)
+    ok(!(await v.p.evaluate(() => window.__closed.length)), `${on}: a list that couldn't be made takes no notification away`, await v.p.evaluate(() => window.__closed))
+    items = all; unsure = false
     await v.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: {} })))
     await pn.locator('.ny-item').nth(5).waitFor({ timeout: 20000 })
     await v.p.waitForTimeout(700)
     const task = (n) => pn.locator('.ny-item', { hasText: `Task ${n}` })
-    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other`, await v.p.evaluate(() => window.__closed))
+    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
     const acts = async (n) => (await task(n).locator('.ny-acts button').allInnerTexts()).map((x) => x.trim()).filter(Boolean)
     const btn = (n, name) => task(n).locator('.ny-acts button', { hasText: name })
     ok(!(await btn(1, /^Yes$/).isDisabled()), `${on}: a short command, all on show: its Yes can be pressed`, await acts(1))

@@ -8006,13 +8006,13 @@ relay.whenRemoved((id, d) => { remote.deviceRemoved(id); push.forgetDevice(id); 
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).
 machines.useSummary(async ({ home: withHome = false } = {}) => {
   const f = await fleetView()
-  const needs = await waiting.items().catch(() => [])
+  const { items: needs, unsure } = await waiting.look().catch(() => ({ items: [], unsure: true }))
   // quiet: the agents waiting on you whose wait has gone quiet (shared/focus.js), not counted as
   // needing you in the devices menu.
   const quiet = needs.filter((i) => blocking(i) && isQuiet(i)).length
   // muted: an agent you muted here, and quietPhones: you're at this computer (with phones kept quiet
   // meanwhile), so your other computers don't pass what waits here on to their phones either.
-  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs: needs.map((i) => (notify.isMuted(i.paneId) ? { ...i, muted: true } : i)), notifies: push.devices().length, quietPhones: !cfg.notify?.phoneAtComputer && notify.atComputer(), ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
+  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs: needs.map((i) => (notify.isMuted(i.paneId) ? { ...i, muted: true } : i)), unsure, notifies: push.devices().length, quietPhones: !cfg.notify?.phoneAtComputer && notify.atComputer(), ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
 })
 // What newly waits on you on another of your computers reaches this computer's phones too, saying
 // which computer: a phone reaches your other computers through its own (Needs You shows every one),
@@ -8047,7 +8047,8 @@ app.get('/api/needs-you', wrap(async (req) => {
   const fresh = String(req.query.fresh || '')
   const heard = await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
   const name = relay.thisName()
-  const here = (await waiting.items()).map((i) => ({ ...i, machine: null, device: name, online: true }))
+  const own = await waiting.look()
+  const here = own.items.map((i) => ({ ...i, machine: null, device: name, online: true }))
   // (What a computer that keeps the asking device out said is left out for it: machines.js list.)
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
   const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs.map(asItem).filter(Boolean) : needsYou.fromAgents(m.agents))
@@ -8063,7 +8064,8 @@ app.get('/api/needs-you', wrap(async (req) => {
     ...(fresh ? { fresh: heard } : {}), // (whether that computer has said since)
     items: needsYou.order(all.filter((i) => one.has(`${i.machine || HERE}|${i.id}`))),
     onHome: needsOf({ items: more, pins }).by, pins,
-    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
+    // (unsure: what isn't listed of that computer may still be asked: pwa.js tidyNotes.)
+    devices: [{ id: null, name, online: true, unsure: own.unsure }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), unsure: m.unsure || !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     // What other apps ask of you through Bridge AI's MCP server, here: a change to keep or discard,
     // a message for an agent to send or not (outside.js).
     outside: outside.waiting().map((x) => ({ ...x, change: outsideView(x) })),

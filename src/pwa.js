@@ -104,14 +104,16 @@ export function reportPresence() {
 
 // This device's notifications that say an agent needs you, once it doesn't: gone as Bridge AI is open here
 // and has looked (data, at: useNeedsYou), so what's left in the list is what still waits. Not one that came
-// about when that look was made, which may be newer than it. (With Bridge AI closed here they stay until
+// about when that look was made, which may be newer than it, nor one of a computer that can't say just now
+// what waits there (unsure): only what it says is answered goes. (With Bridge AI closed here they stay until
 // tapped or cleared: a push that shows nothing isn't allowed on an iPhone.)
 export async function tidyNotes(data, at) {
   if (!data?.items || inDesktopApp() || embedded || machineId || !('serviceWorker' in navigator)) return
   const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null)
   const list = await reg?.getNotifications?.().catch(() => null)
   const waits = new Set(data.items.filter((i) => i.type !== 'review').map((i) => (i.machine ? `elsewhere-${i.machine}-${String(i.paneId || i.id).slice(0, 40)}` : `agent-${i.paneId}`)))
-  for (const n of list || []) if (n.data?.kind === 'needs-you' && /^(agent|elsewhere)-/.test(n.tag) && !waits.has(n.tag) && n.data.at < at - 10_000) n.close()
+  const sure = (data.devices || []).filter((d) => d.unsure === false).map((d) => (d.id ? `elsewhere-${d.id}-` : 'agent-'))
+  for (const n of list || []) if (n.data?.kind === 'needs-you' && sure.some((x) => n.tag.startsWith(x)) && !waits.has(n.tag) && n.data.at < at - 10_000) n.close()
 }
 
 export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
