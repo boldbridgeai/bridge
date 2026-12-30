@@ -21,6 +21,14 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     // Apple for its token each time, as Apple says to: it can change.
     func start() {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG && targetEnvironment(simulator)
+        // (-note <file>, for testing: the sealed bytes in it, shown as the extension would, eight seconds on.)
+        if let at = UserDefaults.standard.string(forKey: "note"), let b = try? String(contentsOfFile: at, encoding: .utf8) {
+            PushShown.make(b.trimmingCharacters(in: .whitespacesAndNewlines)) { c in
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 8, repeats: false)))
+            }
+        }
+        #endif
         guard !PushKeys.all().isEmpty else { return }
         Task { @MainActor in if await allowed() == .authorized { await refresh() } }
     }
@@ -197,7 +205,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     private struct Told { let relay: String; let url: String; let buttons: [PushNote.Button] }
     private func told(_ n: UNNotification) -> Told? {
         let info = n.request.content.userInfo
-        guard n.request.trigger is UNPushNotificationTrigger else { return (info["relay"] as? String).map { Told(relay: $0, url: info["url"] as? String ?? "/", buttons: []) } }
+        if info["b"] == nil, !(n.request.trigger is UNPushNotificationTrigger) { return (info["relay"] as? String).map { Told(relay: $0, url: info["url"] as? String ?? "/", buttons: []) } }
         guard let sealed = (info["b"] as? String).flatMap({ Data(base64url: $0) }), let (note, from) = PushKeys.open(sealed) else { return nil }
         return Told(relay: from.relay, url: note.url, buttons: note.buttons)
     }

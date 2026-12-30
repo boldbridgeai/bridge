@@ -254,7 +254,9 @@ page and the app say to each other), and the phone opens it.
   `./gradlew testDebugUnitTest` opens the sealed messages with Android's code.
 - In the Simulator, Apple's servers aren't reached for an unsigned app. A debug build launched with
   `-push <address>` makes its addresses with a notification service run on the Mac, and
-  `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent.
+  `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent, but
+  the Simulator never hands a made-up push to the extension, so it shows unopened. Launched with
+  `-note <file>`, a debug build shows the sealed bytes in that file as the extension would, eight seconds on.
   On an Android emulator a debug build shows one with no Firebase, once a computer is paired:
   `adb shell am broadcast -n dev.bridgeai.phone/.NoteNow --es priv … --es pub … --es auth … --es sealed …`,
   with values from `test/fixtures/push-vectors.json`.

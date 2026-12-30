@@ -68,8 +68,8 @@ the same JSON a browser gets:
   else open the app at `url`. It works once, for ten minutes, while the agent still asks that. One
   that isn't `safe` lets something happen, so the phone has to be unlocked for it.
 - With the app open in front, showing that computer: nothing (it's on the screen already).
-- One that can't be opened says "Open Bridge AI to see what's new", never the words it came with, and
-  without a sound. Where a tap goes and what a button does come only from what was opened.
+- One that can't be opened: Android shows nothing. An iPhone, which can't hold a message back, says "Open
+  Bridge AI to see what's new", never the words it came with, and without a sound. Where a tap goes and what a button does come only from what was opened.
 - A button whose answer was on its way when the connection dropped: it may or may not have been answered,
   and it says so.
 
