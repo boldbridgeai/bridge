@@ -1,34 +1,76 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
-import Icon from '../components/Icon.jsx'
-import { t } from '../i18n/index.js'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import TalkFace from './TalkFace.jsx'
+import { fromAfar } from './levels.js'
 import './voice.css'
 
-// Talk over other apps (?talkcard=1, desktop/talkcard.js): one small line while its microphone is on and Bridge AI
-// isn't in front. What it's doing, what's about to be sent with Stop, and End. The conversation is the main window's.
+// The Talk card over other apps (?talkcard=1, desktop/talkcard.js), while Bridge AI's window isn't in front: the same card
+// as in it (TalkFace.jsx), in a small window of its own. The conversation is the main window's, which says what to show
+// (view.js) and is told what was pressed; the window here is moved, sized to the card and remembered by the desktop app,
+// as the meetings card's is (meetings/FloatCard.jsx).
 const now = () => window.bridgeTalkNow || null
 const subscribe = (f) => { window.addEventListener('bridge-talk-now', f); return () => window.removeEventListener('bridge-talk-now', f) }
-const say = (o) => window.bridgeApp?.talkCard?.(o)
-const ICON = { paused: 'pause', muted: 'mic-off', lost: 'mic-off', far: 'mic-off', speaking: 'wave' }
+const tell = (o) => window.bridgeApp?.talkCard?.(o)
 
 export default function MiniTalk() {
   const s = useSyncExternalStore(subscribe, now)
   const el = useRef(null)
-  useLayoutEffect(() => { if (el.current) say({ height: el.current.offsetHeight + 12 }) })
+  const afar = useMemo(fromAfar, [])
+  useEffect(() => afar.stop, [])
+  const up = useRef(null)
+  const zoom = window.bridgeApp?.zoom?.() || 1
+  // The window is the card's size, and which way it opens goes by where its bar is, kept while it's open.
+  const sent = useRef('')
+  useLayoutEffect(() => {
+    const x = el.current
+    if (!x) return undefined
+    const fit = () => {
+      const h = (n) => (n ? n.getBoundingClientRect().height : 0)
+      const more = x.querySelector(':scope > .fc-more')
+      if (more) x.style.setProperty('--fc-more-max', `${Math.max(120, Math.floor(((window.screen?.availHeight || 900) - 16) / zoom - 24 - (h(x) - h(more))))}px`)
+      const b = x.getBoundingClientRect()
+      const size = [Math.ceil(b.width) + 24, Math.ceil(b.height) + 24]
+      const key = `${size.join()} ${up.current} ${zoom}`
+      if (key !== sent.current) { sent.current = key; tell({ size, low: !!up.current }) }
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(x)
+    return () => ro.disconnect()
+  })
+  // Dragged by anything on it that isn't a button or its words, one move a frame.
+  const drag = useRef(null)
+  const [dragging, setDragging] = useState(false)
+  const down = (e) => {
+    if (e.button !== 0 || e.target.closest('button, a, .tkf-said, .talk-sends, .talk-voice')) return
+    drag.current = { x: e.screenX, y: e.screenY, wx: window.screenX, wy: window.screenY, moved: false, frame: 0 }
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* a pointer that can't be captured: moves still come while it's over the card */ }
+  }
+  const move = (e) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.screenX - d.x, dy = e.screenY - d.y
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return
+    if (!d.moved) { d.moved = true; setDragging(true) }
+    d.to = [Math.round(d.wx + dx), Math.round(d.wy + dy)]
+    if (!d.frame) d.frame = requestAnimationFrame(() => { d.frame = 0; tell({ move: d.to }) })
+  }
+  const release = () => {
+    const d = drag.current
+    drag.current = null
+    if (d?.frame) { cancelAnimationFrame(d.frame); tell({ move: d.to }) }
+    if (d?.moved) { tell({ move: null }); setDragging(false); up.current = null }
+  }
   if (!s) return null
+  const open = el.current?.dataset.open === 'true'
+  if (!open || up.current == null) {
+    const head = el.current?.querySelector('.fc-head')?.getBoundingClientRect()
+    const bar = window.screenY + (head ? head.top + head.height / 2 : 40) * zoom
+    up.current = bar > (window.screen.availTop || 0) + window.screen.availHeight / 2
+  }
   return (
-    <div className="mini-talk" ref={el} role="region" aria-label={t('Talk to Chief of Staff')} data-state={s.state}>
-      <div className="mini-talk-row">
-        <span className={`mini-talk-mark s-${s.state}`} aria-hidden="true"><Icon name={ICON[s.state] || 'mic'} size={16} /></span>
-        <span className="mini-talk-words"><b role="status">{s.label}</b><span>{s.line}</span></span>
-        <button type="button" className="btn small" onClick={() => say({ do: 'end' })}>{t('End')}</button>
-      </div>
-      {(s.keep || s.anyway) && <button type="button" className="btn small" onClick={() => say({ do: 'stay' })}><Icon name="mic" size={13} /> {s.anyway ? t('Talk Anyway') : t('Keep going')}</button>}
-      {s.sends.map((x) => (
-        <div className="mini-talk-row" key={x.id}>
-          <span className="mini-talk-send">{x.what}</span>
-          <button type="button" className="btn small" onClick={() => say({ do: 'stop', id: x.id })}>{t('Stop')}</button>
-        </div>
-      ))}
+    <div className="float-root">
+      <TalkFace v={s} act={(what, id) => tell({ do: what, id })} sound={afar.now} up={up.current} cardRef={el}
+        dragging={dragging} drag={{ onPointerDown: down, onPointerMove: move, onPointerUp: release, onPointerCancel: release }} />
     </div>
   )
 }

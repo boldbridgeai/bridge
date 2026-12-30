@@ -195,10 +195,16 @@ const cardWindows = () => {
     }
     setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setContentProtection() {}
     isDestroyed() { return this.gone } isVisible() { return this.up } showInactive() { this.up = true } hide() { this.up = false }
-    destroy() { this.gone = true; this.up = false } setBounds(x) { this.at = x } getBounds() { return this.at || this.o }
+    destroy() { this.gone = true; this.up = false } setBounds(x) { this.at = { ...this.getBounds(), ...x } }
+    getBounds() { const { x, y, width, height } = this.at || this.o; return { x, y, width, height } }
+    getContentSize() { const b = this.getBounds(); return [b.width, b.height] } setContentSize(width, height) { this.setBounds({ width, height }) } setPosition(x, y) { this.setBounds({ x, y }) }
+    // (What it was last told to show.)
+    get shows() { return JSON.parse(/bridgeTalkNow = (.*?); window\./s.exec(this.said.at(-1) || '')?.[1] || 'null') }
   }
-  return { wins, how, Win, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }) }, onscreen: { fitOn: (_s, x) => x } }
+  const display = { workArea: { x: 0, y: 25, width: 1440, height: 875 } }
+  return { wins, how, Win, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => display, getDisplayMatching: () => display }, onscreen: { fitOn: (_s, x) => x } }
 }
+const NO_FILES = { readFileSync: () => { throw new Error('none') }, writeFileSync() {} } // (nothing kept from before)
 // The app's own windows: the main one, and an agent's.
 const appWindow = () => ({ focus: false, shown: true, small: false, gone: false, isFocused() { return this.focus }, isVisible() { return this.shown }, isMinimized() { return this.small }, isDestroyed() { return this.gone } })
 await part('the card over other apps, its window', async () => {
@@ -208,7 +214,7 @@ await part('the card over other apps, its window', async () => {
   win.focus = true
   const told = []
   const c = makeTalkCard({ BrowserWindow: Win, screen, onscreen, preload: '/x', URL_BASE: 'http://x', main: () => win, tellPage: (d) => told.push(d) })
-  how.draws = () => c.pressed({ height: 60 })
+  how.draws = () => c.pressed({ size: [324, 84], low: false })
   const st = { state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', sends: [] }
   ok((await c.show(st)).seen && !wins.length, 'Bridge AI in front: its own card shows it, and no other')
   win.focus = false
@@ -226,7 +232,7 @@ await part('the card over other apps, its window', async () => {
   await c.show(st); over['covered, back'] = w.up
   win.focus = false; await c.moved()
   ok(over.minimised && over.hidden && over.covered && !over['minimised, back'] && !over['hidden, back'] && !over['covered, back'], 'the main window minimised, hidden, or covered as its page says: the card, till it\'s back', over)
-  c.pressed({ do: 'end' }); c.pressed({ do: 'stop', id: 's1' }); c.pressed({ height: 104 })
+  c.pressed({ do: 'end' }); c.pressed({ do: 'stop', id: 's1' }); c.pressed({ size: [324, 104], low: false })
   ok(told[0]?.type === 'end' && told[1]?.type === 'stop' && told[1].id === 's1' && w.at.height === 104, 'End and Stop on it reach the conversation, and it fits what it shows', [told, w.at])
   await c.show(null)
   ok(!w.up, 'nothing listening: gone')
@@ -238,10 +244,62 @@ await part('the card over other apps, its window', async () => {
   ok(told[0]?.type === 'unseen', 'found out later: the conversation is told', told)
   how.loads = 'did-finish-load'; how.draws = () => {}
   ok((await c.show(st)).seen === false && wins.at(-1).gone, 'loaded, and nothing drawn in it: not seen either')
-  how.draws = () => c.pressed({ height: 60 }); told.length = 0
+  how.draws = () => c.pressed({ size: [324, 84], low: false }); told.length = 0
   const again = (await c.show(st)).seen
   wins.at(-1).crash()
   ok(again && told[0]?.type === 'unseen' && wins.at(-1).gone, 'its page crashed: gone, and the conversation is told', [again, told])
+})
+
+// The card's shape (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
+await part('the shape', async () => {
+  const S = await import('../../src/voice/shape.js')
+  const all = ['ready', 'listening', 'thinking', 'speaking', 'muted', 'paused']
+  const still = all.map((x) => { const f = S.shape(x).still(); return JSON.stringify([f.core, f.near, f.soft, f.cut, f.bar]) })
+  ok(new Set(still).size === all.length, 'with less motion, each state is a form of its own')
+  const wide = (f) => Math.max(...f.core.match(/-?[\d.]+/g).map(Number))
+  const run = (x, sound, secs) => { const out = []; for (let i = 0; i < secs * 60; i++) out.push(wide(x.step(1 / 60, sound))); return out }
+  for (const state of ['listening', 'speaking']) {
+    const x = S.shape(state)
+    const quiet = run(x, 0, 1).at(-1), up = run(x, 1, 1), down = run(x, 0, 2)
+    const most = Math.max(...up.map((v, i) => Math.abs(v - (up[i - 1] ?? quiet))))
+    const half = (l, from, to) => l.findIndex((v) => Math.abs(v - to) < Math.abs(from - to) / 2)
+    ok(up.at(-1) > quiet + 4 && most < 3 && half(down, up.at(-1), quiet) > half(up, quiet, up.at(-1)) * 1.5, `${state}: it grows with the sound, never in a jump, and falls slower than it rises`, { quiet, loud: up.at(-1), most, rise: half(up, quiet, up.at(-1)), fall: half(down, up.at(-1), quiet) })
+  }
+  const m = S.shape('speaking'); run(m, 1, 1); m.set('muted')
+  const last = run(m, 1, 2)
+  ok(Math.max(...last.map((v, i) => Math.abs(v - (last[i - 1] ?? v)))) < 3 && m.rest(), 'from one state to the next with no jump, and then at rest: nothing more to draw')
+})
+// Dragged, remembered, and clear of the meetings card.
+await part('the card over other apps, its place', async () => {
+  const { makeTalkCard } = (await import('../../desktop/talkcard.js')).default
+  const { wins, how, Win, screen, onscreen } = cardWindows()
+  let kept = null, meeting = null
+  const made = () => makeTalkCard({ BrowserWindow: Win, screen, onscreen, preload: '/x', URL_BASE: 'http://x', main: () => null, tellPage: () => {}, saved: { read: () => kept, write: (x) => { kept = x } }, other: () => meeting })
+  const st = { kind: 'conv', state: 'listening', label: 'Listening', line: 'Just talk.' }
+  let c = made()
+  how.draws = () => c.pressed({ size: [324, 340], low: false })
+  await c.show(st)
+  const at = () => wins.at(-1).getBounds()
+  ok(at().x === 1440 - 324 - 12 && at().y === 37, 'the first time: at the top right, where the meetings card is', at())
+  c.pressed({ move: [402, 300] }); c.pressed({ move: [8, 300] }); c.pressed({ move: null })
+  ok(at().x === -4 && kept?.x === -4, 'dragged by it, and let go near an edge: against it, and kept', [at(), kept])
+  c.close(); c = made(); await c.show(st)
+  ok(at().x === -4 && Math.abs(at().y - 300) <= 1, 'the next conversation: where it was put', at())
+  c.pressed({ size: [324, 60], low: false }); c.pressed({ move: [500, 790] }); c.pressed({ move: null })
+  c.pressed({ size: [324, 340], low: true })
+  const low = at()
+  c.close(); how.draws = () => c.pressed({ size: [324, 340], low: true }); c = made(); await c.show(st)
+  ok(low.y + low.height === 850 && at().y + at().height === 850 && at().y >= 25, 'low on the screen: it opens upward, its bar where it was, that time and the next', [low, at(), kept])
+  // The meetings card, at the top right: Talk's goes beside it, open or not, and neither is over the other.
+  kept = null; meeting = { x: 1104, y: 37, width: 324, height: 60 }
+  const clear = (b, o) => b.x + b.width - 12 <= o.x + 12 || o.x + o.width - 12 <= b.x + 12
+  c.close(); how.draws = () => c.pressed({ size: [324, 340], low: false }); c = made()
+  const said = await c.show(st)
+  ok(clear(at(), meeting) && at().y === 37 && said.other?.x === 1104, 'a meeting being recorded: beside its card, level with it, and the window is told where that is', [at(), said])
+  c.close(); meeting = null; c = made(); await c.show(st)
+  const over = at(); meeting = { x: 1104, y: 37, width: 324, height: 60 }; c.aside?.()
+  ok(over.x === 1104 && clear(at(), meeting), 'and when that card comes up after: it makes room', [over, at()])
+  c.close()
 })
 
 // ---------- The computer's side ----------
@@ -888,7 +946,8 @@ try {
     await T.say('how is the payments agent doing?')
     await sleep(3500)
     ok(asks().length === n0 && !(await T.you()).includes('payments'), 'and nothing said counts')
-    await T.p.getByRole('button', { name: 'Unmute', exact: true }).click()
+    ok(await T.p.locator('.tk-acts').getByRole('button', { name: 'Unmute' }).isVisible(), 'with Unmute, in words')
+    await T.p.locator('.tk-acts').getByRole('button', { name: 'Unmute' }).click()
     await T.is('listening')
     // End, in the card.
     await T.p.locator('.tk-acts .talk-end').click()
@@ -1301,17 +1360,17 @@ try {
   // The app's own lines for it (desktop/main.js), with a page, its card's window, and an agent's own window in front.
   await part('the key, from an agent\'s own window', async () => {
     const src = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-    const lines = [/^const oursInFront = .*$/m, /^let talkCard = null$/m, /^const cardOver = .*$/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^    down: \(at, key\) => \{[\s\S]*?^    \},$/m].map((re) => re.exec(src)?.[0] || '')
+    const lines = [/^const oursInFront = .*$/m, /^const TALK_STATE = [\s\S]*?(?=^let talkCard)/m, /^let talkCard = null\n[\s\S]*?(?=^ipc\.handle)/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^    down: \(at, key\) => \{[\s\S]*?^    \},$/m].map((re) => re.exec(src)?.[0] || '')
     const { wins, how, Win, screen, onscreen } = cardWindows()
     const main = Object.assign(appWindow(), { webContents: {} }), agent = appWindow()
     Win.getFocusedWindow = () => [main, agent].find((w) => w.focus) || null
     const on = {}, told = []
     let T = null
     const toTalk = (d) => { told.push(d); return T.p.evaluate((x) => { window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: x })); return true }, d) }
-    const desk = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', '__dirname', 'URL_BASE', 'desktopLog', 'toTalk', 'win', 'pops', 'machineWins', 'app', 'ipc', 'fromApp', 'pages', `let here = false\n${lines.slice(0, 6).join('\n')}\nreturn { ${lines[6]} }`)(
+    const desk = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', '__dirname', 'URL_BASE', 'desktopLog', 'toTalk', 'win', 'pops', 'machineWins', 'app', 'ipc', 'fromApp', 'pages', 'fs', 'float', `let here = false\n${lines.slice(0, 6).join('\n')}\nreturn { ${lines[6]} }`)(
       Win, (await import('../../desktop/talkcard.js')).default.makeTalkCard, screen, onscreen, path, ROOT, 'http://x', () => {}, toTalk, main, new Map([['w1', agent]]), new Map(),
-      { on: (ev, f) => { on[ev] = f } }, { handle: (ch, f) => { on[ch] = f } }, () => true, () => false)
-    how.draws = (w) => on['bridge:talk-card']({ sender: w.webContents }, { height: 60 })
+      { on: (ev, f) => { on[ev] = f }, getPath: () => '/x' }, { handle: (ch, f) => { on[ch] = f } }, () => true, () => false, NO_FILES, null)
+    how.draws = (w) => on['bridge:talk-card']({ sender: w.webContents }, { size: [324, 84], low: false })
     const focus = async (w) => { main.focus = w === main; agent.focus = w === agent; on['browser-window-blur'](); on['browser-window-focus'](); await sleep(400) }
     const hidden = (is) => T.p.evaluate((x) => { for (const [k, v] of [['hidden', x], ['visibilityState', x ? 'hidden' : 'visible']]) Object.defineProperty(document, k, { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }, is)
     T = await open({ name: 'the key, from an agent\'s own window', also: async (ctx) => {
@@ -1345,27 +1404,129 @@ try {
     ok(small && away && back && covered && !up() && await mics() === 1, 'and with the main window minimised, hidden with ⌘H, or covered or on another Space; gone when it\'s back', { small, away, back, covered, now: up() })
     await T.close()
   })
+  // The card in Bridge AI's window: one line and whole, pinned or not, where it was put, the next time too.
+  await part('the card in the window', async () => {
+    const T = await open({ name: 'the card in the window', scale: 2 })
+    const card = T.p.locator('.talk-card')
+    const press = (n) => card.getByRole('button', { name: n, exact: true }).first().click()
+    const box = () => card.boundingBox()
+    const small = async () => (await box())?.height < 50
+    const away = () => T.p.mouse.move(900, 400)
+    const mics = () => T.p.evaluate(() => window.__talk.micsOn())
+    // How often the shape is drawn, in a moment.
+    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(Math.round(n / 3)) }, x) }), ms)
+    ok(await T.tap(), 'a conversation, open')
+    const at = await box()
+    ok(at.width === 300 && Math.round(1440 - at.x - at.width) === 16, 'at the top right, as wide as the meetings card', at)
+    ok(await drawn() > 10, 'listening: its shape moves', await drawn())
+    const less = await T.p.evaluate(() => { const c = document.querySelector('.talk-card'); return { controls: [...c.querySelectorAll('button')].filter((x) => !x.getAttribute('aria-label') && !x.innerText.trim()).length, hidden: c.querySelector('.tkf-shape').getAttribute('aria-hidden'), live: c.querySelector('.tk-state').getAttribute('role') } })
+    ok(!less.controls && less.hidden === 'true' && less.live === 'status', 'to a screen reader: every button has a name, and the state is said as it changes', less)
+    await press('Minimize'); await sleep(200)
+    ok(await small() && /Listening/.test(await card.innerText()) && await mics() === 1 && await T.state() === 'listening', 'Minimize: one line that says it listens, and it goes on', [await box(), await card.innerText(), await mics()])
+    await away(); await sleep(700)
+    await press('Mute'); ok(!!(await T.is('muted', 2000)), 'Mute from the one line'); await away(); await sleep(700); await press('Unmute'); await T.is('listening', 2000)
+    await away(); await sleep(900)
+    ok(await small(), 'and it\'s one line again')
+    await card.locator('.talk-title').hover(); await sleep(200); const opened = !(await small()); await away(); await sleep(900)
+    ok(opened && await small(), 'open while you point at it')
+    await warm()
+    const a = await T.say("what's blocked?"); await T.sound(true, a.to)
+    ok(await T.state() === 'speaking' && await small() && /Speaking/.test(await card.innerText()), 'it answers aloud all the same, and the line says so', await card.innerText())
+    await T.hush(a.to)
+    // Pinned again by its pin, and off for the ones to come.
+    await card.locator('.talk-title').hover(); await sleep(200); await press('Pin it open'); await away(); await sleep(900)
+    ok(!(await small()), 'pinned: it stays open')
+    await press('Mute'); await T.is('muted', 2000); await sleep(1500)
+    ok(await drawn() === 0, 'muted: its shape is at rest, and nothing is drawn', await drawn()); await press('Unmute'); await T.is('listening', 2000)
+    await T.p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')) }); await sleep(200)
+    ok(await drawn() === 0, 'nor while the window is hidden', await drawn())
+    await T.p.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })
+    await press('Pin it open'); await away(); await sleep(900)
+    const loose = await small()
+    // Dragged low, it opens upward; the next one is there, one line, as it was left.
+    const b0 = await box()
+    await T.p.mouse.move(b0.x + 60, b0.y + 18); await T.p.mouse.down(); await T.p.mouse.move(300, 870, { steps: 8 }); await T.p.mouse.up(); await away(); await sleep(900)
+    const low = await box(); await card.locator('.talk-title').hover(); await sleep(250); const tall = await box()
+    ok(loose && low.y > 780 && Math.abs(low.y + low.height - tall.y - tall.height) < 2 && tall.height > 200 && tall.y > 0, 'dragged low in the window: it opens upward, its line where it was', [loose, low, tall])
+    const barFirst = () => T.p.evaluate(() => document.querySelector('.talk-card .fc-head').getBoundingClientRect().top < document.querySelector('.talk-card .fc-more').getBoundingClientRect().top)
+    const rose = !(await barFirst())
+    await press('Pin it open'); await away(); await sleep(900)
+    ok(rose && await barFirst() && !(await small()), 'pinned there, its bar is at its top'); await press('Pin it open'); await away(); await sleep(900)
+    await press('End'); await until(async () => !(await card.count()), 3000, 50)
+    await away(); await T.tap(); await away(); await sleep(900)
+    const next = await box()
+    ok(Math.abs(next.x - low.x) < 2 && Math.abs(next.y + next.height - low.y - low.height) < 2 && await small(), 'the next one: there, and one line', [low, next])
+    await T.p.setViewportSize({ width: 620, height: 480 }); await sleep(300); await card.locator('.talk-title').hover(); await sleep(250)
+    const tight = await box()
+    ok(tight.x >= 0 && tight.y >= 0 && tight.x + tight.width <= 620 && tight.y + tight.height <= 480, 'in a small window, all of it is there', tight)
+    await press('End')
+    await T.close()
+    // Less motion asked for: each state a still form.
+    const L = await open({ name: 'less motion', also: async () => {} })
+    await L.p.emulateMedia({ reducedMotion: 'reduce' }); await L.tap(); await sleep(500)
+    const count = await L.p.evaluate(() => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true }); setTimeout(() => done(n), 800) }))
+    ok(count === 0, 'less motion asked for: its shape is still', count)
+    await L.p.locator('.talk-card').getByRole('button', { name: 'End', exact: true }).first().click()
+    await L.close()
+  })
+  // The card itself over other apps: the one in Bridge AI's window (TalkFace.jsx), told what to show.
+  const VIEW = (o) => ({ kind: 'conv', state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', you: '', it: '', notes: [], sends: [], offer: null, refused: null, mute: true, muted: false, held: false, main: '', chat: true, end: true, small: false, pinned: true, ...o })
+  const LONG = 'The quarterly reconciliation of every subsidiary ledger across all regions'
   await part('the card over other apps', async () => {
     for (const [name, o] of [['light', {}], ['dark', { mode: 'dark' }]]) {
-      const x = await page(b, kit.url, { width: 340, height: 130, ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
+      const x = await page(b, kit.url, { width: 348, height: 620, ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
       await x.p.goto(`${kit.url}/?talkcard=1`)
+      const card = x.p.locator('.talk-card')
       const tell = (s) => x.p.evaluate((c) => { window.bridgeTalkNow = c; window.dispatchEvent(new Event('bridge-talk-now')) }, s)
-      await until(async () => { await tell({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', sends: [] }); return x.p.locator('.mini-talk').isVisible() }, 10000, 200)
+      const did = () => x.p.evaluate(() => window.__did)
+      const press = (n) => card.getByRole('button', { name: n, exact: true }).first().click()
+      const high = async () => Math.round((await card.boundingBox()).height)
+      const you = 'How is everything going with the agents today?'
+      await until(async () => { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: 'Four agents are open.' })); return card.isVisible() }, 10000, 200)
       await x.p.evaluate(() => { document.documentElement.style.setProperty('background', '#7a8a99', 'important') })
+      // As its words come: the card is as tall all the while, and the newest are in view.
+      const tall = [await high()]
+      const more = 'Payments is working on the refund test. Billing is waiting for a review of its export. The docs site is done. '
+      for (let i = 1; i < 9; i++) { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: more.repeat(i) })); await sleep(30); tall.push(await high()) }
+      const said = await x.p.evaluate(() => { const e = document.querySelector('.tk-said'); return { more: e.scrollHeight > e.clientHeight, low: e.scrollHeight - e.scrollTop - e.clientHeight } })
+      ok(new Set(tall).size === 1 && said.more && said.low < 3, `${name}: a long answer scrolls inside, and the card keeps its height`, [tall, said])
       await shot(x.p, `${tag}talk-card-over-${name}`)
-      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
-      await tell({ state: 'paused', label: 'Paused', line: 'Zoom is using a microphone, as on a call, so it isn\'t listening or reading aloud.', anyway: true, sends: [] })
-      ok(await x.p.locator('button', { hasText: 'Talk Anyway' }).isVisible(), `over other apps, on a call, ${name}: Talk Anyway`)
-      await shot(x.p, `${tag}talk-card-over-call-${name}`)
-      await tell({ state: 'listening', label: 'Still talking?', line: 'Say "yes" or tap to go on, or the microphone turns off.', keep: true, sends: [] })
-      await shot(x.p, `${tag}talk-card-over-still-${name}`)
-      await x.p.getByRole('button', { name: 'Keep going' }).click()
-      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
-      await x.p.getByRole('button', { name: 'Stop' }).click(); await x.p.getByRole('button', { name: 'End' }).click()
-      const did = await x.p.evaluate(() => window.__did)
-      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      ok(did.some((d) => d.do === 'stop' && d.id === 's1') && did.some((d) => d.do === 'stay') && did.some((d) => d.do === 'end') && did.some((d) => d.height > 90) && wide, `the card, ${name}: Stop, End, Keep going, its height told, a long name inside it`, did)
+      // Minimize: one line, which says it's on, with Mute and End, and is told its size.
+      await press('Minimize')
+      await until(async () => (await did()).some((d) => d.do === 'small'), 2000, 25)
+      await tell(VIEW({ small: true })); await x.p.mouse.move(340, 610); await sleep(100)
+      const one = await high()
+      const seen = async (n) => card.getByRole('button', { name: n, exact: true }).isVisible()
+      ok(one < 50 && /Listening/.test(await card.innerText()) && await seen('Mute') && await seen('End') && await seen('Show more') && await card.locator('.tkf-shape').count() === 1 && (await did()).filter((d) => d.size).at(-1).size[1] === one + 24, `${name}: Minimize makes it one line that says it listens, with Mute and End`, [one, await card.innerText(), (await did()).at(-1)])
+      await shot(x.p, `${tag}talk-card-over-slim-${name}`)
+      // It opens while it's pointed at, and closes after.
+      await card.locator('.talk-title').hover(); const opened = await until(async () => await high() > 200, 2000, 25)
+      await x.p.mouse.move(340, 610); const shut = await until(async () => await high() === one, 2500, 25)
+      ok(opened && shut, `${name}: it opens while you point at it, and closes after`, [opened, shut])
+      // What waits for you shows under the line all the same.
+      await tell(VIEW({ small: true, line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', to: LONG, brief: 'Reconcile the March ledgers and say what does not add up' }] }))
       await shot(x.p, `${tag}talk-card-over-send-${name}`)
+      await press('Stop'); await x.p.mouse.move(340, 610); await sleep(700)
+      await tell(VIEW({ small: true, label: 'Still talking?', line: 'Say "yes" or tap to go on, or the microphone turns off.', main: 'keep' }))
+      await sleep(700); await shot(x.p, `${tag}talk-card-over-still-${name}`)
+      const keep = card.getByRole('button', { name: 'Keep going', exact: true })
+      const k0 = await keep.boundingBox(); await keep.hover(); const grown = await until(async () => await high() > 200, 2000, 25); const k1 = await keep.boundingBox()
+      ok(grown && await keep.count() === 1 && Math.abs(k1.y - k0.y) < 2 && Math.abs(k1.x - k0.x) < 2, `${name}: what it asks stays under the pointer as the card opens`, [k0, k1])
+      await press('Keep going')
+      await tell(VIEW({ state: 'paused', label: 'Paused', line: 'Zoom is using a microphone, as on a call, so it isn\'t listening or reading aloud.', main: 'anyway', held: true }))
+      ok(await card.locator('button', { hasText: 'Talk Anyway' }).isVisible(), `over other apps, on a call, ${name}: Talk Anyway`)
+      await sleep(700); await shot(x.p, `${tag}talk-card-over-call-${name}`)
+      // No voice yet: the download, a sample and the basic voice, each on one line.
+      await tell(VIEW({ you, it: 'Four agents are open.', offer: { id: 'voice', mb: 145, name: 'clara', downloading: null, error: null, plain: true } }))
+      const offers = await card.locator('.talk-voice-acts > *').evaluateAll((l) => l.map((e) => [e.innerText.trim(), Math.round(e.getBoundingClientRect().height)]))
+      ok(offers.length === 3 && offers.every(([, h]) => h < 34), `${name}: no voice yet: Download, Hear it and the basic voice, each on one line`, offers)
+      await tell(VIEW({ state: 'lost', label: 'Not listening', kind: 'one', error: true, main: 'app', line: 'Bridge AI can\'t use the microphone yet, so it isn\'t listening.' }))
+      await press('Open Bridge AI')
+      await tell(VIEW({})); await press('Mute'); await press('End')
+      const all = await did()
+      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.talk-card *')].every((e) => e.getBoundingClientRect().right <= document.querySelector('.talk-card').getBoundingClientRect().right + 1))
+      ok(all.some((d) => d.do === 'stop' && d.id === 's1') && ['small', 'stay', 'app', 'mute', 'end'].every((k) => all.some((d) => d.do === k)) && wide, `the card, ${name}: each button says what was pressed, and a long name stays inside it`, all.filter((d) => d.do))
+      ok(real(x.errors).length === 0, `the card, ${name}: no page errors`, x.errors)
       await x.ctx.close()
     }
   })
@@ -1540,7 +1701,7 @@ try {
     // (Over another app, its small card says the same, with the same button.)
     const small = await A.p.evaluate(() => window.__cards.at(-1))
     await A.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'stay' } })))
-    ok(small?.anyway === true && /Chrome is using a microphone/.test(small.line) && !!(await A.is('listening', 4000)), 'and Talk Anyway on the card over other apps goes on', [small, await A.state()])
+    ok(small?.main === 'anyway' && /Chrome is using a microphone/.test(small.line) && !!(await A.is('listening', 4000)), 'and Talk Anyway on the card over other apps goes on', [small, await A.state()])
     onCall(); await A.is('listening', 6000)
     await A.close()
   })
@@ -1652,9 +1813,11 @@ try {
       const put = (x) => { c.fillStyle = x; c.fillRect(0, 0, 1, 1) }
       const lum = (p) => { const [r, g, b] = p.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
       const on = (list, ink) => { put('#fff'); list.forEach(put); const back = lum(px()); put(ink); const front = lum(px()); return Math.round((Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05) * 10) / 10 }
+      const icon = on(layers, getComputedStyle(el.querySelector('svg')).color)
+      if (!el.matches('button')) return { icon, dot: icon } // (the card's shape)
       const dot = Object.assign(document.createElement('span'), { className: 'talk-lost' })
       el.append(dot)
-      const out = { icon: on(layers, getComputedStyle(el.querySelector('svg')).color), dot: on(layers, getComputedStyle(dot).backgroundColor) }
+      const out = { icon, dot: on(layers, getComputedStyle(dot).backgroundColor) }
       dot.remove()
       return out
     }
@@ -1677,6 +1840,7 @@ try {
     await T.p.mouse.move(600, 500)
     await T.tap()
     await looks(T, T.talk, 'on')
+    await looks(T, T.p.locator('.talk-card .tkf-shape'), 'the card\'s shape')
     await T.close()
     const P = await open({ name: 'every theme, on a phone', phone: true })
     await P.talk.waitFor({ timeout: 15000 })
@@ -1825,7 +1989,7 @@ try {
     await card.getByRole('button', { name: 'Mute', exact: true }).click()
     await T.is('muted')
     await pic('5-muted')
-    await card.getByRole('button', { name: 'Unmute', exact: true }).click()
+    await card.getByRole('button', { name: 'Unmute', exact: true }).first().click()
     await T.p.evaluate(() => window.__talk.end())
     await T.is('lost')
     await pic('6-lost')

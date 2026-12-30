@@ -92,6 +92,7 @@ export async function playSound(buffer, { from = 0 } = {}) {
     s.start(when, offset)
     at = when - offset
     played.push({ buffer, at, until: at + buffer.duration })
+    playedTo?.({ from: Date.now() + (at - c.currentTime + lag()) * 1000, loud: [...levels(buffer)].map((v) => Math.round(v * 1000) / 1000) })
     s.onended = () => { gain.disconnect(); if (s === mine && paused == null) finish(stopped == null) }
   }
   const quiet = (t) => {
@@ -100,6 +101,7 @@ export async function playSound(buffer, { from = 0 } = {}) {
     g.gain.linearRampToValueAtTime(0, t + FADE)
     const p = played.at(-1)
     if (p) p.until = Math.min(p.until, t + FADE)
+    playedTo?.(null)
     try { s.stop(Math.max(t + FADE, at)) } catch { /* it had ended */ }
   }
   while (played.length > 8) played.shift()
@@ -170,3 +172,6 @@ export function justPlayed(back = 0.4) {
 export const lag = () => ctx?.outputLatency || 0
 // How loud it is right now, for the card's moving bars.
 export const playingNow = () => justPlayed(0.06)
+// (And told as each starts, and is cut off, to the card over other apps: levels.js.)
+let playedTo = null
+export const onPlayed = (f) => { playedTo = f }

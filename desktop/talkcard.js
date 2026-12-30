@@ -1,29 +1,57 @@
-// Talk to Chief of Staff over other apps: a small card of its own while its microphone is on and another app is in
-// front, saying whether it's listening, thinking or speaking, with what's about to be sent (and Stop) and End. So a
-// conversation started by the Talk key there, or gone on with after you switch apps, never listens unseen: where the
-// card can't be shown, the page is told, and doesn't (src/voice/talk.js).
+// Talk to Chief of Staff over other apps: its card in a small window of its own while another app is in front, as the
+// meetings card is, saying whether it's listening, thinking or speaking, what was said, and what's about to be sent.
+// So a conversation started from the menu bar, by the Talk key in another app, or gone on with after you switch apps,
+// never listens unseen: where the card can't be shown, the page is told, and doesn't (src/voice/talk.js).
 // The main window's page says what to show each time it changes; the card (src/voice/MiniTalk.jsx, ?talkcard=1) only
-// shows it, and says what was pressed.
+// draws it, in the look it has in that window, and says what was pressed. Dragged, it's remembered there (place).
 const { PANEL, overApps } = require('./overapps.js')
+const { fitFloat, snapped, beside } = require('./floatfit.js')
 
-const W = 340
-const H = 60
+// The meetings card's width (src/components/meetings/meetings.css), with the 12 points round it for its shadow.
+const W = 324
+const H = 260
 const LOAD_MS = 2500
 const DRAW_MS = 1500
 
-function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMac = process.platform === 'darwin', main, tellPage, log = () => {} }) {
+// What the main window's page may say, and how much of each.
+const text = (v, n) => String(v ?? '').slice(0, n)
+const TEXTS = { kind: 12, state: 20, label: 60, line: 300, you: 2000, it: 8000, main: 12 }
+const FLAGS = ['small', 'now', 'mute', 'muted', 'held', 'stop', 'talking', 'again', 'chat', 'end', 'error', 'anyway', 'hidden', 'pinned']
+const list = (v, n) => (Array.isArray(v) ? v : []).slice(0, n)
+function viewOf(s) {
+  if (!s || typeof s !== 'object') return null
+  const v = {}
+  for (const [k, n] of Object.entries(TEXTS)) v[k] = text(s[k], n)
+  for (const k of FLAGS) v[k] = s[k] === true
+  v.notes = list(s.notes, 4).map((x) => ({ text: text(x?.text, 400), key: x?.key === true }))
+  v.sends = list(s.sends, 6).map((x) => ({ id: text(x?.id, 40), to: text(x?.to, 120), brief: text(x?.brief, 400), waits: x?.waits === true, missed: x?.missed === true }))
+  v.refused = s.refused ? { id: text(s.refused.id, 40), why: text(s.refused.why, 300) } : null
+  v.offer = s.offer ? { id: text(s.offer.id, 60), mb: Number(s.offer.mb) || 0, name: text(s.offer.name, 60), downloading: s.offer.downloading == null ? null : Number(s.offer.downloading) || 0, error: s.offer.error ? text(s.offer.error, 300) : null, plain: s.offer.plain === true } : null
+  return v
+}
+// What its buttons ask of the page (src/voice/card.js press).
+const PRESSED = new Set(['end', 'stop', 'stay', 'mute', 'unmute', 'hush', 'talk', 'again', 'mic', 'now', 'close', 'voice', 'plain', 'small', 'whole', 'pin', 'unpin', 'keep', 'key'])
+
+function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMac = process.platform === 'darwin', main, tellPage, log = () => {}, saved = { read: () => null, write: () => {} }, other = () => null, open = () => {} }) {
   let card = null
   let ready = null // a promise: whether its page loaded
-  let drawn = null // and whether it has drawn: it says how tall it is as it does
+  let drawn = null // and whether it has drawn: it says how big it is as it does
   let drew = () => {}
-  let now = null // what the page last said: { state, label, line, keep, anyway, sends, hidden }, or null with nothing to show
-  let tall = H
+  let now = null // what it shows: the page's last word (viewOf) or null
 
-  // At the top in the middle of the screen you're on, under the menu bar, where dictation's is: one of the two
-  // listens at a time.
-  const place = () => {
-    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    return onscreen.fitOn(screen, { x: Math.round(a.x + (a.width - W) / 2), y: Math.round(a.y + 6), width: W, height: tall })
+  // Where you left it, whole on that screen; else at the top right, where the meetings card is the first time, and
+  // clear of that card when it's there, on its left (never over it, open or not).
+  const place = (size = { width: W, height: H }) => {
+    let at = saved.read()
+    // (Put low on the screen, it's by its bottom, where its bar is: { x, y } or { x, bottom }.)
+    if (Number.isFinite(at?.bottom)) at = { x: at.x, y: at.bottom - size.height }
+    if (!Number.isFinite(at?.x) || !Number.isFinite(at?.y)) {
+      const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+      at = { x: a.x + a.width - size.width - 12, y: a.y + 12 }
+    }
+    const b = onscreen.fitOn(screen, { ...at, ...size }, { slack: 12 })
+    const o = other()
+    return o ? beside(b, o, screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea) : b
   }
   const up = () => !!card && !card.isDestroyed()
   function make() {
@@ -59,39 +87,61 @@ function makeTalkCard({ BrowserWindow, screen, onscreen, preload, URL_BASE, isMa
   // another computer's), which have no such card; nor that window minimised, hidden (⌘H), or covered or on another
   // Space, as its page says (hidden).
   const front = () => { const w = main(); return !!w && !w.isDestroyed() && w.isFocused() && w.isVisible() && !w.isMinimized() && !now?.hidden }
+  const elsewhere = () => !!now && !front()
 
   // Whether what's going on can be seen: in the main window, or this card up.
   async function look() {
-    if (!now || front()) { hide(); return true }
+    if (!elsewhere()) { hide(); return true }
     const no = () => { log('Talk: its card couldn\'t be shown over other apps, so it isn\'t listening there.'); if (up()) card.destroy(); return false }
     const loaded = await make()
-    if (!now || front()) { hide(); return true }
+    if (!elsewhere()) { hide(); return true }
     if (!loaded || !up()) return no()
     draw()
-    if (!card.isVisible()) { card.setBounds(place()); card.showInactive() }
+    if (!card.isVisible()) { const b = card.getBounds(); card.setBounds(place({ width: b.width || W, height: b.height || H })); card.showInactive() }
     const there = await drawn
-    if (!now || front()) { hide(); return true }
+    if (!elsewhere()) { hide(); return true }
     return there && up() && card.isVisible() ? true : no()
   }
-  const text = (v, n) => String(v ?? '').slice(0, n)
+
   return {
     front,
-    // From the main window's page: what to show (null: nothing any more). { seen }.
+    // From the main window's page: what to show (null: nothing any more). { seen }, and where the meetings card is
+    // on the screen, for the card in that window to stay clear of.
     async show(s) {
-      now = s && typeof s === 'object' ? { state: text(s.state, 20), label: text(s.label, 60), line: text(s.line, 200), keep: s.keep === true, anyway: s.anyway === true, hidden: s.hidden === true, sends: (Array.isArray(s.sends) ? s.sends : []).slice(0, 3).map((x) => ({ id: text(x?.id, 40), what: text(x?.what, 200) })) } : null
-      return { seen: await look() }
+      now = viewOf(s)
+      return { seen: await look(), other: other() }
     },
-    // From the card's own page: End, Stop, Keep going or Talk Anyway pressed, or how tall it is.
+    // From the card's own page: a button pressed, how big it is, or dragged there (null: let go).
     pressed(what) {
-      if (['end', 'stop', 'stay'].includes(what?.do)) tellPage({ type: what.do, id: text(what.id, 40) || null })
-      const h = Math.round(Number(what?.height))
-      if (h > 0) drew(true)
-      if (h >= 40 && h <= 400 && h !== tall) { tall = h; if (up()) card.setBounds({ ...card.getBounds(), height: h }) }
+      if (what?.do === 'app') open(null)
+      else if (what?.do === 'chat') open('chat')
+      else if (PRESSED.has(what?.do)) tellPage({ type: what.do, id: text(what.id, 40) || null })
+      if (Array.isArray(what?.size) && up()) {
+        const [w, h] = what.size.map(Number)
+        if (w > 0 && h > 0) { fitFloat(card, screen, w, h, what.low === true); drew(true) }
+      }
+      if (what?.move !== undefined && up()) {
+        const b = card.getBounds()
+        const m = what.move
+        if (m === null) { const p = snapped(card, screen); if (p.x !== b.x || p.y !== b.y) card.setPosition(p.x, p.y); const a = screen.getDisplayMatching(b).workArea; saved.write(p.y + b.height / 2 > a.y + a.height / 2 ? { x: p.x, bottom: p.y + b.height } : { x: p.x, y: p.y }) }
+        else if (Array.isArray(m) && m.every(Number.isFinite)) {
+          const a = screen.getDisplayNearestPoint({ x: Math.round(m[0] + b.width / 2), y: Math.round(m[1] + b.height / 2) }).workArea
+          card.setPosition(Math.round(Math.max(a.x - 12, Math.min(m[0], a.x + a.width - b.width + 12))), Math.round(Math.max(a.y, Math.min(m[1], a.y + a.height - b.height + 12))))
+        }
+      }
     },
     // Another window has the focus, or none of ours: shown or hidden for it. The page hears when it can't be.
     async moved() { if (now && !await look()) tellPage({ type: 'unseen' }) },
+    // The meetings card has come up, or grown, where this one is: beside it, for now (where you put it is kept).
+    aside() {
+      const o = up() && card.isVisible() ? other() : null
+      if (!o) return
+      const b = card.getBounds()
+      const n = beside(b, o, screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea)
+      if (n.x !== b.x || n.y !== b.y) card.setBounds(n)
+    },
     owns: (wc) => up() && card.webContents === wc,
     close() { now = null; if (up()) card.destroy(); card = null; ready = null },
   }
 }
-module.exports = { makeTalkCard }
+module.exports = { makeTalkCard, viewOf }

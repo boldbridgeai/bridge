@@ -164,7 +164,7 @@ export function talkPress(at = Date.now(), { away = false } = {}) {
 async function startAway(pcm) {
   const me = run
   starting = true
-  const seen = talksOn() && await showOver({ state: 'opening', label: t('Starting'), line: '', sends: [] })
+  const seen = talksOn() && await showOver({ kind: 'conv', state: 'opening', label: t('Starting'), line: '', end: true })
   starting = false
   if (seen && me === run && !conv) { startTalking(pcm); return }
   pcm.cancel()
@@ -189,9 +189,13 @@ export async function showOver(s) {
   over = now
   last = s
   const r = await desk.talkCard(s && { ...s, hidden: document.hidden }).catch(() => null)
+  if (s) besideTo?.(r?.other || null)
   if (s && !r?.seen) notSeen(); else if (s && unseen) { unseen = false; pauses() }
   return !!r?.seen
 }
+// (Where the meetings card is on the screen, for the card in this window to keep clear of: card.js.)
+let besideTo = null
+export const onBeside = (f) => { besideTo = f }
 let unseen = false
 // (What's about to go too: neither seen, nor stopped by saying so.)
 export function notSeen() { unseen = true; over = ''; dropFollow(); if (conv) unsure(); pauses() }
