@@ -22,7 +22,8 @@
 //   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
 //   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
-//   [busy <seconds>]: at work that long.)
+//   [busy <seconds>]: at work that long. [shows late <ms>]: its message is still seen in its box that
+//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -772,7 +773,9 @@ process.stdin.on('data', (d) => {
         let text = box.trim()
         box = ''
         clearTimeout(drawSoon)
-        if (shownBox) { shownBox = ''; draw() }
+        const late = shownBox && /\[shows late (\d+)\]/.exec(text)
+        if (late) setTimeout(() => { shownBox = ''; draw() }, Number(late[1]))
+        else if (shownBox && (text || !shownBox.trim())) { shownBox = ''; draw() }
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
         if (!message) note('chief-got.log', { session: id, text })
@@ -808,6 +811,7 @@ process.stdin.on('data', (d) => {
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (/\[shows late \d+\]/.test(box) && !pasting && shownBox !== box) { shownBox = box; draw() }
   if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })
 setInterval(() => {}, 1 << 30)

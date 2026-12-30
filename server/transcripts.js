@@ -1361,7 +1361,7 @@ export function usedPaths({ kind, sessionId, cwd }) {
 // null when its log can't say (none yet, or one that doesn't say when): the guard on the Chief of
 // Staff's playbook, agentmemory.js.
 const SINCE_BYTES = 4 * 1024 * 1024
-export function callsSince({ kind, sessionId, cwd }, since, { all = false } = {}) {
+export function callsSince({ kind, sessionId, cwd }, since, { all = false, until = Infinity } = {}) {
   const file = sessionId && locate(kind, sessionId, cwd)
   if (!file) return null
   let entries
@@ -1372,7 +1372,8 @@ export function callsSince({ kind, sessionId, cwd }, since, { all = false } = {}
   const add = (name, given) => { const input = plain(given); out.push({ name: String(name || ''), input, text: words(input) }) }
   const own = new Set() // (its calls' ids: a command one of them left running is the turn's own)
   for (const e of entries) {
-    if (!(Date.parse(e?.timestamp || e?.created_at || '') >= since)) continue
+    const at = Date.parse(e?.timestamp || e?.created_at || '')
+    if (!(at >= since && at < until)) continue
     const c = e.message?.content
     if (!all && othersNews(noticeOf(e), own)) break
     if (e.type === 'assistant' && Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use') { own.add(b.id); add(b.name, b.input) }
