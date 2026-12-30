@@ -154,7 +154,7 @@ class AgentsService : Service() {
             lastBlocked = blocked
             if (blocked == 0) nm.cancel(NEEDS_YOU) // answered
             val relay = context.getSharedPreferences("bridge", Context.MODE_PRIVATE).getString("relay", null)
-            if (relay != null && PushVault.has(context, relay) && BridgeMessages.shown(context)) return
+            if (relay != null && PushVault.sends(context, relay) && BridgeMessages.shown(context)) return
             if (blocked <= before) return
             val a = agents(s).firstOrNull { it.optString("status") == "blocked" } ?: return
             val note = Notification.Builder(context, ALERTS)

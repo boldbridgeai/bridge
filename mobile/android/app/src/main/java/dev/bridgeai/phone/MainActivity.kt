@@ -149,11 +149,12 @@ class MainActivity : Activity() {
     // computer's own page, and tells it once it's there: where to go, or an answer to give, which it
     // sends over its link to that computer. True when there was one.
     private var pendingTap: NoteActivity.Tap? = null
-    private var answering: NoteActivity.Tap? = null
+    private val answering = mutableMapOf<String, NoteActivity.Tap>() // told, and nothing heard of them yet
     private fun takeTap(): Boolean {
         val t = tapped ?: return false
         tapped = null
         val at = t.relay?.takeIf(::isKnown) ?: return false
+        dropTap()
         pendingTap = t
         if (relay == at && web != null && !showingBundled) tellTap()
         else {
@@ -164,15 +165,17 @@ class MainActivity : Activity() {
     }
 
     // Asked again as each page is there, until it's told; the page keeps which it had, so none is told
-    // twice. The page may be showing another of your computers, reached through this one: it goes back
-    // to its own first, which loads it again.
+    // twice. Only that computer's own page: with another one chosen meanwhile, it goes no further. The
+    // page may be showing another of your computers, reached through this one: it goes back to its own
+    // first, which loads it again.
     private fun tellTap() {
         val t = pendingTap ?: return
-        val at = t.relay ?: return
+        val at = t.relay
+        if (at == null || at != relay || showingBundled) return dropTap()
         val url = JSONObject.quote(t.url)
         val id = JSONObject.quote(t.id)
         val tell = if (t.token == null) "window.bridgeOpenLink($url)" else "window.bridgeAnswerNote($id, ${JSONObject.quote(t.token)}, $url)"
-        if (t.token != null) answering = t
+        if (t.token != null) answering[t.id] = t
         web?.evaluateJavascript("""
             (() => {
               const b = window.bridgeRelay
@@ -183,17 +186,33 @@ class MainActivity : Activity() {
               $tell
               return true
             })()
-        """.trimIndent()) { if (it == "true" && pendingTap === t) pendingTap = null }
+        """.trimIndent()) {
+            // Not that page yet, or it went before it could say: a place to go to is told to the next one.
+            // An answer isn't, unless the page said it hadn't given it.
+            if (it == "false" || (it != "true" && t.token == null)) {
+                answering.remove(t.id)
+                return@evaluateJavascript
+            }
+            if (pendingTap === t) pendingTap = null
+            // The page says what came of an answer (answered). If it went, or says nothing for long, nobody knows.
+            window.decorView.postDelayed({ answered(JSONObject().put("id", t.id).toString()) }, if (it == "true") 45_000 else 0)
+        }
     }
 
-    // What came of an answer, said briefly: { id, ok, said? }. Not taken, the page opens at the question.
+    // One that won't be told: another was tapped, or another computer chosen, before its page was there.
+    private fun dropTap() {
+        val t = pendingTap ?: return
+        pendingTap = null
+        if (t.token != null && t.id !in answering) say("That wasn't answered: another computer or notification was opened first.")
+    }
+
+    // What came of an answer (NoteAnswer), said briefly. Not taken, the page opens at the question.
     private fun answered(json: String) {
         val m = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val t = answering?.takeIf { it.id == m.optString("id") } ?: return
-        answering = null
-        val said = m.optString("said").trim().take(200)
-        Toast.makeText(this, said.ifEmpty { if (m.optBoolean("ok")) "Answered: ${t.label}" else "That wasn't answered. See what it asks now." }, Toast.LENGTH_LONG).show()
+        val t = answering.remove(m.optString("id")) ?: return
+        say(NoteAnswer.words(m, t.label))
     }
+    private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()
 
     // Whether the page shows its own computer, not another of yours reached through it, and (up) is
     // connected to it now.
@@ -831,6 +850,7 @@ class MainActivity : Activity() {
     private fun forget(url: String) {
         computers = without(url)
         Push.letGo(applicationContext, url)
+        if (pendingTap?.relay == url) pendingTap = null
         WebStorage.getInstance().deleteOrigin(url)
         if (url != relay) return tellPage()
         val next = computers.optJSONObject(0)?.optString("relay")

@@ -17,6 +17,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -41,6 +42,7 @@ import javax.crypto.spec.GCMParameterSpec
 object PushVault {
     // relay: the address its page is at. key: the computer's own public key. token: Google's address
     // for this phone when the endpoint was made from it, as a hash, to know when Google gave another.
+    // endpoint: empty while there's none that works, until the notification service gives another.
     class Computer(val relay: String, val key: String, val keys: PushOpen.Keys, val token: String, val endpoint: String, val max: Int)
 
     private const val ALIAS = "bridge-push-keys"
@@ -54,7 +56,7 @@ object PushVault {
         val to = file(context)
         val tmp = File("${to.path}.tmp")
         tmp.writeText(JSONArray(list).toString())
-        tmp.renameTo(to)
+        if (!tmp.renameTo(to)) throw IOException("The keys couldn't be kept")
     }
 
     private fun secret(): SecretKey {
@@ -86,12 +88,23 @@ object PushVault {
     @Synchronized fun all(context: Context): List<Computer> = read(context).mapNotNull(::of)
     @Synchronized fun get(context: Context, relay: String, key: String): Computer? = read(context).find { it.optString("relay") == relay && it.optString("key") == key }?.let(::of)
     @Synchronized fun any(context: Context): Boolean = read(context).isNotEmpty()
-    @Synchronized fun has(context: Context, relay: String): Boolean = read(context).any { it.optString("relay") == relay }
+    // Whether that computer can send here now.
+    @Synchronized fun sends(context: Context, relay: String): Boolean = read(context).any { it.optString("relay") == relay && it.optString("endpoint").isNotEmpty() }
 
-    @Synchronized fun put(context: Context, c: Computer) {
+    // The computers this phone has (MainActivity's list).
+    fun computers(context: Context): List<JSONObject> {
+        val list = runCatching { JSONArray(context.getSharedPreferences("bridge", Context.MODE_PRIVATE).getString("computers", "[]")) }.getOrDefault(JSONArray())
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+    }
+
+    // Kept only for a computer this phone still has: one let go of while its address was on the way is
+    // off that list before its keys are dropped, so none is kept after. False for one that's gone.
+    @Synchronized fun put(context: Context, c: Computer): Boolean {
+        if (computers(context).none { it.optString("relay") == c.relay }) return false
         val o = JSONObject().put("relay", c.relay).put("key", c.key).put("pub", PushOpen.b64u(c.keys.pub)).put("box", seal(c.keys.priv + c.keys.auth))
             .put("token", c.token).put("endpoint", c.endpoint).put("max", c.max)
         write(context, read(context).filterNot { it.optString("relay") == c.relay && it.optString("key") == c.key } + o)
+        return true
     }
 
     // One turned off, or (no key) all of a computer you let go of. Whether there was any.
@@ -99,7 +112,8 @@ object PushVault {
         val list = read(context)
         val left = list.filterNot { it.optString("relay") == relay && (key == null || it.optString("key") == key) }
         if (left.size == list.size) return false
-        write(context, left)
+        // (No room to write even that: they all go, rather than one that shouldn't be here staying.)
+        runCatching { write(context, left) }.onFailure { file(context).delete() }
         return true
     }
 }
@@ -108,9 +122,9 @@ class Push(private val activity: MainActivity) {
     private val app: Context = activity.applicationContext
     private val prefs = activity.getSharedPreferences("bridge", Context.MODE_PRIVATE)
 
-    // The page's request, { id, do: 'state' | 'on' | 'off', key }, from the computer at that relay (the
-    // one showing, as WebView says: MainActivity's PageBridge), and its answer: { id, permission, on,
-    // subscription?, error? }.
+    // The page's request, { id, do: 'state' | 'on' | 'off' | 'renew', key }, from the computer at that
+    // relay (the one showing, as WebView says: MainActivity's PageBridge), and its answer:
+    // { id, permission, on, subscription?, error? }.
     fun ask(relay: String, json: String, answer: (JSONObject) -> Unit) {
         val m = runCatching { JSONObject(json) }.getOrNull() ?: return
         val id = m.optString("id").take(80).ifEmpty { return }
@@ -118,7 +132,14 @@ class Push(private val activity: MainActivity) {
         val say = { on: PushVault.Computer?, error: String? -> main.post { answer(said(id, on, error)) }; Unit }
         if (!COMPUTER.matches(key)) return say(null, "Bridge AI on your computer didn't say which computer it is. Update it there, then try again.")
         when (m.optString("do")) {
-            "state" -> work.execute { say(state(relay, key), unavailable(app)) }
+            "state" -> work.execute { state(relay, key, 5, 4, say) }
+            // The notification service stopped taking the address (its key changed, say): another, from the
+            // same keys. The one it had goes first, so if that can't be done now it's done next time. Not on
+            // for that computer: as it is.
+            "renew" -> work.execute {
+                on(relay, key)?.let { runCatching { PushVault.put(app, PushVault.Computer(relay, key, it.keys, "", "", it.max)) } }
+                state(relay, key, 15, 12, say)
+            }
             "on" -> {
                 unavailable(app)?.let { return say(null, it) }
                 activity.showsOwn { own ->
@@ -140,25 +161,23 @@ class Push(private val activity: MainActivity) {
         else if (error != null) out.put("error", error)
     }
 
-    // On for that computer now: with the address it had, or another when Google gave this phone a new
-    // one since (the page gives it to the computer). With no network to ask, the one it had. (The page
-    // waits 15 seconds for this.)
-    private fun state(relay: String, key: String): PushVault.Computer? {
-        if (unavailable(app) != null || !BridgeMessages.shown(app)) return null
-        val c = PushVault.get(app, relay, key) ?: return null
-        val token = runCatching { token(5) }.getOrNull() ?: return c
-        if (hash(token) == c.token) return c
-        return runCatching { addressed(relay, key, c.keys, token, 4) }.getOrDefault(c)
+    private fun on(relay: String, key: String): PushVault.Computer? = if (unavailable(app) == null && BridgeMessages.shown(app)) PushVault.get(app, relay, key) else null
+
+    // On for that computer now: with the address it had, or another when it has none or Google gave this
+    // phone a new one since (the page gives it to the computer). With no network to ask, the one it had.
+    // (The page waits 15 seconds for how things are, and 45 for another address.)
+    private fun state(relay: String, key: String, tokenSeconds: Long, seconds: Int, say: (PushVault.Computer?, String?) -> Unit) {
+        val c = on(relay, key) ?: return say(null, unavailable(app))
+        runCatching { addressed(relay, key, c, tokenSeconds, seconds) }
+            .onSuccess { say(it, null) }
+            .onFailure { if (c.endpoint.isNotEmpty() && it !is LetGo) say(c, null) else say(null, why(it)) }
     }
 
     private fun turnOn(relay: String, key: String, say: (PushVault.Computer?, String?) -> Unit) {
-        val was = PushVault.get(app, relay, key)
-        val token = runCatching { token(30) }.getOrElse { return say(null, "Google didn't give this phone an address for notifications. Check the connection, then try again.") }
-        if (was != null && was.token == hash(token)) return say(was, null)
-        runCatching { addressed(relay, key, was?.keys ?: PushOpen.makeKeys(), token, 30) }
-            .onSuccess { say(it, null) }
-            .onFailure { say(null, (it as? Refused)?.message ?: "Couldn't reach Bridge AI's notification service. Check the connection, then try again.") }
+        runCatching { addressed(relay, key, PushVault.get(app, relay, key), 30, 30) }.onSuccess { say(it, null) }.onFailure { say(null, why(it)) }
     }
+
+    private fun why(e: Throwable) = (e as? Refused)?.message ?: "Couldn't reach Bridge AI's notification service. Check the connection, then try again."
 
     // ---------- Android's question (Android 13 and later) ----------
     private val waiting = mutableListOf<(Boolean) -> Unit>()
@@ -184,7 +203,9 @@ class Push(private val activity: MainActivity) {
         else -> "denied"
     }
 
-    class Refused(why: String) : Exception(why)
+    // Why there's no address, in words to show.
+    open class Refused(why: String) : Exception(why)
+    class LetGo : Refused("This phone isn't paired with that computer any more.")
 
     companion object {
         const val PERMISSION = 5
@@ -233,12 +254,16 @@ class Push(private val activity: MainActivity) {
         // Google's address for this phone. (Its newer installation ids aren't the same thing: the
         // notification service takes tokens, push/worker.js, and an app has one or the other.)
         @Suppress("DEPRECATION")
-        private fun token(seconds: Long): String = Tasks.await(FirebaseMessaging.getInstance().token, seconds, TimeUnit.SECONDS)
+        private fun token(seconds: Long): String = runCatching { Tasks.await(FirebaseMessaging.getInstance().token, seconds, TimeUnit.SECONDS) }
+            .getOrElse { throw Refused("Google didn't give this phone an address for notifications. Check the connection, then try again.") }
         private fun hash(token: String) = PushOpen.b64u(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
     }
 
-    // The address a computer sends to, from the notification service, kept with its keys.
-    private fun addressed(relay: String, key: String, keys: PushOpen.Keys, token: String, seconds: Int): PushVault.Computer {
+    // The address a computer sends to, with its keys: the one it had (was), if that's still for the
+    // address Google gives this phone, or one from the notification service, kept for next time.
+    private fun addressed(relay: String, key: String, was: PushVault.Computer?, tokenSeconds: Long, seconds: Int): PushVault.Computer {
+        val token = token(tokenSeconds)
+        if (was != null && was.endpoint.isNotEmpty() && was.token == hash(token)) return was
         val conn = URL("$SERVICE/v1/address").openConnection() as HttpURLConnection
         val got = try {
             conn.requestMethod = "POST"
@@ -258,7 +283,9 @@ class Push(private val activity: MainActivity) {
             }
         } finally { conn.disconnect() }
         val endpoint = got.optString("endpoint").takeIf { ADDRESS.matches(it) } ?: throw Refused("Bridge AI's notification service gave no address for this phone. Try again later.")
-        return PushVault.Computer(relay, key, keys, hash(token), endpoint, got.optInt("max").takeIf { it in 500..4000 } ?: 2700).also { PushVault.put(app, it) }
+        val c = PushVault.Computer(relay, key, was?.keys ?: PushOpen.makeKeys(), hash(token), endpoint, got.optInt("max").takeIf { it in 500..4000 } ?: 2700)
+        val kept = runCatching { PushVault.put(app, c) }.getOrElse { throw Refused("This phone couldn't keep its keys for notifications. Make some room on it, then try again.") }
+        return if (kept) c else throw LetGo()
     }
 
     // (InputStream.readNBytes comes with Android 13.)

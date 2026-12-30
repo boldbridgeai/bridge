@@ -83,6 +83,9 @@ const told = between(main, 'private fun tellTap()', '// What came of an answer')
 ok(/window\.bridgeOpenLink\(\$url\)/.test(told) && /window\.bridgeAnswerNote\(\$id, \$\{JSONObject\.quote\(t\.token\)\}, \$url\)/.test(told), 'the page is told by the names it has: bridgeOpenLink, bridgeAnswerNote', told)
 ok(/location\.origin !== \$\{JSONObject\.quote\(at\)\}/.test(told) && /b\.relay\(\) !== location\.origin/.test(told), 'only that computer\'s own page')
 ok(/t\.relay\?\.takeIf\(::isKnown\)/.test(main), 'and only for a computer that\'s still paired')
+ok(/if \(at == null \|\| at != relay \|\| showingBundled\) return dropTap\(\)/.test(told), 'nor on another one chosen while the app loaded: it goes no further')
+const words = between(opening, 'object NoteAnswer', '\n}')
+ok(/say\(NoteAnswer\.words\(/.test(main) && /else -> UNSURE/.test(words) && words.includes('The connection dropped, so it may or may not have been answered. Open Bridge AI to see.'), 'an answer whose fate nobody here can know is said so, never as not answered', words)
 ok(/window\.bridgeOpenLink = \(url\) =>/.test(shell) && /window\.bridgeAnswerNote = \(id, token, url\) =>/.test(shell), 'the page has both')
 ok(/window\.bridgeAndroid\.noteAnswered\(JSON\.stringify\(\{ id, ok:/.test(shell) && /noteAnswered: \(json\) => post\('noteAnswered'/.test(main) && /"noteAnswered" -> answered\(/.test(main), 'and says what came of an answer with noteAnswered, which the app takes')
 ok(shell.includes('/^\\/(?:\\?[^#]*)?$/') && /fun isPage\(/.test(opening) && /takeIf\(PushNote::isPage\)/.test(messages), 'an address is one of Bridge AI\'s own page\'s, to the page and to the app')
@@ -98,6 +101,9 @@ ok(!/optString\("relay"\)/.test(between(push, 'fun ask(', 'private fun said')), 
 ok(/window\.bridgeAndroid\.push\(JSON\.stringify\(m\)\)/.test(pwa) && /typeof window\.bridgeAndroid\?\.push === 'function'/.test(pwa) && /push: \(ask\) => post\('push'/.test(main), 'the page asks with bridgeAndroid.push')
 ok(/'bridge-push'/.test(pwa) && /new CustomEvent\('bridge-push', \{ detail: m\.push \}\)/.test(main) && /`bridge-push`/.test(contract), 'and hears bridge-push')
 for (const what of ['state', 'on', 'off']) ok(pwa.includes(`askApp('${what}'`) && push.includes(`"${what}" ->`), `${what}: the page asks it and the app does it`)
+const renew = between(push, '"renew" ->', '"on" ->')
+ok(/on\(relay, key\)\?\.let \{ runCatching \{ PushVault\.put\(app, PushVault\.Computer\(relay, key, it\.keys, "", "", it\.max\)\) \} \}\s+state\(relay, key, /.test(renew), 'renew: only where they\'re on, the address goes, the keys stay, and another is asked for as how things are is', renew)
+ok(/was\.endpoint\.isNotEmpty\(\) && was\.token == hash\(token\)\) return was/.test(push) && /if \(c\.endpoint\.isNotEmpty\(\) && it !is LetGo\) say\(c, null\) else say\(null, why\(it\)\)/.test(push), 'and with none that works yet, it says so, and asks again next time')
 const answer = between(push, 'private fun said(', '// On for that computer now')
 for (const field of ['id', 'permission', 'on', 'subscription', 'error', 'endpoint', 'keys', 'p256dh', 'auth', 'max']) ok(contract.includes(field) && new RegExp(`put\\("${field}"`).test(answer), `the answer has ${field}`)
 for (const p of ['default', 'granted', 'denied']) ok(contract.includes(`\`${p}\``) && push.includes(`"${p}"`), `permission can be ${p}`)
@@ -106,9 +112,17 @@ ok(/POST \/v1\/address/.test(worker) && push.includes('"https://push.boldbridge.
 ok(/data: \{ b: sealed \}/.test(worker) && /message\.data\["b"\]/.test(messages), 'and reads the message where the service puts it')
 ok(messages.includes('Open Bridge AI to see what\'s new') && contract.includes('Open Bridge AI to see what\'s new'), 'one that can\'t be opened says to open Bridge AI')
 
+// ---------- Only what was sealed ----------
+const came = between(messages, 'class BridgeMessages', 'private fun show(')
+ok((code(messages).match(/message\.\w+/g) || []).join() === 'message.data' && !/message\.notification|\.data\[(?!"b"\])/.test(messages), 'nothing beside b in a message is read')
+ok(/override fun handleIntent\(intent: Intent\) \{\s+intent\.extras\?\.keySet\(\)\?\.filter \{ it\.startsWith\("gcm\.n"\) \}\?\.forEach\(intent::removeExtra\)\s+super\.handleIntent\(intent\)/.test(came), 'and words sent beside it for Google\'s library to show by itself are taken out before it looks', came.slice(0, 700))
+ok(/PushNote\("Bridge AI", "Open Bridge AI to see what's new", "\/", "unopened", "", true, emptyList\(\)\)/.test(came), 'one no key opens is shown in words of the app\'s own, with no buttons and no sound')
+ok(/val channel = if \(relay == null\) UNOPENED else CHANNEL/.test(messages) && /NotificationChannel\(UNOPENED, "[^"]+", NotificationManager\.IMPORTANCE_LOW\)/.test(messages), 'in a quiet channel of its own')
+
 // ---------- This phone's keys ----------
+ok(/@Synchronized fun put\([^\n]+: Boolean \{\s+if \(computers\(context\)\.none \{ it\.optString\("relay"\) == c\.relay \}\) return false/.test(push) && /return if \(kept\) c else throw LetGo\(\)/.test(push) && /computers = without\(url\)\s+Push\.letGo\(/.test(main), 'none is kept for a computer let go of while its address was on the way')
 const vault = code(between(push, 'object PushVault', '\nclass Push('))
-ok(/noBackupFilesDir/.test(vault) && !/getSharedPreferences|filesDir(?<!noBackupFilesDir)/.test(vault), 'they\'re kept where backups don\'t go', vault.slice(0, 300))
+ok(/noBackupFilesDir/.test(vault) && !/\.edit\(\)|(?<!noBackup)[Ff]ilesDir/.test(vault), 'they\'re kept where backups don\'t go', vault.slice(0, 300))
 ok(/"AndroidKeyStore"/.test(vault) && /\.put\("box", seal\(c\.keys\.priv \+ c\.keys\.auth\)\)/.test(vault) && !/put\("(?:priv|auth)"/.test(vault), 'the private key and the secret sealed with a Keystore key')
 ok(!/\.priv\b/.test(code(push).replace(vault, '')) && !/keys\.priv/.test(code(main + messages + agents)), 'and the private key is never in what the page or anything else gets')
 ok(!/\bLog\.|println|printStackTrace/.test(code(push + messages + opening)), 'nothing of it is logged')
@@ -119,7 +133,7 @@ ok(/setVisibility\(NotificationCompat\.VISIBILITY_PRIVATE\)/.test(messages) && /
 ok(/BigTextStyle\(\)\.bigText\(n\.body\)/.test(messages) && /setSilent\(n\.silent\)/.test(messages), 'its words in full when opened out, and no sound when they\'re off')
 const channels = [...(agents + kt('CloudCheck') + messages).matchAll(/const val (?:CHANNEL|ALERTS) = "([^"]+)"/g)].map((m) => m[1])
 ok(channels.length >= 3 && new Set(channels).size === channels.length, 'it has a channel of its own beside the others', channels)
-ok(/PushVault\.has\(context, relay\) && BridgeMessages\.shown\(context\)\) return\n/.test(between(agents, 'private fun alertIfNew', 'val note =')), 'with them on, an agent that needs you says so once: the app\'s own alert stays quiet')
+ok(/PushVault\.sends\(context, relay\) && BridgeMessages\.shown\(context\)\) return\n/.test(between(agents, 'private fun alertIfNew', 'val note =')), 'with them on, an agent that needs you says so once: the app\'s own alert stays quiet')
 
 // ---------- The app's own tests ----------
 const unit = read(ANDROID, 'app', 'src', 'test', 'java', 'dev', 'bridgeai', 'phone', 'PushOpenTest.kt')
