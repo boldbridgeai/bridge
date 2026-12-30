@@ -407,8 +407,12 @@ try {
     await card(p).locator('.tkf-min').click()
     await p.mouse.move(700, 700)
     ok(!!(await until(() => p.locator('.talk-card.slim').count(), 3000, 50)) && !(await line.count()) && !(await card(p).locator('.tkf-more').count()) && !/new voice/.test(await card(p).innerText()), `${mode}: minimized to one line, the card doesn't show it`, await card(p).innerText())
-    await card(p).locator('.tkf-min').click()
+    // (It opens as you point at it, and stays so once pinned.)
+    await card(p).hover()
     await line.waitFor({ timeout: 5000 })
+    await card(p).locator('.tkf-pin').click()
+    await p.mouse.move(700, 700)
+    ok(!!(await until(async () => await card(p).locator('.tkf-pin').getAttribute('aria-pressed').catch(() => null) === 'true', 3000, 50)) && await line.count() === 1, `${mode}: open again, it is`)
     const n = (await sounds(p)).length
     await line.locator('.talk-better-hear').click()
     const clip = await until(async () => (await sounds(p))[n], 4000, 50)
