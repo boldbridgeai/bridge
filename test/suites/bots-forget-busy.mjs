@@ -53,6 +53,12 @@ try {
   }
 
   // ---------- Someone else's, under way: it goes on, and what it had read goes after ----------
+  // (Codex's answers wait for you, whatever Send Answers says: you send it.)
+  const has = async (ts, its, words, who) => {
+    const d = who === 'codex' ? await until(() => t.events().find((e) => e.type === 'draft' && its(e) && /^Done/.test(e.text || '')), 60000) : null
+    if (d) await t.app(`/bots/questions/${d.q}`, { send: true, text: words })
+    return until(async () => (await t.inThread(ts)).find((y) => y.text.includes(words)), who === 'codex' ? 15000 : 60000)
+  }
   for (const who of ['claude', 'codex']) {
     if (who === 'codex') await t.app('/bots/b1/settings', { answerers: ['agent:codex'], fallback: false })
     const [word, his] = who === 'claude' ? ['Buttercup', 'Cobblestone'] : ['Wickerwork', 'Pennywhistle']
@@ -63,7 +69,7 @@ try {
     await sleep(1500)
     const said = await t.forgetMe()
     ok(!/^Done/.test(said) && /I'm still writing an answer for someone else that has read some of what you said\. Its copies go once it's finished\./.test(said) && t.find(word).length > 0, `${who}: someone else's answer that read what Dana said is under way: they're told so, and what's left`, said)
-    const got = await until(async () => (await t.inThread(root.ts)).find((y) => y.text.includes(who === 'claude' ? `Here is the ${his} one.` : 'Done')), 40000)
+    const got = await has(root.ts, (e) => e.ts === x.at, `Here is the ${his} one.`, who)
     ok(!!got && !(await t.inThread(root.ts)).some((y) => /stopped/i.test(y.text)), `${who}: it isn't stopped, and Sam has the answer`, (await t.inThread(root.ts)).map((y) => y.text))
     const at = await t.none([word], 20000)
     ok(!at && t.find(his).length > 0, `${who}: then its copies of what Dana said go too, and Sam's own question stays in the record`, { at, his: t.find(his) })
@@ -81,8 +87,8 @@ try {
     const said = await t.forgetMe()
     const add = await t.slack.ask({ user: 'U0SAM', text: `${M} And the ${two} plan`, thread: root.ts })
     const joined = await until(() => t.events().find((e) => e.type === 'received' && e.ts === add.ts), 10000)
-    const got = await until(async () => (await t.inThread(root.ts)).find((y) => (who === 'claude' ? /Both plans are here/ : /^Done/).test(y.text)), 60000)
     const q = joined?.q
+    const got = await has(root.ts, (e) => e.q === q, 'Both plans are here.', who)
     const runs = t.events().filter((e) => e.type === 'run.started' && e.q === q)
     const last = runs.at(-1)
     ok(/I'm still writing an answer for someone else/.test(said) && joined?.joined === true, `${who}: Sam adds a line to an answer under way that had read what Dana said, once Dana is forgotten`, { said, joined: joined && { q, joined: joined.joined } })
@@ -138,10 +144,12 @@ try {
     const s = await t.slack.ask({ user: 'U0SAM', text: `${M2} Where is Cobblestone? [work 6]` })
     await until(() => t.json('chief-helpers.json')?.helpers.some((h) => h.from === F && h.state === 'queued'), 10000)
     const numbers = t.json('chief-helpers.json').helpers.filter((h) => h.from === 'b1').map((h) => h.paneId)
-    const tab = until(async () => (await t.api('/fleet')).agents.find((a) => /^Answer: Front Desk/.test(a.tab || ''))?.tab, 60000, 500)
+    const tab = until(async () => (await t.api('/fleet?all=1')).agents.find((a) => /^Answer: Front Desk/.test(a.tab || ''))?.tab, 60000, 500)
     const said = await t.forgetMe()
     const sam = await until(() => { const h = t.json('chief-helpers.json').helpers.find((x) => x.from === F); return h?.state === 'ended' ? h : null }, 40000)
-    ok(numbers.includes(sam?.paneId) && sam.end === 'finished' && !!(await until(async () => (await t.inThread(s.ts, 'A2')).find((x) => /Cobblestone/.test(x.text)), 15000)), 'someone else\'s agent in a terminal with the number one of Dana\'s had: not closed, and Sam has the answer', { numbers, sam: sam && { paneId: sam.paneId, end: sam.end }, thread: (await t.inThread(s.ts)).map((x) => x.text) })
+    const d = await until(() => t.events(F).find((e) => e.type === 'draft' && e.ts === s.ts), 15000)
+    if (d?.text) await t.app(`/bots/questions/${d.q}`, { send: true, text: 'Cobblestone is by the gate.' })
+    ok(numbers.includes(sam?.paneId) && sam.end === 'finished' && /^Done: You're Front Desk/.test(d?.text || '') && !!(await until(async () => (await t.inThread(s.ts, 'A2')).find((x) => /Cobblestone/.test(x.text)), 15000)), 'someone else\'s agent in a terminal with the number one of Dana\'s had: not closed, and Sam has the answer', { numbers, sam: sam && { paneId: sam.paneId, end: sam.end }, thread: (await t.inThread(s.ts)).map((x) => x.text) })
     const at = await t.none(['Quillfeather', 'Larkspur'])
     ok(DONE.test(said) && !at, 'and none of Dana\'s is left', { said, at })
     ok(/^Answer: Front Desk for the .*…: question 1$/.test(await tab || ''), 'the tab of a bot with a long name keeps its question\'s number', await tab)
@@ -153,7 +161,7 @@ try {
     const r = await t.app(`/bots/${F}?history=1`, undefined, 'DELETE').catch((e) => ({ error: e.message }))
     await sleep(6000)
     const at = await t.none(['Periwinkle'], 3000)
-    ok(r.ok && !r.historyLeft && !r.older && !at && !(await t.inThread(s.ts, 'A2')).some((x) => /Periwinkle/.test(x.text)) && !(await t.api('/fleet')).agents.some((a) => /^Answer: Front Desk/.test(a.tab || '')), 'a bot deleted with its history just after it was asked: nothing of it starts, or is left', { r: { ok: r.ok, left: r.historyLeft, error: r.error }, at, thread: (await t.inThread(s.ts)).map((x) => x.text) })
+    ok(r.ok && !r.historyLeft && !r.older && !at && !(await t.inThread(s.ts, 'A2')).some((x) => /Periwinkle/.test(x.text)) && !(await t.api('/fleet?all=1')).agents.some((a) => /^Answer: Front Desk/.test(a.tab || '')), 'a bot deleted with its history just after it was asked: nothing of it starts, or is left', { r: { ok: r.ok, left: r.historyLeft, error: r.error }, at, thread: (await t.inThread(s.ts)).map((x) => x.text) })
   }
   // Killed after the first of it is deleted, with answers of hers and Sam's still in their terminals.
   {

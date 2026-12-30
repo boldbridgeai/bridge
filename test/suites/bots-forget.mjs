@@ -43,12 +43,14 @@ const none = async (words, ms = 6000) => {
 }
 const SET = { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'], auto: true, trustYou: true, memory: 'auto' }
 const inThread = async (ts, by) => (await posted()).filter((x) => x.thread_ts === ts && (!by || x.app === by))
+// (An answer shows in Slack as it's written: said once it's all there.)
+const whole = async (x) => !x?.streamed || !!(await slack.state()).streams.find((s) => s.app === x.app && s.ts === x.ts)?.stopped
 // Asked, and what the bot said to it.
 const ask = async (user, text, { thread = null, channel = null } = {}) => {
   const n = thread ? (await inThread(thread)).length : 0
   const a = await slack.ask({ user, text, ...(thread ? { thread } : {}), ...(channel ? { channel } : {}) })
   const at = thread || a.ts
-  return { ts: at, said: await until(async () => { const l = await inThread(at); return l.length > n ? l.at(-1).text : null }, 40000) }
+  return { ts: at, said: await until(async () => { const l = await inThread(at); return l.length > n && (await whole(l.at(-1))) ? l.at(-1).text : null }, 40000) }
 }
 const forgetMe = async () => (await ask('U0DANA', `${M} !forget me`)).said || ''
 const events = (id = 'b1') => { const dir = path.join(D, 'bots', id, 'trace'); return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))) }

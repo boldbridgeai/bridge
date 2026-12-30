@@ -9,7 +9,8 @@
 // one, in this order:
 //   1. a command: one of the bots' own slash commands (perBot), or the connection's with a bot's name
 //      first ("/maya_bot pricing what's the price?");
-//   2. the channel's bot, where you gave it one (defaults);
+//   2. the channel's bot, where you gave it one (defaults), but for a !command said to another by name
+//      ("Pricing Desk: !forget me"), which is that one's;
 //   3. a bot's name at the start ("pricing: …", "Pricing Desk, …");
 //   4. a reply in a thread goes to the bot that answered there (without a mention, only where that
 //      bot's Replies take every reply, and never one that mentions someone else);
@@ -240,6 +241,8 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
     // !help, naming no bot: the bots here, and how to ask each.
     if (!head && /^\s*!\s*help\s*$/i.test(text)) return { help: list }
     // 2. The channel's bot.
+    // (A !command with another's name first is that one's: only it can do that, as !help and a bot's own answers say.)
+    if (head && /^!\s*[a-z]/i.test(head.rest)) return { to: head.bot, why: 'name', text: head.rest }
     const def = !m.dm ? c.defaults.find((d) => d.id === channel && ids.includes(d.bot)) : null
     if (def) return { to: def.bot, why: 'default', detail: def.name || null }
     // 3. A name at the start.

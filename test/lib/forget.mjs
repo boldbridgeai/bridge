@@ -52,12 +52,14 @@ export async function forgetKit(name, { set = {}, env = {} } = {}) {
     return (await until(() => !Object.keys(at()).length, ms)) ? null : at()
   }
   const inThread = async (ts, by) => (await k.posted()).filter((x) => x.thread_ts === ts && (!by || x.app === by))
+  // (An answer shows in Slack as it's written: said once it's all there.)
+  const whole = async (x) => !x?.streamed || !!(await slack.state()).streams.find((s) => s.app === x.app && s.ts === x.ts)?.stopped
   // Asked: { ts (its thread), at (its own), said: the first thing said there after, unless wait is 0 }.
   const ask = async (user, text, { thread = null, wait = 40000, ...o } = {}) => {
     const n = thread ? (await inThread(thread)).length : 0
     const a = await slack.ask({ user, text, ...(thread ? { thread } : {}), ...o })
     const ts = thread || a.ts
-    return { ts, at: a.ts, said: wait ? await until(async () => { const l = await inThread(ts); return l.length > n ? l.at(-1).text : null }, wait) : null }
+    return { ts, at: a.ts, said: wait ? await until(async () => { const l = await inThread(ts); return l.length > n && (await whole(l.at(-1))) ? l.at(-1).text : null }, wait) : null }
   }
   const forgetMe = async (o) => (await ask('U0DANA', `${M} !forget me`, { wait: 90000, ...o })).said || ''
   const events = (id = 'b1') => { const dir = path.join(D, 'bots', id, 'trace'); try { return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))) } catch { return [] } }

@@ -91,7 +91,10 @@ export function makeForget(d) {
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(b.st.questions.get(e.q)?.heardAt) <= f.at)
     for (const e of b.trace.events()) {
       if (e.type === 'run.started' && (e.memory || []).some((x) => out.items.has(x))) out.read.add(e.q)
-      if (!e.conv || !before(e)) continue
+      if (!before(e)) continue
+      const about = e.type === 'memory.proposed' && e.item?.kind === 'person' && e.item.of === pid
+      if (about) out.items.add(e.item.id) // (one you added yourself is in no conversation)
+      if (!e.conv) continue
       if (!convs.has(e.conv)) convs.set(e.conv, { heard: false, theirs: '', others: '' })
       const c = convs.get(e.conv)
       const theirs = (text) => { c.heard = true; c.theirs += ` ${squash(text)}` }
@@ -111,8 +114,8 @@ export function makeForget(d) {
         if (m?.person?.id === pid && !laterTs(m.ts, f.ts)) { theirs(m.text); out.read.add(e.q) } else if (m && !m.you) others(m.text)
       }
       if ((e.type === 'handed' || e.type === 'consult.asked') && c.heard) out.cuts.set(e.prev, ['note', 'question'])
-      if (e.type === 'memory.proposed' && e.item) {
-        if ((e.item.kind === 'person' && e.item.of === pid) || out.asked.has(e.q)) out.items.add(e.item.id)
+      if (e.type === 'memory.proposed' && e.item && !about) {
+        if (out.asked.has(e.q)) out.items.add(e.item.id)
         else if (e.blanked?.['item.text'] || has(e.item.text)) { out.items.add(e.item.id); out.learned.set(e.item.id, e.q) }
       }
       if ((e.type === 'pointer.learned' || e.type === 'pointer.refused') && (out.asked.has(e.q) || has(e.words))) { out.cuts.set(e.prev, ['words']); if (e.pointer) out.points.add(e.pointer) }

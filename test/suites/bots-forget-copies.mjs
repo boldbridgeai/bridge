@@ -163,15 +163,15 @@ try {
   await sleep(2500)
   const left = has(W, 'Chief')
   ok(!Object.keys(left).length, 'all of them go from Chief\'s record, its memory and the pointers: the question it asked for Dana, its note, their file\'s name', left)
-  // (What it learned, it alone had: nowhere at all now, Sam's agent's words with it.)
-  ok(!Object.keys(await goneFrom(['Foxglove', 'Hollyhock', 'Thistledown', 'Pennywhistle', 'Wickerwork'])).length, 'nor in what Sam\'s agent was given: what it learned from Dana is in no file at all', has(['Foxglove', 'Hollyhock', 'Thistledown', 'Pennywhistle', 'Wickerwork']))
+  // (What only it had, their files, is nowhere at all. Marketing read the rest in the channel.)
+  ok(!Object.keys(await goneFrom(['Pennywhistle', 'Wickerwork'])).length, 'nor is what they sent it in any file at all', has(['Pennywhistle', 'Wickerwork']))
   ok(evs('Chief').some((e) => e.type === 'received' && e.ts === s1.ts && /Cobblestone/.test(e.text || '')) && evs('Chief').some((e) => e.type === 'sent' && /Primrose/.test(e.text || '')) && plans(s1.ts).includes('plan.txt') && !plans(q3.ts).includes('plan.txt'), 'and Sam\'s own question, answer and file\'s name stay, though Dana\'s file had the same name', { plans: [plans(s1.ts), plans(q3.ts)] })
   ok(/Marketing has what you said too, in its own record: say !forget me to it as well\./.test(said) && /with my answers and any files I made\./.test(said) && find('Larkspur').some((f) => f.startsWith(`bots/${ids.Marketing}/`)), 'and they\'re told Marketing has it too, as its record isn\'t Chief\'s to change', said)
   const a = await kit.api(`/bots/${ids.Chief}/activity`)
   ok(a.check?.ok !== false && a.trace?.ok !== false && !JSON.stringify(a).includes('changed or taken out'), 'the record still holds', { check: a.check, trace: a.trace })
   const bye2 = await slack.ask({ user: 'U0DANA', text: `${M} Marketing: !forget me` })
   const said2 = await thread(bye2.ts, /./) || ''
-  ok(DONE.test(said2) && !/Chief has/.test(said2) && !Object.keys(await goneFrom(W)).length, 'said to Marketing too, not one file has a word of Dana\'s', { said2, left: has(W) })
+  ok(DONE.test(said2) && !/Chief has/.test(said2) && !Object.keys(await goneFrom(W)).length, 'said to Marketing by name, in a channel that\'s Chief\'s: not one file has a word of Dana\'s now, what Sam\'s agent was given with them', { said2, left: has(W) })
 
   // ---------- In a question of Sam's that Eve joined ----------
   // Eve adds a line to each while it works: what Chief makes of it goes to Marketing (handed on with a

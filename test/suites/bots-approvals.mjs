@@ -246,9 +246,10 @@ try {
     ok(before.length > 3 && hers.length >= before.filter((e) => e.type === 'received').length && hers.every((e) => e.text === null && /^[0-9a-f]{64}$/.test(e.blanked?.text || '')), 'her words are blanked in the record, a hash kept in their place; that she asked stays', hers.slice(0, 2))
     ok(!after.some((e) => (e.messages || []).some((m) => m.person?.id === 'U0DANA' && m.text)), 'and so are her words read as context in others\' questions')
     ok(!JSON.stringify(after).includes('Austin, on 5th Street') || after.filter((e) => JSON.stringify(e).includes('Austin, on 5th Street')).every((e) => e.person?.id !== 'U0DANA'), '(your words to her stay: they\'re yours)')
-    ok(!(await mem()).some((x) => x.kind === 'person' && x.of === 'U0DANA'), 'what it remembered about her is gone')
+    const kept = await mem()
+    ok(!kept.some((x) => (x.kind === 'person' && x.of === 'U0DANA') || x.from?.person?.id === 'U0DANA' || /Austin/.test(x.text)) && kept.some((x) => /lead the support team/.test(x.text)), 'what it remembered about her is gone, and what it learned from her questions; about Sam stays', kept.map((x) => x.text))
     const gone = after.find((e) => e.type === 'forgotten')
-    ok(gone?.person?.id === 'U0DANA' && gone.memory === 1 && gone.events > 3 && gone.transcripts >= theirs.length && theirs.every((e) => !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', e.transcript.file)) && !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', `${e.transcript.file}.gz`))), 'the record says what it did, and the transcripts of her conversations are deleted', { gone, left: fs.existsSync(runsDir) ? fs.readdirSync(runsDir) : [] })
+    ok(gone?.person?.id === 'U0DANA' && gone.memory === 4 && gone.events > 3 && gone.transcripts >= theirs.length && theirs.every((e) => !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', e.transcript.file)) && !fs.existsSync(path.join(kit.data, 'bots', 'b1', 'trace', `${e.transcript.file}.gz`))), 'the record says what it did, and the transcripts of her conversations are deleted', { gone, left: fs.existsSync(runsDir) ? fs.readdirSync(runsDir) : [] })
     const integrity = (await kit.api('/bots/b1/activity')).integrity
     ok(integrity?.ok && integrity.blanked > 3, 'and the record\'s chain still holds', integrity)
     ok((await convs('b1')).some((c) => c.from?.id === 'U0DANA' && !c.asked), 'Activity still lists her conversations, without her words')
@@ -574,8 +575,9 @@ try {
   ok(IS_WIN || (fs.statSync(tokens).mode & 0o777) === 0o600, 'what it remembers is kept readable by you only', IS_WIN ? null : (fs.statSync(tokens).mode & 0o777).toString(8))
 
   // ---------- Settings, in light and dark, on a computer and a phone ----------
-  await slack.ask({ user: 'U0SAM', text: `${M} remember that the printer is on floor 2` })
-  await until(async () => (await mem()).some((x) => /printer/.test(x.text)), 8000)
+  await kit.app('/bots/b1/memory', { kind: 'channel', of: 'C0LAUNCH', ofName: 'launch', text: 'The Austin office closes at 4 on Fridays' })
+  for (const x of ['the printer is on floor 2', 'the lobby opens at 8']) await slack.ask({ user: 'U0SAM', text: `${M} remember that ${x}` })
+  await until(async () => { const l = await mem(); return ['printer', 'lobby'].every((w) => l.some((x) => x.text.includes(w))) }, 8000)
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true], ['dark', 'midnight', true]]) {
     await part(`Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
