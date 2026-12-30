@@ -1731,6 +1731,7 @@ function eventLine(e) {
       return e.memory ? t('Asked you in your Slack direct messages whether to keep it') : t('Sent to your Slack direct messages, to send, edit or discard')
     case 'approval.failed': return e.limit ? t('Couldn\'t ask you in your {app} direct messages: {why}', { app: platName(e.via), why: e.error }) : t('Couldn\'t send it to your Slack direct messages: {why}', { why: e.error })
     case 'memory.proposed': return t('Would like to remember: “{text}”', { text: wordsOf(e.item?.text) })
+    case 'memory.again': return t('Remembers that already')
     case 'memory.kept': return e.imported ? t('Imported with {n} things it remembers', { n: e.imported }) : e.device ? t('{name} kept in its memory, on {device}: “{text}”', { name: by, device: e.device, text: wordsOf(e.item?.text) }) : t('{name} kept in its memory: “{text}”', { name: by, text: wordsOf(e.item?.text) })
     case 'memory.edited': return e.device ? t('{name} changed what it remembers, on {device}, to: “{text}”', { name: by, device: e.device, text: wordsOf(e.item?.text) }) : t('{name} changed what it remembers to: “{text}”', { name: by, text: wordsOf(e.item?.text) })
     case 'memory.widened': return t('{name} let this be used everywhere, not only where it was said: “{text}”', { name: by, text: wordsOf(e.item?.text) })
@@ -1768,7 +1769,7 @@ function eventLine(e) {
     case 'context.dropped': return t('{name} let go of {n} of {person}\'s conversations', { name: by, n: e.n ?? 0, person: who })
     case 'context.forgotten': return t('{name} forgot {person}\'s running context', { name: by, person: who })
     case 'forget.started': return t('{name} asked it to forget them', { name: who })
-    case 'forgotten': return [e.rest ? t('Deleted the rest of what {name} asked it to forget, once the answers that had read it were finished', { name: who }) : t('{name} asked it to forget them: {memory} things it remembered deleted, their words blanked in {events} events', { name: who, memory: e.memory ?? 0, events: e.events ?? 0 }), e.waits?.length ? t('an answer to someone else that had read some of it goes on, and its copies go after it') : null, e.unsure ? t('copies of older conversations may be left that it can\'t tell from anyone else\'s') : null, e.left ? t('{n} more couldn\'t be deleted then: see Recently Deleted', { n: e.left }) : null, e.yours ? (e.yours === 1 ? t('your correction of an answer to them waits in Recently Deleted, without what they had asked') : t('{n} corrections of yours to answers to them wait in Recently Deleted, without what they had asked', { n: e.yours })) : null, e.doubts ? (e.doubts === 1 ? t('1 more may repeat what they said: look at it in Memory') : t('{n} more may repeat what they said: look at them in Memory', { n: e.doubts })) : null, e.posts ? t('scheduled posts from before may have read what they said, and their copies are left') : null, e.unblanked || e.copies ? t('some of their words couldn\'t be deleted then') : null].filter(Boolean).join('; ')
+    case 'forgotten': return [e.agreed ? t('Deleted the other copies of what you deleted or changed, as it may have been about {name}', { name: who }) : e.rest ? t('Deleted the rest of what {name} asked it to forget, once the answers that had read it were finished', { name: who }) : t('{name} asked it to forget them: {memory} things it remembered deleted, their words blanked in {events} events', { name: who, memory: e.memory ?? 0, events: e.events ?? 0 }), e.waits?.length ? t('an answer to someone else that had read some of it goes on, and its copies go after it') : null, e.unsure ? t('copies of older conversations may be left that it can\'t tell from anyone else\'s') : null, e.left ? t('{n} more couldn\'t be deleted then: see Recently Deleted', { n: e.left }) : null, e.yours ? (e.yours === 1 ? t('your correction of an answer to them waits in Recently Deleted, without what they had asked') : t('{n} corrections of yours to answers to them wait in Recently Deleted, without what they had asked', { n: e.yours })) : null, e.doubts ? (e.doubts === 1 ? t('1 more may be about them: look at it in Memory') : t('{n} more may be about them: look at them in Memory', { n: e.doubts })) : null, e.bin ? (e.bin === 1 ? t('1 you had deleted may be about them, and waits in Recently Deleted') : t('{n} you had deleted may be about them, and wait in Recently Deleted', { n: e.bin })) : null, e.shared ? (e.shared === 1 ? t('1 stays, as it knows it from somebody else too') : t('{n} stay, as it knows them from somebody else too', { n: e.shared })) : null, e.older ? (e.older === 1 ? t('1 it remembers is from before its record begins, so it can\'t tell whose it was') : t('{n} it remembers are from before its record begins, so it can\'t tell whose they were', { n: e.older })) : null, e.broken?.length ? t('what it can\'t read may have them too: delete {files} in Bridge AI\'s data folder', { files: e.broken.join(', ') }) : null, e.posts ? t('scheduled posts from before may have read what they said, and their copies are left') : null, e.unblanked || e.copies ? t('some of their words couldn\'t be deleted then') : null].filter(Boolean).join('; ')
     case 'status': return e.ok === false ? t('Couldn\'t set Slack\'s working status: {why}', { why: e.error || '' }) : e.on ? t('Showed Slack\'s working status') : t('Cleared Slack\'s working status')
     case 'history.deleting': return t('Started deleting its activity history')
     case 'history.kept': return t('Its activity history couldn\'t all be deleted: {why}', { why: e.why || '' })
@@ -2092,6 +2093,7 @@ export function TryResult({ d, q, onGone }) {
 const SOURCE = () => ({ remember: t('from one of its answers'), edit: t('from your edit to a draft'), asked: t('someone asked it to remember'), owner: t('added by you'), import: t('imported'), program: t('added by a program on this computer, or from a browser tab') })
 // (Where a place's own learning came from: a direct message with someone, or a private channel.)
 const fromPlace = (it) => (it.place?.kind === 'dm' ? t('Direct messages with {name}', { name: it.place.name || t('someone') }) : `#${it.ofName || it.of}`)
+const namesIn = (l) => (l?.length > 1 ? t('{list} and {last}', { list: l.slice(0, -1).join(', '), last: l.at(-1) }) : l?.[0] || t('Someone'))
 function MemItem({ it, bot, onSave, onDelete, onKeep, onWiden, about = null }) {
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -2111,7 +2113,9 @@ function MemItem({ it, bot, onSave, onDelete, onKeep, onWiden, about = null }) {
           <div className="sb-mem-text">
             <span className="small">{about && <b>{about}: </b>}{it.text}</span>
             <span className="muted small">{[SOURCE()[it.source] || it.source, it.by && it.source !== 'owner' ? it.by : null, it.at ? ago(it.at) : null].filter(Boolean).join(' · ')}</span>
-            {it.doubt && <span className="small sb-mem-only">{t('This may repeat what someone said before they asked {bot} to forget them. Keep it only if it doesn\'t.', { bot })}</span>}
+            {it.doubt && <span className="small sb-mem-only">{it.state === 'proposed'
+              ? t('{names} asked {bot} to forget them. This may be about them, or repeat what they said, so {bot} doesn\'t use it until you\'ve looked: keep it only if it isn\'t.', { bot, names: namesIn(it.askedBy) })
+              : t('{names} asked {bot} to forget them. This may be about them, or repeat what they said: keep it only if it isn\'t.', { bot, names: namesIn(it.askedBy) })}</span>}
             {it.private && <span className="small sb-mem-only">{it.place?.kind === 'dm' ? t('From a direct message with {name}: used only there until you use it everywhere.', { name: it.place.name || t('someone') }) : t('From {channel}, a private channel: used only there until you use it everywhere.', { channel: `#${it.ofName || it.of}` })}</span>}
           </div>
         )}
@@ -2154,7 +2158,7 @@ function Memory({ d, save, reload }) {
   }
   const keep = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { keep: true } }))
   const widen = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { widen: true } }))
-  // (One that may repeat what someone since forgotten said waits for you too, though it's kept: yours.)
+  // (One that may be about someone since forgotten waits for you too, though it's kept: yours.)
   const proposed = items.filter((i) => i.state === 'proposed' || i.doubt)
   const kept = items.filter((i) => i.state !== 'proposed' && !i.doubt)
   // Kept items in groups: about it in general, about each channel, about each person.

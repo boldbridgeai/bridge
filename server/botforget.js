@@ -10,12 +10,15 @@
 //   - A terminal is closed, and what went into one deleted, only where it's known to be the bot's: by
 //     its conversation, its tab's name and when, never by its number alone, as herdr gives a closed
 //     one's to the next. What can't be told is left, and whoever asked is told so, never "Done".
-//   - Whose words something has is told by the record (trail): what they wrote, whose agent read it or
-//     was given what was learned from it, and what the bot made of it for someone else.
-//   - What it learned from someone else's question goes only where most of its words were theirs alone.
-//     One that only may repeat them, and anything you wrote, isn't deleted for it: you're asked to look
-//     (doubt), and they're told so. Your corrections of what it answered them wait in Recently Deleted
-//     for you, without what they had asked.
+//   - What's theirs is told by the record (trail), never by the words something shares with theirs: what
+//     they wrote or asked, and the copies of an answer whose agent read it or was given what was learned
+//     from it. Only that is deleted.
+//   - What may be about them isn't: what it noted for someone else, or you corrected, in an answer that
+//     had read them or was given something from them, and whatever has their name. It's set aside, given
+//     to no agent, for you to look at (doubt in botmemory.js; your own words stay in use), and "Done" is
+//     said only when nothing waits for that and nothing can't be told. Once you delete one, or change it,
+//     its other copies go too (agreed). Your corrections of what it answered them wait in Recently
+//     Deleted for you, without what they had asked.
 //   - It's in the record as it begins (forget.started, history.deleting), so one cut off part way is
 //     carried on when Bridge AI starts again (resume).
 // Their agent's own log of a conversation (~/.claude, ~/.codex) is that agent's: it stays, and whoever
@@ -25,8 +28,9 @@ import path from 'node:path'
 import * as botfiles from './botfiles.js'
 import * as botmcp from './botmcp.js'
 import * as pointers from './pointers.js'
-import { forgetDeleted, idsOf, replyOf, yourReplies } from './botmemory.js'
+import { filed, forgetDeleted, idsOf, tellers, wrote, yourReplies } from './botmemory.js'
 import { laterTs } from './connector.js'
+import { DATA } from './paths.js'
 import { paneOfKey } from './scope.js'
 
 const END_MS = 90000 // how long theirs may take to end (one starting waits for its agent to be there)
@@ -34,14 +38,18 @@ const LAND_MS = 15000 // and someone else's, just starting, to have read what it
 const OVER = Object.assign(new Error('It was stopped'), { over: true })
 const DAY = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const squash = (s) => String(s || '').normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
-// Its words, whole: the longer ones, as short ones are anyone's (or any that aren't plain letters). In a
-// script written without spaces, as a dictionary parts them.
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
-let parts = null
-const wordsOf = (s) => {
-  const t = squash(s)
-  const l = UNSPACED.test(t) ? [...(parts ||= new Intl.Segmenter(undefined, { granularity: 'word' })).segment(t)].filter((x) => x.isWordLike).map((x) => x.segment) : t.split(' ')
-  return [...new Set(l.filter((w) => w.length > (/^[a-z]+$/.test(w) ? 3 : 1)))]
+// Whether a text has someone's name in it: any part of it, as a whole word, or their id there. A short one
+// (Al, May, de) only as it's written, with its capital; in a script that has none, anywhere in it.
+const CASED = /[\p{Lu}\p{Ll}]/u
+function nameIn(names, pid) {
+  const l = [...new Set(names.flatMap((x) => String(x).normalize('NFKC').split(/[^\p{L}\p{M}\p{N}]+/u)).filter((w) => [...w].length > 1 && !/^\d+$/.test(w)))]
+  return (text) => {
+    const t = String(text || '').normalize('NFKC')
+    if (pid.length > 5 && t.includes(pid)) return true
+    const words = new Set(t.split(/[^\p{L}\p{M}\p{N}]+/u))
+    const low = new Set([...words].map((w) => w.toLowerCase()))
+    return l.some((w) => (!CASED.test(w) ? t.includes(w) : [...w].length > 3 ? low.has(w.toLowerCase()) : /^\p{Lu}/u.test(w) && words.has(w)))
+  }
 }
 const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`
 const listed = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0])
@@ -55,6 +63,7 @@ const within = (p, ms) => { let t; return Promise.race([Promise.resolve(p).then(
 // the terminals and the closed agents, to find a run whose terminal the record doesn't say.
 export function makeForget(d) {
   const { bots, sessions, delegate, record, at, apply, fresh, dirs, space } = d
+  const MADE = ['memory.proposed', 'memory.again'] // something remembered, or known already and said again
   const marks = new Map() // bot id -> [{ pid ('*': everyone), done }], from when it's asked
   const line = new Map() // bot id -> the last one asked for: one at a time
   const flights = new Map() // a question -> what's under way for it: [{ p, run }]
@@ -87,91 +96,89 @@ export function makeForget(d) {
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
   }
 
-  // What the record has of someone's, to when they asked (f: { at, ts, items }), read through in order:
+  // What the record has of someone's, to when they asked (f: { at, ts, items, edits }), read through in
+  // order. Told by who said what and what each answer's agent was given, never by what words it shares:
   //   asked, joined  the questions they asked, and those of others they joined
   //   read           those whose agent read what they'd said: around the question, in something remembered
   //                  from them, or in what a Chief made of a conversation they spoke in
-  //   items, points  what it remembered from them and what they call something, by id. From a question of
-  //                  someone else's (learned: with that question), where most of its words are ones that,
-  //                  in that conversation, only they had said (or its words went already: one that
-  //                  couldn't be deleted then)
-  //   maybe          those that may repeat them, with that question: with a longer word nobody else has said
-  //                  to it anywhere, or from a post that had read what they said, whose words it doesn't keep
+  //   items, points  what it remembered from them and what they call something, by id (edits: until when,
+  //                  one you've changed since)
+  //   maybe          what may be: noted, or corrected by you, in an answer that had read them, or was given
+  //                  something from them (with its question; maybePoints: for somebody else's words)
+  //   seen           what else it remembers whose question is there, by id and question: not theirs
+  //   names          what they've been called
   //   posts          a scheduled post from a version before, that didn't say whose messages it read
   //   cuts           what else has their words, or may, by the event's place in the chain: what it passed
   //                  on from a conversation they'd spoken in, and that as the bot it went to has it
   function trail(id, pid, f = bots.get(id).st.forgot.get(pid)) {
     const b = bots.get(id)
-    const out = { asked: new Set(), joined: new Set(), read: new Set(), items: new Set(f.items), learned: new Map(), maybe: new Map(f.maybe), points: new Set(), cuts: new Map(), posts: false }
-    const convs = new Map()
-    const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(b.st.questions.get(e.q)?.heardAt) <= f.at)
+    const out = { asked: new Set(), joined: new Set(), read: new Set(), items: new Set(f.items), edits: new Map(f.edits), maybe: new Set(), points: new Set(), maybePoints: new Set(), seen: new Set(), names: new Set([f.name].filter(Boolean)), cuts: new Map(), posts: false }
     const evs = b.trace.events()
-    const perhaps = [] // { id, q, only: the words of it that only they had said there }
+    const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(b.st.questions.get(e.q)?.heardAt) <= f.at)
+    const has = (x, at) => out.items.has(x) || at <= out.edits.get(x)
+    // (What somebody else said too, or was noted answering them, or you added, is theirs, or yours.)
+    const askers = new Map(evs.filter((e) => e.type === 'received' && !e.joined).map((e) => [e.q, e.person?.id]))
+    const others = new Set(evs.filter((e) => MADE.includes(e.type) && e.item && (e.q ? askers.get(e.q) !== pid && !gone(b.st, askers.get(e.q), e.at) : e.item.source === 'owner')).map((e) => e.item.id))
+    const convs = new Map()
+    const sids = new Map() // a question -> the sessions it's been a turn of
+    const heard = new Set() // the sessions that have read them
     const posts = new Map() // a scheduled post it ran -> whether it says whose messages it read
     for (const e of evs) {
-      if (e.type === 'run.started' && (e.memory || []).some((x) => out.items.has(x))) out.read.add(e.q)
-      if (!before(e)) continue
+      if (e.type === 'run.started' && (e.memory || []).some((x) => has(x, e.at))) out.read.add(e.q)
+      if (!before(e)) { if (MADE.includes(e.type) && e.item) (out.read.has(e.q) ? out.maybe : out.seen).add(`${e.item.id}|${e.q}`); continue }
       const about = e.type === 'memory.proposed' && e.item?.kind === 'person' && e.item.of === pid
       if (about) out.items.add(e.item.id) // (one you added yourself is in no conversation)
       if (!e.conv) continue
-      if (!convs.has(e.conv)) convs.set(e.conv, { heard: false, blind: false, said: [], theirs: new Set(), others: new Set() })
+      if (!convs.has(e.conv)) convs.set(e.conv, { heard: false, theirs: [], others: [] })
       const c = convs.get(e.conv)
-      const theirs = (text) => { c.heard = true; c.said.push(['theirs', text]) }
-      const others = (text) => { c.said.push(['others', text]) }
-      // (What the bot said, or you for it: its own words, but for those it repeats after them.)
-      const its = (text) => { if (text) c.said.push(['its', text]) }
-      // What of a text only they had said here: 'theirs' (most of it), 'maybe' (some), or nothing.
-      const whose = (text, x = null) => {
-        if (!c.heard) return null
-        for (const [who, said] of c.said.splice(0)) for (const w of wordsOf(said)) { if (who === 'theirs') c.theirs.add(w); else if (who === 'others' || !c.theirs.has(w)) c.others.add(w) }
-        const all = wordsOf(text)
-        const only = all.filter((w) => c.theirs.has(w) && !c.others.has(w))
-        if (x && (only.length || c.blind)) perhaps.push({ ...x, only, blind: c.blind })
-        return only.length * 2 > all.length ? 'theirs' : null
-      }
+      const theirs = (text) => { c.heard = true; c.theirs.push(` ${squash(text)} `) }
+      const other = (text) => { c.others.push(` ${squash(text)} `) }
       if (e.type === 'received') {
-        if (e.person?.id === pid) { (e.joined ? out.joined : out.asked).add(e.q); theirs(e.text) } else if ((e.consult || e.handed)?.people?.some((p) => p?.id === pid)) {
+        if (e.person?.id === pid) { (e.joined ? out.joined : out.asked).add(e.q); if (e.person.name) out.names.add(e.person.name); theirs(e.text) } else if ((e.consult || e.handed)?.people?.some((p) => p?.id === pid)) {
           const rest = e.consult ? null : withoutNote(e.text, e.handed.name)
           out.read.add(e.q)
-          others(rest)
+          other(rest)
           theirs(String(e.text || '').slice(rest?.length || 0))
           if (rest !== e.text) out.cuts.set(e.prev, [['text', rest]])
-        } else others(e.text)
+        } else other(e.text)
       }
       for (const m of [...(e.messages || []), ...(e.pins || [])]) {
-        if (m?.person?.id === pid && !laterTs(m.ts, f.ts)) { theirs(m.text); out.read.add(e.q) } else if (m?.you) its(m.text); else if (m) others(m.text)
+        if (m?.person?.id === pid && !laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } else if (m && !m.you) other(m.text)
       }
-      // (A scheduled post: whose messages it read, none of their words.)
-      if (e.type === 'run.started' && b.st.questions.get(e.q)?.how === 'scheduled') posts.set(e.q, posts.get(e.q) || false)
+      if (e.type === 'run.started') {
+        if (e.sid) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
+        // (A scheduled post: whose messages it read, none of their words.)
+        if (b.st.questions.get(e.q)?.how === 'scheduled') posts.set(e.q, posts.get(e.q) || false)
+      }
       if (e.type === 'context' && e.people) posts.set(e.q, true)
-      if (e.type === 'context' && e.people?.includes(pid)) { c.heard = c.blind = true; out.read.add(e.q) }
-      if (e.type === 'draft' || e.type === 'sent') its(e.text)
-      if (e.type === 'draft.edited') its(e.after)
+      if (e.type === 'context' && e.people?.includes(pid)) { c.heard = true; out.read.add(e.q) }
+      // Whether its answer had read them by now: in its conversation, or in another its session was on.
+      const mine = sids.get(e.q) || []
+      const had = c.heard || out.read.has(e.q) || mine.some((x) => heard.has(x))
+      if (had) for (const x of mine) heard.add(x)
       if ((e.type === 'handed' || e.type === 'consult.asked') && c.heard) out.cuts.set(e.prev, ['note', 'question'])
-      if (e.type === 'memory.proposed' && e.item && !about) {
-        // (Your correction: none of it is theirs, though it may repeat them.)
-        const yours = e.item.source === 'edit' ? replyOf(e.item.text) : null
-        if (out.asked.has(e.q)) out.items.add(e.item.id)
-        else if (yours != null) whose(yours, { id: e.item.id, q: e.q })
-        else if (e.blanked?.['item.text'] || whose(e.item.text, { id: e.item.id, q: e.q })) { out.items.add(e.item.id); out.learned.set(e.item.id, e.q) }
+      if (MADE.includes(e.type) && e.item && !about) {
+        const it = `${e.item.id}|${e.q}`
+        if (out.asked.has(e.q)) { if (!others.has(e.item.id)) out.items.add(e.item.id) } else if (had && e.item.source !== 'asked') out.maybe.add(it)
+        else if (posts.get(e.q) !== false) out.seen.add(it)
       }
-      if ((e.type === 'pointer.learned' || e.type === 'pointer.refused') && (out.asked.has(e.q) || whose(e.words))) { out.cuts.set(e.prev, ['words']); if (e.pointer) out.points.add(e.pointer) }
-      else if (e.type === 'pointer.learned' && e.blanked?.words && e.pointer) out.points.add(e.pointer)
+      if (e.type === 'pointer.learned' || e.type === 'pointer.refused') {
+        const w = ` ${squash(e.words)} `
+        const by = (l) => w.trim() && l.some((x) => x.includes(w))
+        if (out.asked.has(e.q) || e.blanked?.words || f.points?.includes(e.pointer) || (by(c.theirs) && !by(c.others))) { out.cuts.set(e.prev, ['words']); if (e.pointer) out.points.add(e.pointer) } else if (had && e.pointer && !by(c.others)) out.maybePoints.add(e.pointer)
+      }
     }
     out.posts = [...posts.values()].includes(false)
-    // (A short word, or one somebody else has said to it too, anywhere, is no sign of them.)
-    const left = perhaps.filter((x) => !out.learned.has(x.id))
-    if (left.some((x) => !x.blind)) {
-      const said = new Set()
-      const wanted = new Set(left.flatMap((x) => x.only))
-      const add = (text) => { for (const w of wordsOf(text)) if (wanted.has(w)) said.add(w) }
-      for (const e of evs) {
-        if (e.type === 'received' && e.person?.id !== pid) add(e.text)
-        for (const m of [...(e.messages || []), ...(e.pins || [])]) if (m?.person?.id !== pid && !m?.you) add(m?.text)
-      }
-      for (const x of left) if (x.blind || x.only.some((w) => !said.has(w) && !/^[a-z]{1,4}$/.test(w))) out.maybe.set(x.id, x.q)
-    } else for (const x of left) out.maybe.set(x.id, x.q)
     return out
+  }
+  // Whether something remembered may be about them (item): all who said it did so in answers that had read
+  // them, or it has their name. old: a note of its own whose question isn't in the record, so nobody can tell.
+  function mayBe(its, pid) {
+    const q = (x, y) => `${x.id}|${y.from?.q}`
+    const names = nameIn([...its.names], pid)
+    const may = (x) => tellers(x).every((y) => its.maybe.has(q(x, y))) || names(x.text)
+    const old = (x) => tellers(x).every((y) => y.source === 'import' || (['remember', 'edit'].includes(y.source) && y.from?.q && !its.maybe.has(q(x, y)) && !its.seen.has(q(x, y))))
+    return { may, old }
   }
   // The questions that has reached: theirs, the rest of the conversations they were in, those whose agent
   // read them, and every turn of the sessions that did; and those sessions (sids).
@@ -329,10 +336,11 @@ export function makeForget(d) {
     const b = bots.get(id)
     if (!b || !who?.id) return Promise.resolve()
     const pid = String(who.id)
-    // (What it remembered from them, by id: kept with it, as what was given it is found by that after it's gone.)
-    // And what only may be theirs, the last time's too: once their words are blanked, nothing tells it.
-    const its = trail(id, pid, { at: new Date().toISOString(), ts: cmd.ts, items: idsOf(id, b.memory, pid), maybe: b.st.forgot.get(pid)?.maybe })
-    record(id, 'forget.started', at(cmd, { person: { id: pid, name: who.name || null }, by, items: [...its.items], ...(its.maybe.size ? { maybe: [...its.maybe] } : {}) }))
+    // (What it remembered from them, by id, the last time's too: kept with it, as what was given it is
+    // found by that after it's gone.)
+    const was = b.st.forgot.get(pid)
+    const its = trail(id, pid, { at: new Date().toISOString(), ts: cmd.ts, items: [...(was?.items || []), ...idsOf(id, b.memory, pid)], edits: was?.edits })
+    record(id, 'forget.started', at(cmd, { person: { id: pid, name: who.name || null }, by, items: [...its.items], ...(was?.agreed.length ? { agreed: was.agreed } : {}), ...(its.edits.size ? { edits: [...its.edits] } : {}) }))
     for (const q of qsOf(id)) if (q.attachMore) q.attachMore = q.attachMore.filter((x) => x.by !== pid)
     return again(id, pid)
   }
@@ -344,6 +352,8 @@ export function makeForget(d) {
     const why = '!forget me'
     const own = () => qsOf(id).filter((q) => q.from?.id === pid)
     const others = () => qsOf(id).filter((q) => q.from?.id !== pid)
+    // (What may be about them is given to no answer from now.)
+    try { b.memory.doubt(pid, mayBe(trail(id, pid), pid).may) } catch { /* below, and said */ }
     // (A conversation of theirs isn't gone on with by anyone, from now.)
     const { sids: had } = reach(id, pid)
     for (const s of d.going()) if (had.has(s.id)) sessions.patch(s.id, { forget: true })
@@ -355,12 +365,16 @@ export function makeForget(d) {
     let left = 0
     const goes = (does, none) => { try { return does() } catch { left++; return none } }
     const its = trail(id, pid)
-    const items = goes(() => b.memory.forgetPerson(pid, its.learned), [])
-    // (Your corrections of what it answered them, for you, without what they'd asked.)
+    const { may, old } = mayBe(its, pid)
+    // (Your corrections of what it answered them first, to Recently Deleted for you, without what they'd
+    // asked. One there's no room for there stays where it is, as it'd be there.)
+    const stay = []
     let yours = 0
-    for (const { item, n } of yourReplies(items)) { try { await d.keepMemory(id, item, n); yours++ } catch (e) { console.log(`A bot's answer you had corrected couldn't be kept in Recently Deleted (${e.code || e.message})`) } }
-    const doubts = goes(() => b.memory.doubt(pid, new Map([...its.maybe, ...its.learned])), 0)
-    const waited = await forgetDeleted(id, pid, its.learned) // (and of what you had deleted: trash.js)
+    for (const { item, n } of yourReplies(b.memory.from(pid), pid)) { try { if (!filed(id, item)) await d.keepMemory(id, item, n); yours++ } catch (e) { stay.push(item.id); console.log(`A bot's answer you had corrected couldn't be kept in Recently Deleted: it stays in its memory (${e.code || e.message})`) } }
+    const { gone: took, shared } = goes(() => b.memory.forgetPerson(pid, stay), { gone: [], shared: 0 })
+    const doubts = goes(() => b.memory.doubt(pid, may), [])
+    const bin = await forgetDeleted(id, pid, { agreed: f.agreed, may }) // (and of what you had deleted: trash.js)
+    const older = b.memory.list().filter((x) => old(x) && !x.doubt?.includes(pid) && !x.looked?.includes(pid)).length
     const ctx = goes(() => b.people.forget(pid), { kept: 0, proposed: 0 })
     // (A Chief's note went with someone else's words into their running context, before it was left out.)
     goes(() => b.people.trim((x, who) => {
@@ -368,23 +382,60 @@ export function makeForget(d) {
       if (!q?.handedAs || !String(x.asked).includes(noteStart(q.handedAs))) return x.asked
       return [withoutNote(q.text, q.handedAs), ...q.more.filter((y) => y.person?.id === who).map((y) => y.text)].filter(Boolean).join(' ')
     }), 0)
-    const points = await pointers.forgetBot({ bot: id, person: pid, also: its.points }).catch(() => ({ gone: 0, left: 1, yours: 0 }))
-    const memory = items.length + waited.gone
-    left += waited.left + points.left
+    // (One that only may be theirs, and you've deleted: it was, and goes from its record.)
+    f.points = pointers.missing(its.maybePoints)
+    const points = await pointers.forgetBot({ bot: id, person: pid, also: its.points, may: its.maybePoints }).catch(() => ({ gone: 0, left: 1, yours: 0, wait: 0, bin: 0 }))
+    const memory = Math.max(0, took.length - yours) + bin.gone
+    left += bin.left + points.left
 
     const { sids, theirs } = reach(id, pid)
-    const busy = others().filter((x) => (theirs.includes(x) && (flights.has(x) || ['answering', 'starting', 'consulting'].includes(x.state))) || (x.state !== 'answering' && flights.has(x)))
+    const busy = others().filter((x) => (theirs.includes(x) && (underWay(x))) || (x.state !== 'answering' && flights.has(x)))
     const went = await clean(id, pid, theirs.filter((x) => !busy.includes(x)), sids, busy, { why, by })
     const agent = theirs.some((x) => x.runs.some((r) => r.agent && r.agent !== 'model'))
     const waits = busy.map((x) => x.id)
     const not = { ...(left ? { left } : {}), ...went.not, ...(stuck.length ? { copies: (went.not.copies || 0) + stuck.length } : {}) }
-    const r = { ...not, memory: resumed ? null : memory, waits: waits.length > 0, logs: agent, yours: points.yours, also: elsewhere(id, pid), doubts, posts: its.posts }
+    const wait = { noted: doubts.filter((x) => !wrote(x)).length + points.wait, own: doubts.filter(wrote).length, bin: bin.wait + points.bin, older, broken: unread(b) }
+    const r = { ...not, ...wait, memory: resumed ? null : memory, waits: waits.length > 0, logs: agent, yours: points.yours, also: elsewhere(id, pid), shared, posts: its.posts }
     const says = said(id, r)
-    record(id, 'forgotten', { person: { id: pid, name: f.name }, says, memory, ...(yours ? { yours } : {}), ...(doubts ? { doubts } : {}), ...(its.posts ? { posts: true } : {}), ...not, context: ctx.kept + ctx.proposed, pointers: points.gone, events: went.events, transcripts: went.transcripts, by, convs: [...new Set(theirs.map((x) => x.conv))], ...(waits.length ? { waits } : {}), ...(r.also.length ? { also: r.also.map((x) => ({ id: x.id, name: x.name })) } : {}) })
+    record(id, 'forgotten', { person: { id: pid, name: f.name }, says, memory, ...(yours ? { yours } : {}), ...(wait.noted + wait.own ? { doubts: wait.noted + wait.own } : {}), ...(wait.bin > yours ? { bin: wait.bin - yours } : {}), ...(shared ? { shared } : {}), ...(older ? { older } : {}), ...(wait.broken.length ? { broken: wait.broken } : {}), ...(its.posts ? { posts: true } : {}), ...not, context: ctx.kept + ctx.proposed, pointers: points.gone, events: went.events, transcripts: went.transcripts, by, convs: [...new Set(theirs.map((x) => x.conv))], ...(waits.length ? { waits } : {}), ...(r.also.length ? { also: r.also.map((x) => ({ id: x.id, name: x.name })) } : {}) })
     tell(id, f.cmd, says)
     d.next(id)
     d.changed()
   })
+  // What it remembered, in a file that couldn't be read: it's still there, and nobody can tell who's in it.
+  function unread(b) {
+    const dir = path.dirname(b.memory.file)
+    const in_ = (at, is) => { try { return fs.readdirSync(at).filter((n) => is.test(n)).map((n) => path.relative(DATA, path.join(at, n))) } catch { return [] } }
+    return [...[b.memory, b.people].filter((x) => x.problem()).map((x) => path.relative(DATA, x.file)), ...in_(dir, /^(memory|people)\.broken-\d+\.json$/), ...in_(DATA, /^pointers\.broken-\d+\.json$/)]
+  }
+  // You've deleted one that may have been about them, or changed it: it was. Its other copies go now: its
+  // lines in the record (before you changed it), and the copies of the answers it was given to. What was
+  // noted in one of those is yours to look at next.
+  function agreed(id, item, { edited = false } = {}) {
+    for (const pid of item.doubt || []) {
+      const f = bots.get(id)?.st.forgot.get(pid)
+      if (!f) continue
+      record(id, 'forget.agreed', { person: { id: pid, name: f.name || null }, memory: item.id, ...(edited ? { edited: true } : {}) })
+      finish(id, pid)
+    }
+  }
+  function finish(id, pid) {
+    const p = (line.get(id) || Promise.resolve()).then(async () => {
+      const b = bots.get(id)
+      const f = b?.st.forgot.get(pid)
+      if (!f || f.open) return
+      try { b.memory.doubt(pid, mayBe(trail(id, pid), pid).may) } catch { /* the next time */ }
+      const given = new Set(b.trace.events().filter((e) => e.type === 'run.started' && (e.memory || []).some((x) => f.items.includes(x) || e.at <= f.edits.get(x))).map((e) => e.q))
+      const sids = new Set(qsOf(id).filter((q) => given.has(q.id)).flatMap(sidsOf))
+      const qs = qsOf(id).filter((q) => given.has(q.id) || sidsOf(q).some((s) => sids.has(s)))
+      const busy = qs.filter(underWay)
+      const went = await clean(id, pid, qs.filter((q) => !busy.includes(q)), sids, busy, { why: '!forget me', by: f.by })
+      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, agreed: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: [...new Set(qs.map((x) => x.conv))], waits: [...new Set([...f.waits, ...busy.map((q) => q.id)])] })
+      d.changed()
+    }).catch((e) => console.log(`What was agreed to be someone's couldn't all be deleted (${e.code || e.message})`))
+    line.set(id, p)
+  }
+  const underWay = (q) => flights.has(q) || ['answering', 'starting', 'consulting'].includes(q.state)
   // The copies of some questions' runs, then their words in the record: { not: what couldn't go, events, transcripts }.
   async function clean(id, pid, qs, sids, busy, { why, by }) {
     const b = bots.get(id)
@@ -409,7 +460,7 @@ export function makeForget(d) {
     const f = b.st.forgot.get(pid)
     const own = evs.filter((e) => e.type === 'received' && e.person?.id === pid && e.at <= f.at)
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(b.st.questions.get(e.q)?.heardAt) <= f.at)
-    const { asked, joined, items, cuts } = trail(id, pid)
+    const { asked, joined, items, edits, cuts } = trail(id, pid)
     const sent = new Set(own.flatMap((e) => [...(e.files || []).map((x) => x?.name), ...(e.notRead || [])]).filter(Boolean).flatMap((n) => [n, d.safeName(n)]))
     // (A file of theirs, where its agent read it: by its name, in the folder made for a question they
     // asked or joined. Somebody else's may have the same name.)
@@ -417,12 +468,12 @@ export function makeForget(d) {
       .map(([dir, ...l]) => path.join(path.basename(path.dirname(dir)), path.basename(dir), ...l) + path.sep)
     const theirFile = (p) => sent.has(String(p || '').split(/[\\/]/).at(-1)) && folders.some((x) => String(p).includes(x))
     const n = b.trace.forget((e) => {
-      if (!before(e)) return []
       const out = []
+      if (e.item && (items.has(e.item.id) || e.at <= edits.get(e.item.id) || asked.has(e.q))) out.push('item.text', 'before')
+      if (!before(e)) return out
       const each = (k, is, tail = '') => (Array.isArray(e[k]) ? e[k] : []).forEach((x, i) => { if (is(x)) out.push(`${k}.${i}${tail}`) })
       if (e.person?.id === pid) { out.push('text', 'before', 'after'); each('files', () => e.type === 'received', '.name'); each('notRead', () => e.type === 'received') }
       for (const k of ['messages', 'pins']) each(k, (x) => x?.person?.id === pid && !laterTs(x.ts, f.ts), '.text')
-      if (e.item && items.has(e.item.id)) out.push('item.text', 'before')
       out.push(...(cuts.get(e.prev) || []))
       if (asked.has(e.q) && e.type === 'sent' && e.kind === 'command' && e.q !== f.cmd) out.push('text') // (what it said it remembers of them)
       if (asked.has(e.q) || joined.has(e.q)) {
@@ -461,11 +512,16 @@ export function makeForget(d) {
     const closed = r.also.filter((x) => x.no).map((x) => x.name)
     const past = r.also.filter((x) => x.deleted).map((x) => x.name)
     return [
-      not.length ? `Not all of it: I couldn't delete ${listed(not)} just now. Say !forget me again in a while. The rest is deleted${count}${blanked}.` : r.waits || r.unsure || r.doubts || r.posts ? did : `Done: ${did}`,
+      not.length ? `Not all of it: I couldn't delete ${listed(not)} just now. Say !forget me again in a while. The rest is deleted${count}${blanked}.` : r.waits || r.unsure || r.noted || r.own || r.bin || r.older || r.broken.length || r.posts ? did : `Done: ${did}`,
       r.waits && 'I\'m still writing an answer for someone else that has read some of what you said. Its copies go once it\'s finished.',
       r.unsure && `Copies of older conversations may still be on ${who}'s computer: I can't tell which were ours.`,
       r.posts && `Posts I was scheduled to write before may have read what you said in their channel. I can't tell, so their copies are still on ${who}'s computer.`,
-      r.doubts && `${things(r.doubts)} I remember from somebody else, or from ${who}, may repeat what you said: I've asked ${who} to look, and to delete ${r.doubts > 1 ? 'any that do' : 'it if it does'}.`,
+      r.noted && `${things(r.noted)} I noted may be about you, or repeat what you said: I've stopped using ${r.noted > 1 ? 'them' : 'it'}, and asked ${who} to look and to delete ${r.noted > 1 ? 'any that are' : 'it if it is'}.`,
+      r.own && `${things(r.own)} ${who} wrote for me may be about you, or repeat what you said: I've asked them to look.`,
+      r.bin && `${things(r.bin)} that may be about you, or repeat what you said, ${r.bin > 1 ? 'are' : 'is'} in ${who}'s Recently Deleted: I don't use ${r.bin > 1 ? 'them, and they go' : 'it, and it goes'} from there within 30 days.`,
+      r.older && `${things(r.older)} I remember ${r.older > 1 ? 'are' : 'is'} from before my record begins, so I can't tell whether ${r.older > 1 ? 'they' : 'it'} came from what you said: ask ${who} to look.`,
+      r.broken.length > 0 && `${r.broken.length > 1 ? `${r.broken.length} files` : 'A file'} of what I remembered can't be read, so I can't tell whether you're in ${r.broken.length > 1 ? 'them' : 'it'}: ask ${who} to delete ${r.broken.length > 1 ? 'them' : 'it'}.`,
+      r.shared && `${things(r.shared)} I also know from somebody else ${r.shared > 1 ? 'stay' : 'stays'}, as theirs.`,
       here.length && `${listed(here)} ${here.length > 1 ? 'have what you said too, in their own records' : 'has what you said too, in its own record'}. I can't pass this on for you: say !forget me to ${here.length > 1 ? 'each of them' : 'it'} yourself.`,
       closed.length && `${listed(closed)} ${closed.length > 1 ? 'have what you said too, in their own records, and don\'t' : 'has what you said too, in its own record, and doesn\'t'} answer you: ask ${who} about it.`,
       past.length && `${listed(past)}, deleted since, had what you said too: ask ${who} to delete ${past.length > 1 ? 'their' : 'its'} activity history.`,
@@ -482,17 +538,17 @@ export function makeForget(d) {
     const waits = f.waits.map((x) => bots.get(id).st.questions.get(x)).filter(Boolean)
     const sids = new Set(waits.flatMap(sidsOf))
     for (const s of d.going()) if (!s.forget && sids.has(s.id)) sessions.patch(s.id, { forget: true })
-    if (waits.some((q) => flights.has(q) || ['answering', 'starting', 'consulting'].includes(q.state)) || d.going().some((s) => sids.has(s.id) && d.sessionBusy(s))) return
+    if (waits.some(underWay) || d.going().some((s) => sids.has(s.id) && d.sessionBusy(s))) return
     f.going = true
     const p = (line.get(id) || Promise.resolve()).then(async () => {
       const b = bots.get(id)
       if (b?.st.forgot.get(pid) !== f) return
       const went = await clean(id, pid, qsOf(id).filter((x) => waits.includes(x) || sidsOf(x).some((s) => sids.has(s))), sids, [], { why: '!forget me', by: f.by })
       const who = d.ownerName(d.botOf(id))
-      const says = went.not.copies || went.not.unblanked ? `The answer I was still writing is finished, but I couldn't delete all its copies of what you said on ${who}'s computer just now. Say !forget me again in a while.`
+      const says = f.quiet ? null : went.not.copies || went.not.unblanked ? `The answer I was still writing is finished, but I couldn't delete all its copies of what you said on ${who}'s computer just now. Say !forget me again in a while.`
         : `The answer I was still writing is finished, and its copies of what you said are deleted.${went.not.unsure ? ` Some may still be on ${who}'s computer: I can't tell which were ours.` : ''}`
-      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, says, rest: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: [...new Set(waits.map((x) => x.conv))] })
-      tell(id, f.cmd, says)
+      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, ...(says ? { says } : { agreed: true }), rest: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: [...new Set(waits.map((x) => x.conv))] })
+      if (says) tell(id, f.cmd, says)
       d.changed()
     }).catch((e) => console.log(`A bot's copies of what someone said couldn't be deleted (${e.code || e.message})`)).finally(() => { f.going = false })
     line.set(id, p)
@@ -535,6 +591,7 @@ export function makeForget(d) {
     const { st, trace } = bots.get(id)
     // (Stopped as it was done, before they were told: told now.)
     for (const f of st.forgot.values()) if (!f.open && f.says && !d.told(f.cmd, trace.events().filter((e) => e.q === f.cmd && e.at >= f.done))) tell(id, f.cmd, f.says)
+    for (const [pid, f] of st.forgot) if (!f.open && f.owes) finish(id, pid)
     const open = [...st.forgot].filter(([, f]) => f.open)
     const clearing = st.clearing && !d.botOf(id)
     if (!open.length && !clearing) return
@@ -543,5 +600,5 @@ export function makeForget(d) {
     for (const [pid] of open) again(id, pid, { resumed: true }).catch((e) => console.log(`Someone's words couldn't all be deleted (${e.code || e.message})`))
   }
 
-  return { held, over, look, fly, sooner, gone, unsaid, heardThem, leaving, person, all, tick, resume, isOver: (e) => e?.over === true }
+  return { held, over, look, fly, sooner, gone, unsaid, heardThem, leaving, person, agreed, all, tick, resume, isOver: (e) => e?.over === true }
 }

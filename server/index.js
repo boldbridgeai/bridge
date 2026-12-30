@@ -10357,7 +10357,7 @@ const forgetRuns = (runs, closed = []) => {
 const keptRuns = { sent: (is) => termChat.find(is), closed: () => archive.all() }
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, keepMemory: (bot, item, n) => keepBotMemory(item.text, { bot, of: botsStore.get(bot)?.name || null, item, n, device: null }), told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, keepMemory: (bot, item, n) => keepBotMemory(item.text, { bot, of: botsStore.get(bot)?.name || null, item, n, copy: true }), told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),
@@ -12008,7 +12008,7 @@ app.get('/api/bots/:id/bundle', botsGuard, (req, res) => {
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // What it remembers: every item, and yours to add, keep, edit and delete.
-app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id) } }))
+app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id).map((x) => (x.doubt ? { ...x, askedBy: desk.memory.whoAsked(b.id, x) } : x)) } }))
 // (Added by you, kept at once; by a program, or in a browser tab beside the app, it's proposed.)
 app.post('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
@@ -12034,9 +12034,10 @@ app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   botsSaid(req, `delete what ${b.name} remembers`)
   return withUndo({ ok: true, kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), device: deviceOfReq(req) }) })
 }))
-// (One kept: to Recently Deleted, and back in that bot's memory.)
+// (One kept: to Recently Deleted, and back in that bot's memory. copy: what's left of one that goes from
+// there by itself, botforget.js.)
 const keepBotMemory = trash.records('botmemory', {
-  out: ({ bot, item, device }) => { if (botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
+  out: ({ bot, item, device, copy }) => { if (!copy && botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
   back: ({ bot, item, n }, e, dir, who = { by: 'Bridge AI' }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n, who); return { bot } },
   view: (e) => ({ of: e.data.of }),
 })

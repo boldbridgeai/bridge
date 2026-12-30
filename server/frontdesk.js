@@ -170,7 +170,7 @@ import { makeRuns } from './botruns.js'
 import * as counts from './counts.js'
 // (isPublic: a channel everyone there can read, by its platform's registry: a Discord or Teams
 // channel is public to its server or team unless it says it's private.)
-import { platformOf, PLATFORMS, CAPS, laterTs, isPublic, orderIn } from './connector.js'
+import { platformOf, PLATFORMS, CAPS, laterTs, isPublic, orderIn, commandIn } from './connector.js'
 import * as botfiles from './botfiles.js'
 import * as botattach from './botattach.js'
 import * as botsessions from './botsessions.js'
@@ -699,7 +699,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (e.type === 'settings.changed' && e.setting === 'deleted' && e.new === 'no') Object.assign(st, { cleared: null, clearing: null })
     if (e.type === 'history.deleting') st.clearing = { by: e.by || null, why: e.why || undefined, device: e.device || null }
     if (e.type === 'history.kept') st.clearing = null
-    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [], maybe: e.maybe || [] })
+    if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [], agreed: e.agreed || [], edits: new Map(e.edits) })
+    if (e.type === 'forget.agreed') { const f = st.forgot.get(String(e.person?.id)); if (f) { f.owes = true; if (e.edited) f.edits.set(e.memory, e.at); else { f.items.push(e.memory); f.agreed.push(e.memory) } } }
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })
@@ -817,7 +818,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // the agent's own or where one was stopped at its time limit.
   function forgotten(st, e) {
     const f = st.forgot.get(String(e.person?.id))
-    if (f) Object.assign(f, { open: false, waits: e.waits || [], says: e.says || null, done: e.at })
+    // (agreed: more of it, once you'd looked at what may have been theirs. They aren't told again: quiet.)
+    if (f && e.agreed) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: e.waits || [], owes: false })
+    else if (f) Object.assign(f, { open: false, waits: e.waits || [], says: e.says || null, done: e.at, quiet: false, owes: false })
     for (const conv of e.convs || []) {
       const c = st.convs.get(conv)
       if (!c) continue
@@ -1192,8 +1195,12 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (listen && why) return
     // (Nor, there, while it's paused or muted: those would each be a question passed to you.)
     if (listen && (bot.paused || (bot.muted || []).some((x) => x.id === m.channel))) return
-    const command = !followUp && !listen && !passed ? orderIn(m.text) : null
+    // (A reply in its own thread, or in a channel it answers in without a mention, is to it as well: a
+    // command there is one, but only a real one, as people talk there.)
+    const command = passed ? null : followUp || listen ? commandIn(m.text) : orderIn(m.text)
     const order = passed ? (m.handed?.name ? withoutNote(m.text, m.handed.name) : String(m.text || '')).trim() : ''
+    // (A command passed on: not done, below, and never a part of an answer under way here.)
+    const refused = passed && !!(orderIn(order) || WRITE_WORDS.test(order) || PUSH_WORDS.test(order))
     const asker = (bot.askers || []).find((x) => x?.id === m.from?.id)
     const how = m.steer ? 'steer' : command ? 'command' : m.try ? 'try' : m.scheduled ? 'scheduled' : m.via === 'slash' || m.via === 'shortcut' ? m.via : listen ? 'listen' : followUp ? 'follow-up' : m.dm && !m.thread ? 'dm' : 'mention'
     const fields = {
@@ -1211,7 +1218,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // time limit: refused, and said. Only you let a run go on.
     const notYours = !why && !isOwner(bot, m.from) && /^\s*continue\b/i.test(String(m.text || '')) && DECIDE.test(String(m.text || ''))
       && [...st.questions.values()].some((x) => waitsAtLimit(x) && (x.conv === conv || (x.from?.id && x.from.id === m.from?.id)))
-    const busy = !command && !notYours && !m.steer && c && c.questions.map((x) => st.questions.get(x)).reverse().find((x) => x?.state === 'answering' && !x.closing && !forget.over(id, x))
+    const busy = !command && !refused && !notYours && !m.steer && c && c.questions.map((x) => st.questions.get(x)).reverse().find((x) => x?.state === 'answering' && !x.closing && !forget.over(id, x))
     const qid = !why && busy ? busy.id : `${id}-q${st.next}`
     const e = record(id, 'received', { q: qid, ...fields, ...(qid === busy?.id ? { joined: true, ...(flagsOf(m.from) ? { flags: flagsOf(m.from) } : {}) } : {}), ...(m.from?.why ? { lookup: oneLine(m.from.why, 200) } : {}) })
     const q = st.questions.get(qid)
@@ -1250,7 +1257,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return
     }
     // (A command passed on: not done, and whoever is waiting hears why, not an agent's guess at it.)
-    if (passed && (orderIn(order) || WRITE_WORDS.test(order) || PUSH_WORDS.test(order))) {
+    if (refused) {
       record(id, 'refused', at(q, { why: 'passed-on', person: e.person }))
       if (q.consult) await consultDone(id, q, { why: `“${oneLine(order, 80)}” only counts when ${m.from?.name || 'someone'} says it to ${bot.name} themselves: nobody can pass it on` })
       else if (m.handed) queue(id, q, 'refuse', `“${oneLine(order, 80)}” only counts when you say it to me yourself, by my name. ${m.handed.name || 'Another bot'} can't pass it on for you.`)
@@ -1427,6 +1434,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const keep = bot.memory === 'auto' && !priv && !program
     let r
     try { r = b.memory.add({ ...y, keep, by: keep ? 'kept straight away' : null }) } catch (e) { record(id, 'memory.proposed', { ...(x.q ? at(x.q) : {}), ok: false, error: e.message }); return null }
+    // (Known already: who says it now is kept with it, as !forget me goes by who said what.)
+    if (r.more) record(id, 'memory.again', { ...(x.q ? at(x.q) : {}), item: { id: r.item.id, source: x.source } })
     if (!r.added) return r.item
     const item = pub(r.item)
     record(id, 'memory.proposed', { ...(x.q ? at(x.q) : {}), item, by: x.by || null })
@@ -1467,10 +1476,10 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const settle = (outcome) => { if (handle && b.channel?.settle) b.channel.settle(handle, { outcome, by }).catch?.(() => {}) }
     const from = device ? { device } : {}
     if (act === 'keep') { const r = b.memory.keep(mid, by); if (r.changed) { record(id, 'memory.kept', { item: pub(r.item), by, via, ...from }); settle('kept') } return r.item }
-    if (act === 'edit') { const r = b.memory.edit(mid, text, by); if (r.changed) record(id, 'memory.edited', { item: pub(r.item), before: r.before, by, via, ...from }); return r.item }
+    if (act === 'edit') { const r = b.memory.edit(mid, text, by); if (r.changed) { record(id, 'memory.edited', { item: pub(r.item), before: r.before, by, via, ...from }); forget.agreed(id, r.item, { edited: true }) } return r.item }
     // (A place's own, used everywhere from now: only ever because you said so.)
     if (act === 'widen') { const was = b.memory.get(mid); const place = was?.private ? { kind: was.place?.kind || 'channel', of: was.of, name: was.place?.name || was.ofName || null } : null; const r = b.memory.widen(mid, by); if (r.changed) record(id, 'memory.widened', { item: pub(r.item), from: place, by, via, ...from }); return r.item }
-    if (act === 'drop') { const x = b.memory.remove(mid); record(id, 'memory.deleted', { item: pub(x), by, via, ...from }); settle('discarded'); return x }
+    if (act === 'drop') { const x = b.memory.remove(mid); record(id, 'memory.deleted', { item: pub(x), by, via, ...from }); settle('discarded'); forget.agreed(id, x); return x }
     throw new Error(`No such thing to do: ${act}`)
   }
   // Someone forgotten, and a deleted bot's activity history deleted (botforget.js), and what the rest of
@@ -4892,6 +4901,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // the one of yours Settings was open on, when it isn't this computer).
     memory: {
       list: (id) => bots.get(id)?.memory.list() || [],
+      // Who asked to be forgotten, for one that may be about them (its doubt): their names.
+      whoAsked: (id, x) => (x.doubt || []).map((p) => bots.get(id)?.st.forgot.get(p)?.name).filter(Boolean),
       // (yours: false, a program's: proposed, for you to keep in To Keep or Settings › Bots › Memory.)
       add(id, x, { device = null, yours = true } = {}) {
         const b = bots.get(id)
@@ -4905,8 +4916,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         }
         const r = b.memory.add({ ...x, source: x.source || 'owner', keep: true, by: you() })
         if (r.added) { record(id, 'memory.proposed', { item: pub(r.item), by: you(), ...from }); record(id, 'memory.kept', { item: pub(r.item), by: you(), ...from }) }
-        // (Proposed already, in the same words: you've kept it.)
-        else if (r.item.state === 'proposed') memoryAct(id, r.item.id, 'keep', { device })
+        if (r.more) record(id, 'memory.again', { item: { id: r.item.id, source: 'owner' }, by: you(), ...from })
+        // (Proposed already, or waiting for you to look at it, in the same words: you've kept it.)
+        if (!r.added && (r.item.state === 'proposed' || r.item.doubt)) memoryAct(id, r.item.id, 'keep', { device })
         changed()
         return r.item
       },
@@ -4920,7 +4932,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         if (!b?.channel) throw Object.assign(new Error('That bot isn\'t here any more'), { status: 409 })
         if (b.memory.get(item.id)) return
         b.memory.putBack(item, n)
-        record(id, 'memory.kept', { item: pub(item), ...who, via: 'app' })
+        record(id, item.state === 'proposed' ? 'memory.proposed' : 'memory.kept', { item: pub(item), ...who, via: 'app' })
         changed()
       },
       // Brought in with a bot from another computer: kept as they were there.

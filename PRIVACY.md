@@ -509,10 +509,15 @@ so the record still shows it wasn't changed otherwise), and the kept transcripts
 they were in deleted, with every other copy of those conversations Bridge AI keeps (what went into the
 agent's terminal, what it was asked and said, its line among the closed agents). The
 copies of other people's conversations whose agent had read what they said, or was given what it had
-learned from them, go too, and so does what it learned from their words in someone else's question. What
-you wrote yourself isn't deleted for sharing words with theirs, nor what it noted that only may repeat
-them: Settings › Bots › Memory asks you to look, and they're told so. Your corrections of what it had
-answered them wait in Recently Deleted for 30 days, without what they had asked. For a scheduled post, its
+learned from them, go too. What it noted for someone else isn't deleted by a guess: a note made in an
+answer that had read what they said or was given something from them, or with their name in it, is set aside
+and given to no agent until you've looked at it in Settings › Bots › Memory (what you wrote yourself stays in
+use meanwhile). They're told how many, never what, and hear "Done" only when nothing waits for you. What
+somebody else said too stays, as theirs. Once you delete one that waits, or change it, its lines in the
+record and the copies of answers it was given to go as well. Your corrections of what it had
+answered them wait in Recently Deleted for 30 days, without what they had asked, and so does anything you
+had deleted that may be about them; they're told that too, and about notes older than its record, or a
+memory file that can't be read, where nobody can tell. For a scheduled post, its
 record says whose messages it had read, by id, so its copies go too; for one from an older version, which
 doesn't say, they're told its copies may be left. A command counts only when someone says it to that bot
 themselves, never when another bot or a scheduled post does.

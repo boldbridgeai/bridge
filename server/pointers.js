@@ -185,7 +185,7 @@ export async function change(id, body = {}) {
   if (clash) throw err(`"${clash.words}" is in your pointers already`)
   // (A bot's, kept: yours now, and so Chief of Staff's and your agents' too; no longer that person's.)
   Object.assign(x, next, { yours: true, changedAt: now() })
-  if (fromBot(x)) { x.kept = { bot: x.by.bot, name: x.by.name || null, person: x.person?.name || null }; delete x.person; delete x.place }
+  if (fromBot(x)) { x.kept = { bot: x.by.bot, name: x.by.name || null, person: x.person?.name || null }; delete x.person; delete x.place; delete x.doubt }
   save()
   return x
 }
@@ -211,9 +211,11 @@ const keep = trash.records('pointer', {
 
 // A bot's own, gone for good with what it's from: those it learned from a person (their !forget me; also:
 // others that are in their words, by id), or all of them (its activity history deleted), and any of those
-// you had deleted (trash.js). One you kept is yours, and stays. { gone, left, yours }: how many went, how
-// many couldn't, and how many of those in their words are yours now.
-export async function forgetBot({ bot, person = null, also = new Set() }) {
+// you had deleted (trash.js). One you kept is yours, and stays. may: those that only may be in their words:
+// not deleted, but given to no agent until you keep them (doubt: [person id]). { gone, left, yours, wait,
+// bin }: how many went, how many couldn't, how many of those in their words are yours now, and how many
+// wait for you to look, here and in Recently Deleted.
+export async function forgetBot({ bot, person = null, also = new Set(), may = new Set() }) {
   const its = (x) => fromBot(x) && !x.yours && x.by.bot === bot && (person == null || String(x.person?.id ?? '') === String(person) || also.has(x.id))
   const d = load()
   const was = d.items
@@ -224,8 +226,18 @@ export async function forgetBot({ bot, person = null, also = new Set() }) {
   const n = here()
   for (const e of trash.waiting('pointer').filter(inTrash)) { try { await trash.purge(e.id) } catch { /* counted below */ } }
   if (here()) await trash.sweep()
-  return { gone: mine.length + n - here(), left: here(), yours: load().items.filter((x) => fromBot(x) && x.yours && x.by.bot === bot && also.has(x.id)).length }
+  const who = String(person)
+  const mark = (x) => ({ ...x, doubt: [...new Set([...(x.doubt || []), who])] })
+  const waits = (x) => fromBot(x) && !x.yours && x.by.bot === bot && (may.has(x.id) || !!x.doubt?.includes(who))
+  const l = load().items
+  if (l.some((x) => waits(x) && !x.doubt?.includes(who))) { data.items = l.map((x) => (waits(x) ? mark(x) : x)); try { save() } catch (e) { data.items = l; throw e } }
+  const bin = trash.waiting('pointer').filter((e) => waits(e.data.item))
+  for (const e of bin) if (!e.data.item.doubt?.includes(who)) trash.note(e.id, { item: mark(e.data.item) })
+  return { gone: mine.length + n - here(), left: here(), wait: load().items.filter(waits).length, bin: bin.length, yours: load().items.filter((x) => fromBot(x) && x.yours && x.by.bot === bot && also.has(x.id)).length }
 }
+
+// Of some of theirs, those that are neither here nor in Recently Deleted any more.
+export const missing = (ids) => { const l = new Set([...load().items, ...trash.waiting('pointer').map((e) => e.data.item)].map((x) => x.id)); return [...ids].filter((x) => !l.has(x)) }
 
 // Added by Chief of Staff or one of your agents (bin/bridge pointer add): never yours, never over one of
 // yours. The same words again: that one, pointed where it says now, seen again.
@@ -325,7 +337,7 @@ export async function forBot({ bot, folders = [], person = null, place = null, a
   for (const x of order) {
     if (out.length >= BOT_GIVEN) break
     if (!isPath(x.to)) continue
-    const own = fromBot(x) && !x.yours && x.by.bot === bot && pid && x.person?.id === pid
+    const own = fromBot(x) && !x.yours && !x.doubt && x.by.bot === bot && pid && x.person?.id === pid
     const shared = x.yours && x.bots === true
     if (!own && !shared) continue
     const at = await real(x.to.ref)
@@ -451,7 +463,7 @@ export async function start() { load(); if (await settle()) save(); else await w
 const view = (x) => ({
   id: x.id, words: x.words, to: x.to, shown: shownRef(x.to), note: x.note || null, yours: !!x.yours, pinned: !!x.pinned, bots: !!x.bots,
   by: x.by, ...(x.kept ? { kept: x.kept } : {}), ...(x.person ? { person: { name: x.person.name } } : {}), ...(x.place ? { place: { kind: x.place.kind, private: !!x.place.private } } : {}),
-  at: x.at, seenAt: x.seenAt, seen: x.seen || 1,
+  at: x.at, seenAt: x.seenAt, seen: x.seen || 1, ...(x.doubt ? { doubt: true } : {}),
 })
 export function page() {
   const d = load()
