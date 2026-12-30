@@ -53,7 +53,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
         const got = await api('/memory/review/undo-group', { method: 'POST', body: { undo: r.undo } })
         hide(false)
         after()
-        return [items.length === 1 ? t('{title} is waiting to be kept again.', { title: items[0].title || '' }) : t('{n} are waiting to be kept again.', { n: items.length - (got?.since?.length || 0) - (got?.there?.length || 0) }), ...leftAsIs(got || {})].join(' ')
+        return [items.length === 1 ? t('"{title}" is waiting to be kept again.', { title: items[0].title || '' }) : t('{n} are waiting to be kept again.', { n: items.length - (got?.since?.length || 0) - (got?.there?.length || 0) }), ...leftAsIs(got || {})].join(' ')
       },
       redo: async () => { r = await run(); hide(true); after() },
     }, { quiet: true }) : null

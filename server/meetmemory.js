@@ -141,18 +141,30 @@ const takeOut = (ids) => {
 }
 const byTerm = (s) => load().find((t) => low(t.term) === low(s))
 const sameTwo = (p, q) => p.every((x) => q.includes(x))
+const holds = (id) => (e) => (e.kind === 'name' ? e.data.items.some((x) => x.id === id) : e.kind === 'merge' && e.data.from.id === id)
+// The one it was said not to be waits in Recently Deleted too: that brings the pair when it's back.
+function handOn(p, gone) {
+  const e = [...trash.waiting('name'), ...trash.waiting('merge')].find(holds(gone))
+  const add = (x) => (x.id !== gone || x.apart.some((q) => sameTwo(p, q)) ? x : { ...x, apart: [...x.apart, p] })
+  if (e) trash.note(e.id, e.kind === 'name' ? { items: e.data.items.map(add) } : { from: add(e.data.from) })
+}
 // Put in where it was, with the ones it was said not to be; a mishearing another has by now stays there.
 function putIn({ t, n, apart }) {
   const theirs = new Set(load().flatMap((x) => x.heard).map(low))
   const back = { ...t, heard: t.heard.filter((h) => !theirs.has(low(h))) }
   terms = trash.putBackIn(terms, back, n)
-  const here = (id) => terms.some((x) => x.id === id)
-  for (const p of apart) if (p.every(here) && !rest.apart.some((q) => sameTwo(p, q))) rest.apart = [...rest.apart, p]
+  for (const p of apart) {
+    const gone = p.find((id) => !terms.some((x) => x.id === id))
+    if (gone) handOn(p, gone)
+    else if (!rest.apart.some((q) => sameTwo(p, q))) rest.apart = [...rest.apart, p]
+  }
   return back.heard.length !== t.heard.length
 }
+// (Not all of it written: read again from the disk, so the next try starts from what's there.)
+const orAsItWas = (fn) => (...a) => { try { return fn(...a) } catch (e) { reload(); throw e } }
 const keepNames = trash.records('name', {
   out: ({ items, kept = [] }) => { takeOut(items.map((x) => x.id)); if (kept.length) flagKept(kept, true) },
-  back: ({ items, kept = [], all }) => {
+  back: orAsItWas(({ items, kept = [], all }) => {
     const names = [], there = [], stays = []
     let since = false, put = false
     for (const x of [...items].sort((a, b) => a.n - b.n)) {
@@ -168,7 +180,7 @@ const keepNames = trash.records('name', {
     if (kept.length && items.length === all) flagKept(kept, false)
     if (put) store()
     return { title: names[0], names, there, stays, ...(since ? { since } : {}) }
-  },
+  }),
   view: (e) => (e.data.items.length > 1 ? { several: e.data.items.map((x) => ({ id: x.id, title: x.t.term })) } : { title: e.data.items[0].t.term }),
   // One deleted for good takes with it the ones merged into it before: they're that one too.
   owns: (e, y) => y.kind === 'merge' && e.data.items.some((x) => x.id === y.data.into),
@@ -239,7 +251,6 @@ function unfolded(now, was, after) {
   if (!touched) x.updatedAt = was.updatedAt
   return { x, since }
 }
-const holds = (id) => (e) => (e.kind === 'name' ? e.data.items.some((x) => x.id === id) : e.kind === 'merge' && e.data.from.id === id)
 const keepMerge = trash.records('merge', {
   out: ({ from, into, after }) => {
     const a = load().find((x) => x.id === into)
@@ -251,7 +262,7 @@ const keepMerge = trash.records('merge', {
     pointing?.move(from.id, into)
   },
   // (An older merge is taken back before what was done to the one it went into: that one first.)
-  back: ({ from, into, name, was, after, points }) => {
+  back: orAsItWas(({ from, into, name, was, after, points }) => {
     const a = load().find((x) => x.id === into)
     if (!a && trash.find(holds(into))) throw Object.assign(new Error(`"${name}" isn't in memory now: it was taken out or merged since. Restore that first.`), { status: 409, code: 'first' })
     let since = false
@@ -264,7 +275,7 @@ const keepMerge = trash.records('merge', {
     }
     if (a && points && pointing?.back(points, from.id, into).since) since = true
     return { title: from.t.term, into: a?.term || null, ...(since ? { since } : {}) }
-  },
+  }),
   view: (e) => ({ into: load().find((x) => x.id === e.data.into)?.term || e.data.name }),
   owns: (e, y) => y.kind === 'merge' && y.data.into === e.data.from.id,
 })

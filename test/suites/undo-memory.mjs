@@ -170,6 +170,10 @@ try {
     await restore(m2.kept)
     await restore((await bin()).find((x) => x.kind === 'note').id)
     ok(terms()[0] === 'tdana', 'a note dropped meanwhile is about the right one when it\'s back', terms())
+    // Said not to be the same, one tidied away and then the other merged: put back in that order too.
+    const s = await tidy(['tspain'], []), m3 = await merge()
+    await restore(s.kept); await restore(m3.kept)
+    ok(names() === was && memory().apart.some((x) => x.includes('tdana') && x.includes('tspain')), 'two you said aren\'t the same, both back in the other order: still not the same', [was, names()])
     const p = await merge('tatlas', 'tatlasapp')
     const linked = project().term
     await undo(p.undo)
@@ -361,7 +365,7 @@ try {
     ok(await until(() => field(note(nid('deck')), 'retired'), 6000) && await until(async () => /Kept: Past its date/.test(await p.locator('.mn-done').innerText().catch(() => '')), 6000), 'one kept by itself')
     await p.locator('.mk-head h2').click()
     await p.keyboard.press(`${KEY}+z`)
-    ok(await until(() => !field(note(nid('deck')), 'retired'), 6000) && await saidNote(p, /Past its date is waiting to be kept again\./), '⌘Z there too')
+    ok(await until(() => !field(note(nid('deck')), 'retired'), 6000) && await saidNote(p, /"Past its date" is waiting to be kept again\./), '⌘Z there too')
     await card.locator('button', { hasText: 'Keep all 3' }).click()
     await until(() => field(note(nid('old')), 'replaced_by'), 6000)
     // The list.
@@ -385,13 +389,33 @@ try {
     ok(await saidNote(p, /The names stay merged\. That can't be undone any more\./) && await until(async () => !(await row('merge').count()), 6000), 'a merge\'s Delete Now says what it does: they stay merged')
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
-    // A phone, and the dark.
+    // The note after a Tidy Up, on a phone and in the dark, and its Undo there.
+    const still = names()
+    for (const [mode, phone] of [['dark', false], ['light', true], ['dark', true]]) {
+      const x = await page(b, kit.url, { window: kit.windowSecret, mode, ...(phone ? { phone: true } : { width: 1440, height: 900 }) })
+      await x.p.locator('.rail-nav-btn, .tabbar').first().waitFor({ timeout: 20000 })
+      await toMemory(x.p)
+      await x.p.locator('.mm-tidy button', { hasText: 'Review' }).click()
+      await x.p.locator('.mm-tidy button', { hasText: /^Remove / }).click()
+      const told = await saidNote(x.p, /Took .+ out of memory\./)
+      await noteIn(x.p); await shot(x.p, `${tag}undo-memory-tidy-${phone ? 390 : 1440}${mode === 'dark' ? '-dark' : ''}`)
+      const f = phone ? await phoneFaults(x.p, '.undo-note') : {}
+      await said(x.p).locator('button').click()
+      ok(told && !f.wider && !f.small && !f.past && !f.covered && await until(() => names() === still, 6000), `${phone ? 'phone' : 'computer'} ${mode}: a Tidy Up, said, and undone there`, [told, f, names()])
+      await x.ctx.close()
+    }
+    // A phone, and the dark. (One by itself there too, beside the several.)
+    await tidy(['tspain'], [])
     for (const [mode, width, phone] of [['dark', 1440, false], ['light', 390, true], ['dark', 390, true], ['light', 320, true]]) {
       const x = await page(b, kit.url, { window: kit.windowSecret, mode, ...(phone ? { phone: true } : { width, height: 900 }) })
       if (phone && width !== 390) await x.p.setViewportSize({ width, height: 700 })
       await x.p.locator('.rail-nav-btn, .tabbar').first().waitFor({ timeout: 20000 })
       await sleep(1000)
       await settingsAt(x.p)
+      const alone = x.p.locator('.rd-row[data-kind="name"]', { hasText: 'Spain' })
+      await alone.waitFor({ timeout: 8000 })
+      ok(!(await alone.locator('button', { hasText: 'Show them' }).count()), `${phone ? 'phone' : 'computer'} ${width} ${mode}: one name by itself has nothing to open`)
+      if (width !== 320) { await alone.scrollIntoViewIfNeeded(); await shot(x.p, `${tag}undo-memory-one-${width}${mode === 'dark' ? '-dark' : ''}`) }
       for (const k of ['name', 'tidied']) await x.p.locator(`.rd-row[data-kind="${k}"] button`, { hasText: 'Show them' }).click({ timeout: 8000 })
       await x.p.locator('[data-part]').first().waitFor({ timeout: 5000 })
       const f = phone ? await phoneFaults(x.p, '.rd') : {}, s = await spills(x.p, '.rd')

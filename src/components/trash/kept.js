@@ -58,7 +58,7 @@ export function memoryBack(r) {
   if (r?.kind === 'name') {
     return [n === 1 ? t('{title} is back.', { title: b }) : t('{n} names are back.', { n }), r.there?.length > 0 && t('In memory again already, so left as now: {names}.', { names: listed(r.there) }), r.since && t('What changed since stays as it is now.')].filter(Boolean).join(' ')
   }
-  if (r?.kind === 'tidied') return [n === 1 ? t('{title} is as it was before the tidy.', { title: b }) : t('{n} notes are as they were before the tidy.', { n }), ...leftAsIs(r)].join(' ')
+  if (r?.kind === 'tidied') return [n === 1 ? t('"{title}" is as it was before the tidy.', { title: b }) : t('{n} notes are as they were before the tidy.', { n }), ...leftAsIs(r)].join(' ')
   return null
 }
 
