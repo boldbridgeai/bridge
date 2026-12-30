@@ -20,6 +20,10 @@
 // Deleted for good: its folder is renamed out of the list first, then goes (a crash in between
 // leaves nothing to restore, and the next start clears it).
 //
+// Several done at once (a Tidy Up of memory) are one there: data.items, each with an id of its own. Put
+// back or deleted for good all together by <id>, or one by <id>#<its id>, and the rest wait on. back says
+// which of them couldn't be put back yet (stays: their ids): those wait on too.
+//
 // What goes for good takes with it all that was its own: what was deleted because of it, and what was
 // taken out of it before (owns). purged: what else was kept of it elsewhere.
 //
@@ -37,6 +41,7 @@ const GONE = /^[0-9a-z]{6,12}-[0-9a-f]{12}\.gone$/
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 
 // kind -> { root(), files(entry) -> [{ from, to }], finish(entry, dir), back(entry, dir), can(entry), view(entry), owns(entry, other), purged(entries) }
+// (only: the one of data.items it's asked for, in what back and owns are given.)
 const kinds = new Map()
 export const register = (kind, o) => { kinds.set(kind, o) }
 const roots = () => [...new Set([...kinds.values()].map((k) => k.root()))]
@@ -62,6 +67,18 @@ function need(id) {
   if (ID.test(String(id || ''))) for (const root of roots()) { const e = read(path.join(root, String(id))); if (e && e.state !== 'done') return e }
   throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404, 'gone')
 }
+// One of several: its entry's id and its own, and the entry with that one and with the others.
+const parted = (id) => { const [, whole, part] = /^([^#]+)#(.+)$/s.exec(String(id || '')) || []; return whole ? [whole, part] : [String(id || ''), null] }
+const itemsOf = (e) => (Array.isArray(e.data.items) ? e.data.items : null)
+const only = (e, part) => ({ ...e, only: part, data: { ...e.data, items: itemsOf(e).filter((x) => String(x.id) === part) } })
+function needOne(id) {
+  const [whole, part] = parted(id)
+  const e = need(whole)
+  if (part != null && !itemsOf(e)?.some((x) => String(x.id) === part)) throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404, 'gone')
+  return [e, part]
+}
+// The entry with only these of its items left, or none of it when that's none.
+const left = (e, ids) => { const items = itemsOf(e).filter((x) => ids.has(String(x.id))); return items.length ? items : null }
 export const find = (fn) => every().find((e) => e.state !== 'back' && fn(e)) || null
 export const folderOf = (e) => dirOf(e)
 export const waiting = (kind) => every().filter((e) => e.kind === kind)
@@ -153,6 +170,17 @@ async function undone(e, err) {
 }
 // Back in its list where it was (n), unless it's there.
 export const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
+// Not deleted after all, with nothing of it moved: its entry goes.
+export const unput = (id) => { try { over(need(id)) } catch { /* not there */ } }
+// These of its items taken out for good, wherever they wait; the entry with them when it has no other.
+export async function without(kind, is) {
+  for (const e of waiting(kind)) {
+    const rest = new Set((itemsOf(e) || []).filter((x) => !is(x)).map((x) => String(x.id)))
+    if (rest.size === (itemsOf(e) || []).length) continue
+    if (rest.size) note(e.id, { items: left(e, rest) })
+    else await purge(e.id)
+  }
+}
 export function finished(id) { try { const e = need(id); if (e.state === 'going') save(dirOf(e), { ...e, state: 'in' }) } catch { /* restored meanwhile, or no room to say so: the next start does it again */ } }
 
 // What has a trash of its own already (a project's or a role's memory note, 30 days: projmemory.js): shown,
@@ -174,21 +202,26 @@ export function restore(id, who) {
 async function bringBack(id, who) {
   const o = otherOf(id)
   if (o) return { id, kind: o.kind, ...(await o.restore(o.of)) }
-  const e = need(id)
+  const [e, part] = needOne(id)
   const k = kinds.get(e.kind)
   k.can?.(e)
   const dir = dirOf(e)
-  try { save(dir, { ...e, state: 'back' }) } catch (err) { if (!noRoom(err)) throw err } // (With no room to say so, it's still only a rename.)
+  const { only: _, ...whole } = e // (which one it was stopped at, once: said again below)
+  try { save(dir, { ...whole, state: 'back', ...(part != null ? { only: part } : {}) }) } catch (err) { if (!noRoom(err)) throw err } // (With no room to say so, it's still only a rename.)
   let r
-  try { r = await k.back({ ...e, state: 'back' }, dir, who) } catch (err) {
+  try { r = await k.back({ ...(part != null ? only(whole, part) : whole), state: 'back' }, dir, who) } catch (err) {
     // (Still here, to be tried again: as it's written there by now, with the id it was given when its own
     // was taken, or a second try would put it over the one that has it.)
     const files = k.files(e)
-    if (k.record || !files.length || files.some((f) => there(path.join(dir, f.to)))) { try { save(dir, { ...(read(dir) || e), state: e.state === 'back' ? 'in' : e.state }) } catch { /* no room */ } }
+    if (k.record || !files.length || files.some((f) => there(path.join(dir, f.to)))) { try { const { only: __, ...now } = read(dir) || whole; save(dir, { ...now, state: e.state === 'back' ? 'in' : e.state }) } catch { /* no room */ } }
     throw err.status ? err : fail(`It couldn't be put back: ${whyNot(err)}. It's still in Recently Deleted.`, 500, 'trash')
   }
-  over(e)
-  return { id, kind: e.kind, title: e.title, ...r }
+  // (Those of several that weren't asked for, or couldn't be put back yet, wait on.)
+  const { stays = [], ...said } = r || {}
+  const rest = itemsOf(e) && left(e, new Set([...stays.map(String), ...(part != null ? itemsOf(e).map((x) => String(x.id)).filter((x) => x !== part) : [])]))
+  if (rest) save(dir, { ...whole, state: 'in', data: { ...whole.data, items: rest } })
+  else over(e)
+  return { id, kind: e.kind, title: e.title, ...said }
 }
 
 // All that goes for good with one: what went because of it, and what was taken out of it before.
@@ -214,12 +247,23 @@ export async function purge(id) {
   await restoring.get(String(id))?.catch(() => {}) // (being put back just now: then it isn't here to delete)
   const o = otherOf(id)
   if (o) { await o.purge(o.of); return { id, kind: o.kind, went: [id] } }
-  const e = need(id)
+  const [e, part] = needOne(id)
+  // (One of several: it, and what was its own.)
+  const rest = part != null && left(e, new Set(itemsOf(e).map((x) => String(x.id)).filter((x) => x !== part)))
+  if (rest) {
+    const one = only(e, part)
+    const own = withIt(one).slice(1)
+    save(dirOf(e), { ...e, data: { ...e.data, items: rest } })
+    const dirs = own.map(aside)
+    tellPurged(own)
+    await clear(dirs)
+    return { id: String(id), kind: e.kind, title: e.title, went: [String(id), ...own.map((x) => x.id)] }
+  }
   const all = withIt(e)
   const dirs = all.map(aside)
   tellPurged(all)
   await clear(dirs)
-  return { id: e.id, kind: e.kind, title: e.title, went: all.map((x) => x.id) }
+  return { id: part != null ? String(id) : e.id, kind: e.kind, title: e.title, went: all.map((x) => x.id) }
 }
 // Those of a kind deleted for good whose folder is still on the disk (something has it open): how many.
 export function uncleared(kind, is) {
@@ -243,6 +287,8 @@ export function withUndo(r) {
   if (undoKeys.size > 200) undoKeys.delete(undoKeys.keys().next().value)
   return { ...r, undo: key }
 }
+// The one a key puts back (index.js /api/undo): a page asks the same way for this and for what isn't kept here.
+export const keyFor = (key) => { for (const [id, k] of undoKeys) if (k === key) { try { return need(id).id } catch { return null } } return null }
 export const hasKeys = (ids, keys) => ids.length > 0 && ids.every((id) => undoKeys.has(id) && undoKeys.get(id) === keys?.[id])
 
 // ---------- What's there ----------
@@ -318,7 +364,7 @@ export async function recover() {
         if (files.length && !files.some((f) => there(path.join(dir, f.to)))) { fs.rmSync(dir, { recursive: true, force: true }); continue }
         for (const f of files) if (!there(path.join(dir, f.to)) && there(f.from)) move(f.from, path.join(dir, f.to))
         await k.finish(e, dir)
-      } else if (e.state === 'back') await bringBack(e.id)
+      } else if (e.state === 'back') await bringBack(e.only != null ? `${e.id}#${e.only}` : e.id)
     } catch (err) { console.log(`Recently Deleted: one ${e.kind} couldn't be carried on with (${err.code || err.message}); it's still there.`) }
   }
   await sweep()

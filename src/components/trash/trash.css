@@ -27,13 +27,20 @@
 .rd-line > span { grid-area: 1 / 1; }
 .rd-line > span + span, .rd-row:has(.rd-now.sure) .rd-line > span { visibility: hidden; }
 .rd-row:has(.rd-now.sure) .rd-line > span + span { visibility: visible; }
+/* Several done at once (a Tidy Up): each under the one they're in, once shown. */
+.rd-row:has(> .rd-several) { flex-wrap: wrap; }
+.rd-several { flex: 1 0 100%; min-width: 0; padding-left: 28px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
+.rd-several .rd-list { justify-self: stretch; max-height: 320px; overflow-y: auto; }
 /* The sidebar's way there, after Archived. */
 .rm-deleted { color: var(--ink-3); }
 @media (max-width: 640px) {
   .rd-head { flex-direction: column; gap: 10px; }
   .rd-row { flex-wrap: wrap; }
   .rd-acts { flex: 1 0 100%; justify-content: space-between; padding-left: 28px; }
+  .rd-several .rd-acts { padding-left: 0; } /* (no icon to line up with) */
 }
+@media (max-width: 360px) { .rd-several { padding-left: 0; } }
 @media (max-width: 899px), (pointer: coarse) {
   .rd-acts .btn, .rd-acts .ghost-btn, .rd-all { min-height: 44px; padding: 0 14px; }
+  .rd-several > .link-btn { min-height: 44px; }
 }

@@ -5220,7 +5220,8 @@ const { withUndo } = trash
 const byUndo = (req) => trash.hasKeys(trashIds(req), req.body?.keys)
 app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id, changedBy(req)); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
 // What isn't deleted, put back by the key its answer had (undoonce.js): whoever did it, that one thing.
-app.post('/api/undo', wrap((req) => undoOnce(req.body?.key)))
+// (Or what is, by the key that had: withUndo.)
+app.post('/api/undo', wrap((req) => { const id = trash.keyFor(req.body?.key); return id ? trash.restore(id, changedBy(req)) : undoOnce(req.body?.key) }))
 app.post('/api/trash/delete', wrap(async (req) => {
   trashPerson(req)
   const went = new Set() // (with one before it: a picture of a meeting deleted for good just now)
@@ -5501,14 +5502,15 @@ app.get('/api/meetings/memory', wrap(() => {
 }))
 app.post('/api/meetings/memory', wrap((req) => meetMemory.add({ term: req.body?.term, heard: req.body?.heard, note: req.body?.note, kind: req.body?.kind })))
 app.patch('/api/meetings/memory/:tid', wrap((req) => meetMemory.update(req.params.tid, req.body || {})))
-app.delete('/api/meetings/memory/:tid', wrap((req) => meetMemory.remove(req.params.tid)))
+// (Taken out, tidied up or merged: to Recently Deleted, with the key its Undo gives back: /api/undo.)
+app.delete('/api/meetings/memory/:tid', wrap(async (req) => withUndo(await meetMemory.remove(req.params.tid))))
 // Memory as a page (memoryview.js): its collections, what looks the same (merged or kept apart),
 // what looks like it adds little (taken out or kept, as you pick), and About you.
 // (With project memory's counts, To Keep's and the last tidy, and whether this screen may keep: BR-299.)
 app.get('/api/memory', wrap(async (req) => ({ ...(await memoryView.view()), ...memoryView.projectsView(), keep: projMemory.canKeep(req) })))
-app.post('/api/memory/merge', wrap((req) => meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || ''))))
+app.post('/api/memory/merge', wrap(async (req) => withUndo(await meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || '')))))
 app.post('/api/memory/apart', wrap((req) => meetMemory.apart(String(req.body?.a || ''), String(req.body?.b || ''))))
-app.post('/api/memory/tidy', wrap((req) => ({ ...meetMemory.removeMany([].concat(req.body?.remove || []).slice(0, 2000)), ...meetMemory.keep([].concat(req.body?.keep || []).slice(0, 2000)) })))
+app.post('/api/memory/tidy', wrap(async (req) => withUndo(await meetMemory.tidy([].concat(req.body?.remove || []).slice(0, 2000), [].concat(req.body?.keep || []).slice(0, 2000)))))
 // (While About You is shared with your agents, every agent you start reads it: what it says, and
 // turning it back on, are then a person's to change, as Share with your agents is (shareKept): the
 // app's window here or a kept phone, never a program with the key or the cookie made from it. BR-303.)

@@ -24,6 +24,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, writeFileAtomic } from './paths.js'
 import { undoable } from './undoonce.js'
+import * as trash from './trash.js'
 
 const FILE = path.join(DATA, 'meetings', 'memory.json')
 const MAX = 2000
@@ -124,74 +125,178 @@ export function update(id, { term, heard, note, kind } = {}) {
   store()
   return t
 }
-export function remove(id) {
+
+// ---------- Taken out, tidied up, merged: kept 30 days ----------
+// To Recently Deleted (trash.js), one or a whole Tidy Up at once, and back as they were, one at a time
+// too: where each was, under its own id, so what points at it (a project, its notes, their pages in a
+// vault) finds it again. A name learned again meanwhile is the one that stays; the one taken out waits.
+// Nothing of them is kept anywhere else, so deleted for good there, they're gone.
+const takeOut = (ids) => {
+  const gone = new Set(ids)
+  if (!load().some((t) => gone.has(t.id))) return
+  const [ts, ps] = [terms, rest.apart]
+  terms = ts.filter((t) => !gone.has(t.id))
+  rest.apart = ps.filter((p) => !p.some((x) => gone.has(x)))
+  try { store() } catch (e) { terms = ts; rest.apart = ps; throw e }
+}
+const byTerm = (s) => load().find((t) => low(t.term) === low(s))
+const sameTwo = (p, q) => p.every((x) => q.includes(x))
+const holds = (id) => (e) => (e.kind === 'name' ? e.data.items.some((x) => x.id === id) : e.kind === 'merge' && e.data.from.id === id)
+// The one it was said not to be waits in Recently Deleted too: that brings the pair when it's back.
+function handOn(p, gone) {
+  const e = [...trash.waiting('name'), ...trash.waiting('merge')].find(holds(gone))
+  const add = (x) => (x.id !== gone || x.apart.some((q) => sameTwo(p, q)) ? x : { ...x, apart: [...x.apart, p] })
+  if (e) trash.note(e.id, e.kind === 'name' ? { items: e.data.items.map(add) } : { from: add(e.data.from) })
+}
+// Put in where it was, with the ones it was said not to be; a mishearing another has by now stays there.
+function putIn({ t, n, apart }) {
+  const theirs = new Set(load().flatMap((x) => x.heard).map(low))
+  const back = { ...t, heard: t.heard.filter((h) => !theirs.has(low(h))) }
+  terms = trash.putBackIn(terms, back, n)
+  for (const p of apart) {
+    const gone = p.find((id) => !terms.some((x) => x.id === id))
+    if (gone) handOn(p, gone)
+    else if (!rest.apart.some((q) => sameTwo(p, q))) rest.apart = [...rest.apart, p]
+  }
+  return back.heard.length !== t.heard.length
+}
+// (Not all of it written: read again from the disk, so the next try starts from what's there.)
+const orAsItWas = (fn) => (...a) => { try { return fn(...a) } catch (e) { reload(); throw e } }
+const keepNames = trash.records('name', {
+  out: ({ items, kept = [] }) => { takeOut(items.map((x) => x.id)); if (kept.length) flagKept(kept, true) },
+  back: orAsItWas(({ items, kept = [], all }) => {
+    const names = [], there = [], stays = []
+    let since = false, put = false
+    for (const x of [...items].sort((a, b) => a.n - b.n)) {
+      if (load().some((t) => t.id === x.id)) { names.push(x.t.term); continue }
+      const now = byTerm(x.t.term)
+      if (now) { there.push(now.term); stays.push(x.id); continue }
+      if (putIn(x)) since = true
+      put = true
+      names.push(x.t.term)
+    }
+    if (!names.length) throw Object.assign(new Error(there.length === 1 ? `"${there[0]}" is in memory already` : 'Those names are all in memory already'), { status: 409, code: 'there' })
+    // (All of a Tidy Up taken back: what it kept is offered again.)
+    if (kept.length && items.length === all) flagKept(kept, false)
+    if (put) store()
+    return { title: names[0], names, there, stays, ...(since ? { since } : {}) }
+  }),
+  view: (e) => (e.data.items.length > 1 ? { several: e.data.items.map((x) => ({ id: x.id, title: x.t.term })) } : { title: e.data.items[0].t.term }),
+  // One deleted for good takes with it the ones merged into it before: they're that one too.
+  owns: (e, y) => y.kind === 'merge' && e.data.items.some((x) => x.id === y.data.into),
+})
+const flagKept = (ids, on) => {
+  const these = new Set(ids)
+  for (const t of load()) if (these.has(t.id)) { if (on) t.keep = true; else delete t.keep }
+  store({ quiet: true })
+}
+const asKept = (t) => ({ id: t.id, t: { ...t }, n: terms.indexOf(t), apart: rest.apart.filter((p) => p.includes(t.id)) })
+export async function remove(id) {
   const t = load().find((x) => x.id === id)
   if (!t) throw new Error('No such name in memory')
-  const n = terms.indexOf(t)
-  const apart = rest.apart.filter((p) => p.includes(id))
-  terms = terms.filter((x) => x !== t)
-  rest.apart = rest.apart.filter((p) => !p.includes(id))
-  store()
-  // (Learned again meanwhile, it's that one that stays.)
-  return undoable({ ok: true }, () => {
-    const now = find(t.term)
-    if (now) throw new Error(`"${now.term}" is in memory already`)
-    terms = [...load()]
-    terms.splice(Math.min(n, terms.length), 0, t)
-    rest.apart = [...rest.apart, ...apart]
-    store()
-  })
+  return { ok: true, kept: await keepNames(t.term, { items: [asKept(t)], all: 1 }) }
 }
-// Several at once (the tidy-up): those still here, taken out.
-export function removeMany(ids) {
-  const gone = new Set([].concat(ids || []).map(String))
-  const n = load().length
-  terms = load().filter((t) => !gone.has(t.id))
-  rest.apart = rest.apart.filter((p) => !p.some((x) => gone.has(x)))
-  if (terms.length !== n) store()
-  return { removed: n - terms.length }
-}
-// Kept as they are: the tidy-up doesn't offer them again.
-export function keep(ids) {
-  const these = new Set([].concat(ids || []).map(String))
-  let n = 0
-  for (const t of load()) if (these.has(t.id) && !t.keep) { t.keep = true; n++ }
-  if (n) store({ quiet: true })
-  return { kept: n }
+// The tidy-up as you looked it over: these taken out, those kept as they are and not offered again.
+// -> { removed, kept: its id in Recently Deleted, or with none taken out undo, the key that offers them again }
+export async function tidy(out = [], stay = []) {
+  const gone = new Set([].concat(out || []).map(String)), these = new Set([].concat(stay || []).map(String))
+  const items = load().filter((t) => gone.has(t.id)).map(asKept)
+  const kept = load().filter((t) => these.has(t.id) && !gone.has(t.id) && !t.keep).map((t) => t.id)
+  if (items.length) return { removed: items.length, stayed: kept.length, kept: await keepNames(items.length === 1 ? items[0].t.term : 'Tidy Up', { items, kept, all: items.length }) }
+  if (!kept.length) return { removed: 0, stayed: 0 }
+  flagKept(kept, true)
+  return undoable({ removed: 0, stayed: kept.length }, () => flagKept(kept, false))
 }
 
-// Told when two become one (projmemory.js retarget: a project's link and person notes follow).
-const merged = []
-export const whenMerged = (fn) => { merged.push(fn) }
+// What points at a name elsewhere (projmemory.js: a project's link, and notes about someone), to follow
+// when two become one: points(id) -> what does, move(from, into), back(what, from, into).
+let pointing = null
+export const whenMerged = (o) => { pointing = o }
+// What a merge changes in the one that stays, as it was before.
+const FOLDED = ['also', 'heard', 'note', 'noteBy', 'kind', 'kindBy', 'meetings', 'seen', 'dictations', 'source', 'keep', 'updatedAt']
+const pick = (t) => Object.fromEntries(FOLDED.filter((k) => t[k] !== undefined).map((k) => [k, t[k]]))
+const setAll = (t, o) => { for (const k of FOLDED) if (o[k] === undefined) delete t[k]; else t[k] = o[k] }
+function folded(a, b) {
+  const x = pick(a)
+  x.also = variants([...(a.also || []), b.term, ...(b.also || [])], a.term)
+  x.heard = variants([...a.heard, ...b.heard], a.term)
+  if (!a.note && b.note) { x.note = b.note; x.noteBy = b.noteBy }
+  if (!a.kind && b.kind) { x.kind = b.kind; if (b.kindBy) x.kindBy = b.kindBy }
+  x.meetings = [...new Set([...a.meetings, ...b.meetings])].slice(-50)
+  x.seen = x.meetings.length
+  const ds = [...new Set([...(a.dictations || []), ...(b.dictations || [])])].slice(-50)
+  if (ds.length) x.dictations = ds
+  if (b.source === 'you') x.source = 'you'
+  if (b.keep) x.keep = true
+  x.updatedAt = new Date().toISOString()
+  return x
+}
+// And taken back: what the merge gave it goes, what it had comes back, and what changed on it since stays.
+function unfolded(now, was, after) {
+  const x = pick(now)
+  let since = false
+  for (const k of ['also', 'heard', 'meetings', 'dictations']) {
+    const [n, w, a] = [now[k] || [], was[k] || [], after[k] || []]
+    const list = [...w.filter((y) => n.includes(y) || !a.includes(y)), ...n.filter((y) => !a.includes(y) && !w.includes(y))]
+    if (list.length || was[k]) x[k] = list; else delete x[k]
+  }
+  // (Yours by the merge, and touched since: it stays yours.)
+  const touched = now.updatedAt !== after.updatedAt
+  for (const ks of [['note', 'noteBy'], ['kind', 'kindBy'], ['source'], ['keep']]) {
+    if (ks.every((k) => was[k] === after[k]) || (touched && ks[0] === 'source')) continue
+    if (ks.some((k) => now[k] !== after[k])) { since = true; continue }
+    for (const k of ks) x[k] = was[k]
+  }
+  x.seen = Math.max(0, (was.seen || 0) + (now.seen || 0) - (after.seen || 0))
+  if (!touched) x.updatedAt = was.updatedAt
+  return { x, since }
+}
+const keepMerge = trash.records('merge', {
+  out: ({ from, into, after }) => {
+    const a = load().find((x) => x.id === into)
+    if (a && terms.some((x) => x.id === from.id)) {
+      const had = pick(a)
+      setAll(a, after)
+      try { takeOut([from.id]) } catch (e) { setAll(a, had); throw e }
+    }
+    pointing?.move(from.id, into)
+  },
+  // (An older merge is taken back before what was done to the one it went into: that one first.)
+  back: orAsItWas(({ from, into, name, was, after, points }) => {
+    const a = load().find((x) => x.id === into)
+    if (!a && trash.find(holds(into))) throw Object.assign(new Error(`"${name}" isn't in memory now: it was taken out or merged since. Restore that first.`), { status: 409, code: 'first' })
+    let since = false
+    if (!load().some((x) => x.id === from.id)) {
+      const now = byTerm(from.t.term)
+      if (now) throw Object.assign(new Error(`"${now.term}" is in memory already`), { status: 409, code: 'there' })
+      if (a) { const un = unfolded(a, was, after); setAll(a, un.x); since = un.since }
+      if (putIn(from)) since = true
+      store()
+    }
+    if (a && points && pointing?.back(points, from.id, into).since) since = true
+    return { title: from.t.term, into: a?.term || null, ...(since ? { since } : {}) }
+  }),
+  view: (e) => ({ into: load().find((x) => x.id === e.data.into)?.term || e.data.name }),
+  owns: (e, y) => y.kind === 'merge' && y.data.into === e.data.from.id,
+})
 // Two that are the same: the second goes into the first, its spelling kept as another way it's
 // written (not a mishearing), with its mishearings, note (when the first has none), kind, meetings
-// and dictations.
-export function merge(into, from) {
+// and dictations. Kept 30 days, to be two again. -> the one that stays, and kept
+export async function merge(into, from) {
   const a = load().find((x) => x.id === into), b = load().find((x) => x.id === from)
   if (!a || !b) throw new Error('No such name in memory')
   if (a === b) throw new Error('That\'s the same one')
-  a.also = variants([...(a.also || []), b.term, ...(b.also || [])], a.term)
-  a.heard = variants([...a.heard, ...b.heard], a.term)
-  if (!a.note && b.note) { a.note = b.note; a.noteBy = b.noteBy }
-  if (!a.kind && b.kind) { a.kind = b.kind; if (b.kindBy) a.kindBy = b.kindBy }
-  a.meetings = [...new Set([...a.meetings, ...b.meetings])].slice(-50)
-  a.seen = a.meetings.length
-  const ds = [...new Set([...(a.dictations || []), ...(b.dictations || [])])].slice(-50)
-  if (ds.length) a.dictations = ds
-  if (b.source === 'you') a.source = 'you'
-  if (b.keep) a.keep = true
-  a.updatedAt = new Date().toISOString()
-  terms = load().filter((t) => t !== b)
-  rest.apart = rest.apart.filter((p) => !p.includes(b.id))
-  store()
-  for (const fn of merged) { try { fn(b.id, a.id) } catch (e) { console.log(`After merging ${b.term} into ${a.term}: ${e.message}`) } }
-  return a
+  const kept = await keepMerge(b.term, { from: asKept(b), into: a.id, name: a.term, was: pick(a), after: folded(a, b), points: pointing?.points(b.id) || null })
+  return { ...a, kept }
 }
-// Two that look alike but aren't the same: never offered as the same again.
+// Two that look alike but aren't the same: never offered as the same again (until that's undone).
 export function apart(a, b) {
   if (!load().some((x) => x.id === a) || !load().some((x) => x.id === b)) throw new Error('No such name in memory')
-  if (!rest.apart.some((p) => p.includes(a) && p.includes(b))) { rest.apart.push([a, b]); store({ quiet: true }) }
-  return { ok: true }
+  const is = (p) => p.includes(a) && p.includes(b)
+  if (rest.apart.some(is)) return { ok: true }
+  rest.apart.push([a, b])
+  store({ quiet: true })
+  return undoable({ ok: true }, () => { load(); rest.apart = rest.apart.filter((p) => !is(p)); store({ quiet: true }) })
 }
 export function aparts() { load(); return rest.apart }
 
