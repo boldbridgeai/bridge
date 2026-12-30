@@ -126,6 +126,19 @@ try {
     noted(given, t, 2, SAM, 'The footer says Larkspur, the code name', 'C0LAUNCH:2.0')
   }
   // A note from an answer to Sam where Dana and Eve had spoken, given since to an answer to Omar.
+  // An answer to Sam where Dana had spoken; then Sam elsewhere, given that one, and Omar, given nothing.
+  const passed = bot('Desk passed', { memory: 'auto', auto: false })
+  {
+    const t = traceOf(passed)
+    got(t, passed, 1, DANA, 'We picked Larkspur for the northern move')
+    got(t, passed, 2, SAM, 'What do people call it?')
+    for (const [q, who, text, earlier] of [[3, SAM, 'Boxes for Larkspur arrive on Monday', { turns: 0, person: 1, of: [`${passed}-q2`] }], [4, SAM, 'Vans for Larkspur come on Tuesday', { turns: 0, person: 1 }], [5, OMAR, 'Priya books the vans', null]]) {
+      got(t, passed, q, who, 'What is next?', { conv: `C0LAUNCH:${q}.0` })
+      t.append('run.started', { ...at(passed, q, `C0LAUNCH:${q}.0`), helper: `h${q}`, agent: 'claude', memory: [], with: [], pane: `w1:p${q}`, term: 'builtin', ...(earlier ? { earlier } : {}) })
+      t.append('run.finished', { ...at(passed, q, `C0LAUNCH:${q}.0`), helper: `h${q}`, end: 'finished', agent: 'claude', pane: `w1:p${q}`, term: 'builtin' })
+      noted(passed, t, q, who, text, `C0LAUNCH:${q}.0`)
+    }
+  }
   const both = bot('Desk both', { memory: 'auto', auto: false })
   {
     const t = traceOf(both)
@@ -294,6 +307,11 @@ try {
     const said = await say(given, DANA, '!forget me')
     ok(kept(given).length === 1 && aside(kept(given)[0], DANA) && /\(1 thing\)/.test(said) && waits(said), 'a note from an answer that was given what Dana taught, elsewhere: set aside; what Dana taught is gone', [said, kept(given)])
   })
+  await part('Given an earlier answer that had read Dana', async () => {
+    const said = await say(passed, DANA, '!forget me')
+    const [a, b, c] = kept(passed)
+    ok(aside(a, DANA) && aside(b, DANA) && c.state === 'kept' && !c.doubt && /2 things I noted may be about you/.test(said), 'a note from a later answer to Sam that was given it: set aside, whether the record says which it was given or not; Omar\'s stays', [said, a, b, c])
+  })
   await part('Two people about one note', async () => {
     const one = await say(both, DANA, '!forget me')
     d.memory.keep(both, kept(both)[0].id)
@@ -391,7 +409,7 @@ try {
     const others = await say(posts.others, DANA, '!forget me')
     ok(left('others').length === 1 && /^Done: /.test(others), 'and one that had read only Sam\'s stays', others)
   })
-  ok([chief, mk, own, noRoom, list, given, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
+  ok([chief, mk, own, noRoom, list, given, passed, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
 } catch (e) { ok(false, 'ran to its end', String(e.stack || e).slice(0, 900)) }
 await sleep(100)
 process.exit(done().fail ? 1 : 0)

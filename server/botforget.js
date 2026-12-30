@@ -109,7 +109,7 @@ export function makeForget(d) {
   //   names          what they've been called
   //   posts          a scheduled post from a version before, that didn't say whose messages it read
   //   cuts           what else has their words, or may, by the event's place in the chain: what it passed
-  //                  on from a conversation they'd spoken in, and that as the bot it went to has it
+  //                  on from an answer that had read them, and that as the bot it went to has it
   function trail(id, pid, f = bots.get(id).st.forgot.get(pid)) {
     const b = bots.get(id)
     const out = { asked: new Set(), joined: new Set(), read: new Set(), items: new Set(f.items), edits: new Map(f.edits), maybe: new Set(), points: new Set(), maybePoints: new Set(), seen: new Set(), names: new Set([f.name].filter(Boolean)), cuts: new Map(), posts: false }
@@ -121,7 +121,7 @@ export function makeForget(d) {
     const others = new Set(evs.filter((e) => MADE.includes(e.type) && e.item && (e.q ? askers.get(e.q) !== pid && !gone(b.st, askers.get(e.q), e.at) : e.item.source === 'owner')).map((e) => e.item.id))
     const convs = new Map()
     const sids = new Map() // a question -> the sessions it's been a turn of
-    const heard = new Set() // the sessions that have read them
+    const heard = new Set() // the sessions that have read them, and the questions whose answer has
     const posts = new Map() // a scheduled post it ran -> whether it says whose messages it read
     for (const e of evs) {
       if (e.type === 'run.started' && (e.memory || []).some((x) => has(x, e.at))) out.read.add(e.q)
@@ -147,16 +147,19 @@ export function makeForget(d) {
       }
       if (e.type === 'run.started') {
         if (e.sid) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
+        // (Given earlier answers to its asker, one of which had: which ones, or any, in a version before.)
+        if (e.earlier && (e.earlier.of || [...askers].filter(([, who]) => who && who === askers.get(e.q)).map(([q]) => q)).some((q) => heard.has(q))) heard.add(e.q)
         // (A scheduled post: whose messages it read, none of their words.)
         if (b.st.questions.get(e.q)?.how === 'scheduled') posts.set(e.q, posts.get(e.q) || false)
       }
       if (e.type === 'context' && e.people) posts.set(e.q, true)
       if (e.type === 'context' && e.people?.includes(pid)) { c.heard = true; out.read.add(e.q) }
-      // Whether its answer had read them by now: in its conversation, or in another its session was on.
-      const mine = sids.get(e.q) || []
+      // Whether its answer had read them by now: in its conversation, in another its session was on, or in
+      // what it was given.
+      const mine = [e.q, ...(sids.get(e.q) || [])]
       const had = c.heard || out.read.has(e.q) || mine.some((x) => heard.has(x))
       if (had) for (const x of mine) heard.add(x)
-      if ((e.type === 'handed' || e.type === 'consult.asked') && c.heard) out.cuts.set(e.prev, ['note', 'question'])
+      if ((e.type === 'handed' || e.type === 'consult.asked') && had) out.cuts.set(e.prev, ['note', 'question'])
       if (MADE.includes(e.type) && e.item && !about) {
         const it = `${e.item.id}|${e.q}`
         if (out.asked.has(e.q)) { if (!others.has(e.item.id)) out.items.add(e.item.id) } else if (had && e.item.source !== 'asked') out.maybe.add(it)
