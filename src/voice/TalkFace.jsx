@@ -60,7 +60,7 @@ export default function TalkFace({ v, act, sound, up = false, phone = false, tal
 
   const conv = v.kind !== 'one'
   const words = !!(v.you || v.it)
-  const ends = conv && v.state !== 'ended'
+  const ends = conv && v.state !== 'ended' && v.kind !== 'app'
   const bad = v.state === 'lost' || v.state === 'error'
   const mainWords = { mic: t('Try again'), unmute: t('Unmute'), anyway: t('Talk Anyway'), keep: t('Keep going'), app: t('Open Bridge AI'), chat: t('Open its chat') }[v.main]
   const main = mainWords && <button type="button" className="btn small primary tkf-main" onClick={() => act(v.main === 'keep' || v.main === 'anyway' ? 'stay' : v.main)}><Icon name={ICON[v.main]} size={12} /> {mainWords}</button>

@@ -11,7 +11,7 @@ import SampleButton from './SampleButton.jsx'
 import PhoneTalk from './PhoneTalk.jsx'
 import TalkFace from './TalkFace.jsx'
 import { viewOf, goesOver } from './view.js'
-import { useCard, setCard, press } from './card.js'
+import { useCard, setCard, press, startFromBar } from './card.js'
 import { useSpot } from './spot.js'
 import { tellOver } from './levels.js'
 import { usePoll, cloudOnly } from '../api.js'
@@ -88,6 +88,14 @@ export function TalkKeys({ conf }) {
   // (?talk in the address: once the settings are in, as they say whether a tap is a conversation.)
   const linked = useRef(undefined)
   useEffect(() => { linked.current ??= takeTalkLink(); if (linked.current && conf) { linked.current = false; openTalk() } }, [conf])
+  // Talk in the menu bar (desktop/talkcard.js start): once the settings are in, or soon, as they say the same.
+  const now = useRef(null)
+  now.current = conf
+  useEffect(() => {
+    const start = async (e) => { for (let i = 0; i < 20 && !now.current; i++) await new Promise((r) => setTimeout(r, 100)); startFromBar(e.detail || {}) }
+    window.addEventListener('bridge-talk-start', start)
+    return () => window.removeEventListener('bridge-talk-start', start)
+  }, [])
   const accel = talkKeyNow(conf, useKeyStatus())
   useEffect(() => {
     const k = accel ? parseKey(accel, keysPlatform()) : null

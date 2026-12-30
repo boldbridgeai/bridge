@@ -2938,7 +2938,7 @@ app.post('/api/talk/times', wrap((req) => {
 }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
 // as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
-// on this device, so reports go aloud for a while yet.
+// on this device, so reports go aloud for a while yet. cant: why there's no Chief of Staff to talk to.
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
   const page = String(req.query.page || '').slice(0, 40)
@@ -2948,6 +2948,8 @@ app.get('/api/talk', wrap(async (req) => {
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
   const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  // (None open, and none could be started for what you'd say: said before you say it.)
+  if (!mate && req.query.open === '1') { const cant = await chiefKind().then(() => null, (e) => e.message); if (cant) out.cant = cant }
   const since = Number(req.query.since) || 0
   if (!mate || (!turn && !since)) return out
   const t = await chatOf(mate).catch(() => null)

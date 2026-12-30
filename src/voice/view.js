@@ -1,7 +1,7 @@
 // What the Talk card shows, as plain words and yes or no: worked out here from the conversation (talk.js), drawn by
 // TalkFace.jsx in the window it's in, and in the card over other apps, which is only told it (desktop/talkcard.js, which
 // lets through the parts it knows, named here).
-//   kind      conv (a conversation), one (one question)
+//   kind      conv (a conversation), one (one question), app (it's starting: MiniTalk.jsx)
 //   state     the shape's (shape.js), label the word for it, line what it's doing or what you can do, never both
 //   you, it   what you said (now: you still are) and its answer or a report, so far
 //   notes, offer, sends, refused, anyway     what else is to be read, each with its own buttons
@@ -35,7 +35,7 @@ export function viewOf(s, mic, { keys = null, status = null, chat = false, away 
     keyLost(keys, status) && { text: t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) }), key: true },
   ].filter(Boolean)
   const it = s.report || forCard(s.answer)
-  const base = { notes, offer: s.offer, sends: [...s.sends, ...s.missed], refused: s.refused || null, anyway: !!s.anyway, chat, small, pinned, end: true }
+  const base = { notes, offer: s.offer, sends: [...s.sends, ...s.missed], refused: s.refused || null, anyway: !!s.anyway, chat: chat || !!s.cant, small, pinned, end: true }
   if (conv) {
     const x = c || { state: 'ended' }
     return {
@@ -69,7 +69,7 @@ export function viewOf(s, mic, { keys = null, status = null, chat = false, away 
     || (held ? t('About to send') : waits ? t('Waiting') : s.lone ? t('An update') : s.phase === 'answered' ? t('Answered') : t('Ready'))
   return {
     ...base, kind: 'one', state, label, line, you: listening || writing ? mic.live || '' : s.heard, now: listening, it, error: failed,
-    main: wrong && away ? 'app' : 'talk', talking: listening,
+    main: s.cant && s.cant === s.error ? 'chat' : wrong && away ? 'app' : 'talk', talking: listening,
     // (With a send held, its own Stop is the only one: it stops the send and the voice.)
     stop: s.speaking && !s.sends.length,
     again: !s.speaking && s.voice && !!it && (s.phase === 'answered' || !!s.lone),

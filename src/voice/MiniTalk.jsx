@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import TalkFace from './TalkFace.jsx'
 import { fromAfar } from './levels.js'
+import { t } from '../i18n/index.js'
 import './voice.css'
 
 // The Talk card over other apps (?talkcard=1, desktop/talkcard.js), while Bridge AI's window isn't in front: the same card
@@ -10,6 +11,17 @@ import './voice.css'
 const now = () => window.bridgeTalkNow || null
 const subscribe = (f) => { window.addEventListener('bridge-talk-now', f); return () => window.removeEventListener('bridge-talk-now', f) }
 const tell = (o) => window.bridgeApp?.talkCard?.(o)
+
+// While Talk is started from the menu bar, before that window has a word to say: what the desktop app knows of it (act).
+function starting(s) {
+  const bad = s.act === 'unready' || s.act === 'silent'
+  return {
+    ...s, state: bad ? 'lost' : 'opening', label: bad ? t('Not listening') : t('Starting'), error: bad, end: true, pinned: true, main: bad ? 'app' : '',
+    line: s.act === 'unready' ? t('Bridge AI is still starting. Try again in a moment.')
+      : s.act === 'silent' ? t('Bridge AI\'s window didn\'t answer. Open it, and press Talk there.')
+        : s.act === 'slow' ? t('Bridge AI is still opening. It listens as soon as it can.') : t('Getting ready to listen…'),
+  }
+}
 
 export default function MiniTalk() {
   const s = useSyncExternalStore(subscribe, now)
@@ -69,7 +81,7 @@ export default function MiniTalk() {
   }
   return (
     <div className="float-root">
-      <TalkFace v={s} act={(what, id) => tell({ do: what, id })} sound={afar.now} up={up.current} cardRef={el}
+      <TalkFace v={s.kind === 'app' ? starting(s) : s} act={(what, id) => tell({ do: what, id })} sound={afar.now} up={up.current} cardRef={el}
         dragging={dragging} drag={{ onPointerDown: down, onPointerMove: move, onPointerUp: release, onPointerCancel: release }} />
     </div>
   )

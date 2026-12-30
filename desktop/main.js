@@ -775,7 +775,9 @@ function backForward(w) {
 // or after it failed; nothing else loads, and only Restart's one line runs).
 function splash(text) { return splashPages.page(text, { dark: nativeTheme.shouldUseDarkColors }) }
 
-async function createWindow() {
+// quiet: made, and not shown (Talk from the menu bar with it closed): the Dock, the menu bar and everything
+// that brings it forward show it, as one that records behind a closed window is.
+async function createWindow({ quiet = false } = {}) {
   const saved = loadBounds()
   const b = onScreen(saved, { width: 420, height: 500 })
   win = new BrowserWindow({
@@ -788,7 +790,7 @@ async function createWindow() {
   })
   mainPage = null
   if (saved.maximized) win.maximize()
-  win.once('ready-to-show', () => { win.show(); closeOpening() })
+  win.once('ready-to-show', () => { if (!quiet) win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
   for (const ev of ['minimize', 'restore', 'hide', 'show']) win.on(ev, () => cardMoved())
   // (Its page gone, so is the conversation.)
@@ -1965,6 +1967,7 @@ const cardOver = () => (talkCard ||= makeTalkCard({
   other: () => (float && !float.isDestroyed() && float.isVisible() ? float.getBounds() : null),
   // (Open Bridge AI, on the card, and its chat: brought forward, as from the menu bar.)
   open: (what) => { showMain(); if (what === 'chat') tellMain("window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'chief', view: 'chat' } }))", true).catch(() => {}) },
+  say: (line) => notifyMenu('Talk couldn\'t start', line, showMain),
 }))
 ipc.handle('bridge:talk-card', async (e, o) => {
   if (!fromApp(e)) return null
@@ -2394,13 +2397,9 @@ function startMenuBar() {
   card.listen(ipc, { from: fromApp, act: (what, arg) => menuBar.do(what, arg) })
   menuBar = menuBarDesk.create({
     Tray, Menu, nativeImage, appName: APP_NAME, card,
-    // Talk to Chief of Staff, as its key tapped (startTalkKey), in the main window, where it shows that
-    // it's listening, with Stop.
-    talk: async () => {
-      const at = Date.now()
-      if (await tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } }))`, true, true) === null) return
-      toTalk({ type: 'up', at: at + 60 }).catch(() => {})
-    },
+    // Talk to Chief of Staff: a conversation, over what you're doing (talkcard.js start); the main window
+    // stays where it is.
+    talk: () => cardOver().start({ page: () => mainReady({ quiet: true }) }),
     shot: IS_MAC ? { check: shotCheck, take: shotTake, allow: () => perms.ask('screen').catch(() => null) } : null,
     api: ownApi,
     tellMain,
@@ -2481,11 +2480,12 @@ ipc.on('bridge:float-move', (e, x, y) => {
 // Switched to another of your computers, it's that one's page: what's for this computer (a meeting,
 // an ask to allow something, an agent's notification) brings this computer's back first, rather
 // than telling the other's.
-async function mainReady() {
+// quiet: one made for it isn't shown.
+async function mainReady({ quiet = false } = {}) {
   // (Its page only from the server the app proved it started: servergate.js.)
   if (BUNDLED && !(await proveServer())) return null
   if (!win || win.isDestroyed()) {
-    await createWindow()
+    await createWindow({ quiet })
     await new Promise((r) => setTimeout(r, 1500)) // the page sets itself up
   } else if (pages.of(win.webContents.getURL())?.kind === 'machine') {
     await win.loadURL(URL_BASE).catch(() => {})

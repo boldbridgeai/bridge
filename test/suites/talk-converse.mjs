@@ -1469,6 +1469,138 @@ try {
     await L.p.locator('.talk-card').getByRole('button', { name: 'End', exact: true }).first().click()
     await L.close()
   })
+  // Talk pressed in the menu bar: the app's own lines for it (desktop/main.js), with the main window in front, behind
+  // your other windows, minimised, closed or still opening, and everything that can keep it from starting.
+  await part('Talk from the menu bar', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    const line = (re) => re.exec(src)?.[0] || ''
+    const lines = [/^const toTalk = .*$/m, /^const TALK_STATE = .*$/m, /^let talkCard = null$/m, /^const cardOver = [\s\S]*?(?=^ipc\.handle)/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^async function mainReady\([\s\S]*?^\}$/m, /^const tellMain = [\s\S]*?^\}$/m].map(line)
+    const talk = line(/^    talk: [\s\S]*?(?=^    shot: )/m)
+    const { makeTalkCard } = (await import('../../desktop/talkcard.js')).default
+    // o: how the main window is (front, small, closed, opening: ms till its page is there, unproven), and what's
+    // wrong (refuse: the microphone; none: no voice; cant: the Chief of Staff; page: anything of the page's).
+    const desk = async (name, o) => {
+      const { wins, how, Win, screen, onscreen } = cardWindows()
+      const on = {}, log = [], notes = []
+      const D = { log, notes, wins, forward: 0, T: null, over: () => (wins.at(-1)?.up ? wins.at(-1).shows : null), pressed: (x) => on['bridge:talk-card']({ sender: wins.at(-1).webContents }, x) }
+      const hide = (is) => D.T?.p.evaluate((x) => { for (const [k, v] of [['hidden', x], ['visibilityState', x ? 'hidden' : 'visible']]) Object.defineProperty(document, k, { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }, is).catch(() => {})
+      const make = () => {
+        const w = appWindow()
+        w.has = false; w.url = 'data:opening'; w.once = w.on = () => {}
+        w.isFocused = () => w.has
+        w.restore = () => { w.small = false; D.forward++ }
+        w.show = () => { w.shown = true; D.forward++; hide(false) }
+        w.focus = () => { w.has = true; on['browser-window-focus']() }
+        w.webContents = { getURL: () => w.url, executeJavaScript: (js) => D.T.p.evaluate(js) }
+        return w
+      }
+      const openPage = async () => {
+        D.T = await open({ name, ...(o.none ? { voice: { none: true } } : {}), also: async (ctx) => {
+          await APP(true)(ctx)
+          await ctx.exposeFunction('deskCard', (x) => on['bridge:talk-card']({ sender: D.win().webContents }, x))
+          await ctx.addInitScript((behind) => { window.bridgeApp.talkCard = (x) => window.deskCard(x); if (behind) for (const [k, v] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, k, { configurable: true, get: () => v }) }, !o.front)
+          if (o.cant) await ctx.route(/\/api\/talk\?/, (r) => r.fulfill({ json: { chief: null, sends: [], cant: o.cant } }))
+          if (o.refuse) await ctx.addInitScript(() => { const k = setInterval(() => { if (window.__talk) { window.__talk.refuse = true; clearInterval(k) } }, 5) })
+          await o.page?.(ctx)
+        } })
+        await D.T.talk.waitFor({ timeout: 15000 })
+      }
+      const createWindow = async ({ quiet = false } = {}) => { const w = make(); w.shown = !quiet; if (!quiet) D.forward++; set(w); await openPage(); w.url = 'http://x/' }
+      const app = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', 'fs', '__dirname', 'URL_BASE', 'desktopLog', 'app', 'ipc', 'fromApp', 'pages', 'BUNDLED', 'proveServer', 'createWindow', 'float', 'forward', 'showMain', 'notifyMenu', `let win = null\n${lines.join('\n')}\nreturn { win: () => win, set: (w) => { win = w }, ${talk} }`)(
+        Win, makeTalkCard, screen, onscreen, path, NO_FILES, ROOT, 'http://x', (l) => log.push(l), { on: (ev, f) => { on[ev] = f }, getPath: () => '/x' }, { handle: (ch, f) => { on[ch] = f } }, () => true,
+        { of: (u) => (u.startsWith('data:') ? null : { kind: 'own' }) }, true, async () => !o.unproven, createWindow, null, () => { D.forward++ }, () => { D.forward++ }, (...x) => notes.push(x))
+      const { set } = app
+      D.win = app.win
+      how.draws = (w) => { if (!o.undrawn) on['bridge:talk-card']({ sender: w.webContents }, { size: [324, 84], low: false }) }
+      if (!o.closed) {
+        const w = make(); set(w); w.has = !!o.front; w.small = !!o.small
+        if (!o.opening) { await openPage(); w.url = 'http://x/'; await sleep(900) }
+      }
+      D.press = () => { const at = Date.now(); const done = Promise.resolve(app.talk()); if (o.opening && !D.T) setTimeout(() => openPage().then(() => { app.win().url = 'http://x/' }), o.opening); return { at, done } }
+      D.mics = () => D.T.p.evaluate(() => window.__talk.micsOn())
+      D.close = async () => { await D.T?.close() }
+      return D
+    }
+    const codes = (D) => D.log.filter((l) => /^Talk from the menu bar: /.test(l))
+    const clean = (l) => l.length > 0 && l.every((x) => /^Talk from the menu bar: [\w ,:'.-]+ \(window \w+, \d+ ms\)\.$/.test(x))
+
+    // Behind your other windows: the card over them, and Bridge AI's window left where it is.
+    let D = await desk('from the menu bar, behind', {})
+    let x = D.press()
+    const first = await until(() => D.over(), 1500, 10)
+    ok(first && Date.now() - x.at < 1000, 'its card is there at once, over the app you\'re in', [first, Date.now() - x.at])
+    ok(!!(await until(() => D.over()?.state === 'listening' && D.over().kind === 'conv', 5000, 25)) && await D.mics() === 1 && await D.T.state() === 'listening' && D.forward === 0, 'it listens, says so, and Bridge AI\'s window isn\'t brought forward', [D.over(), D.forward])
+    await x.done
+    ok(clean(codes(D)) && /: on \(window behind/.test(codes(D)[0]), 'one line in the log, in codes', D.log)
+    await warm(); await sleep(400)
+    const a = await D.T.say("what's blocked?")
+    ok(!!(await D.T.sound(true, a.to)) && !!(await until(() => D.over()?.state === 'speaking' && /Nothing is blocked/.test(D.over().it) && /blocked/.test(D.over().you), 3000, 25)), 'its answer is read aloud, and is on the card with what you said', D.over())
+    await D.T.hush(a.to)
+    // Pressed again, looking for it: it goes on. Minimised, it opens again.
+    D.pressed({ do: 'small' }); await until(() => D.over()?.small, 2000, 25); const small = D.over()?.small
+    x = D.press(); await x.done; await sleep(500)
+    ok(small && D.over()?.kind === 'conv' && !D.over().small && await D.mics() === 1 && D.log.some((l) => /: on already/.test(l)), 'pressed again: it doesn\'t end what\'s going on, and shows it whole', [small, D.over()?.state, D.log])
+    D.pressed({ do: 'mute' })
+    ok(!!(await until(() => D.over()?.state === 'muted' && D.over().muted, 2000, 25)), 'Mute on it', D.over()?.state)
+    D.pressed({ do: 'unmute' }); await until(() => D.over()?.state === 'listening', 2000, 25)
+    // A message about to go, stopped there.
+    const c0 = chiefGot().length
+    await D.T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 8000, 50)
+    const sent = bridge('send', pay, 'Run the refund test')
+    const s1 = await until(() => D.over()?.sends[0], 8000, 25)
+    if (s1) D.pressed({ do: 'stop', id: s1.id })
+    const how = await Promise.race([sent, sleep(9000).then(() => ({ out: 'still held, or sent' }))])
+    ok(!!s1 && /said stop, so it wasn't sent/.test(how.out), 'Stop on it stops a message about to be sent', [s1, how.out])
+    D.pressed({ do: 'end' })
+    ok(!!(await until(() => !D.over(), 3000, 25)) && !!(await until(async () => await D.mics() === 0, 2000, 25)), 'End: over, the card gone and the microphone off', D.over())
+    await D.close()
+
+    // In front: its own card there, and no other.
+    D = await desk('from the menu bar, in front', { front: true })
+    await D.press().done
+    ok(await D.T.is('listening', 5000) && !D.over() && /window front/.test(codes(D)[0]), 'in front: the card in it', [await D.T.state(), D.log])
+    await D.close()
+
+    // Closed, and still opening: the card says so meanwhile, and nothing opens over you.
+    for (const [k, o] of [['closed', { closed: true }], ['still opening', { opening: 2500 }], ['minimised', { small: true }]]) {
+      D = await desk(`from the menu bar, ${k}`, o)
+      x = D.press()
+      const soon = await until(() => D.over(), 1500, 10)
+      const later = o.opening && await until(() => D.over()?.act === 'slow', 4000, 25)
+      ok(soon && (!o.opening || later) && !!(await until(() => D.over()?.state === 'listening', 15000, 25)) && !D.forward, `${k}: the card at once, then listening, its window left as it is`, [soon, later, D.over(), D.forward])
+      await x.done
+      await D.close()
+    }
+
+    // What can keep it from starting: said on the card, with the microphone off, and logged.
+    const NOT = [
+      ['the app isn\'t ready', { unproven: true }, (v) => v.kind === 'app' && v.act === 'unready', /window not ready/],
+      ['no microphone', { refuse: true }, (v) => v.error && v.main === 'app' && /microphone/i.test(v.line), /no microphone/],
+      ['no Chief of Staff', { cant: "Chief of Staff runs on Claude Code, which isn't installed yet." }, (v) => v.error && v.main === 'chat' && /isn't installed yet/.test(v.line), /chief not set up/],
+    ]
+    for (const [k, o, is, code] of NOT) {
+      D = await desk(`from the menu bar, ${k}`, o)
+      x = D.press()
+      ok(!!(await until(() => D.over() && is(D.over()), 6000, 25)), `${k}: the card says so`, D.over())
+      await x.done
+      ok(clean(codes(D)) && code.test(codes(D)[0]) && await D.mics() === 0, `${k}: logged, and nothing listens`, D.log)
+      D.pressed({ do: D.over()?.main === 'app' ? 'app' : 'end' })
+      await D.close()
+    }
+    // Not even the card can be drawn: a notification.
+    D = await desk('from the menu bar, no card', { unproven: true, undrawn: true })
+    await D.press().done
+    ok(D.notes.length === 1 && /isn't listening/.test(D.notes[0][1]), 'its card can\'t be shown either: a notification says it', D.notes)
+    await D.close()
+
+    // Nothing to read answers with: said there too, with the voice to download, and the answer to read.
+    D = await desk('from the menu bar, no voice', { none: true })
+    await D.press().done
+    await warm(); await sleep(400)
+    await D.T.say("what's blocked?")
+    ok(!!(await until(() => (D.over()?.offer?.mb > 0 || /no voice to read answers with/.test(D.over()?.notes[0]?.text)) && /Nothing is blocked/.test(D.over().it), 12000, 25)), 'no voice here: the card says so (or offers one), and shows the answer', D.over())
+    await D.close()
+  })
   // The card itself over other apps: the one in Bridge AI's window (TalkFace.jsx), told what to show.
   const VIEW = (o) => ({ kind: 'conv', state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', you: '', it: '', notes: [], sends: [], offer: null, refused: null, mute: true, muted: false, held: false, main: '', chat: true, end: true, small: false, pinned: true, ...o })
   const LONG = 'The quarterly reconciliation of every subsidiary ledger across all regions'

@@ -1,11 +1,13 @@
 // The Talk card's own small state, in the window with the conversation (TalkCard draws it there, and tells the card over
-// other apps).
+// other apps), and Talk started from the menu bar.
 //   away    what's going on was asked for from another app: its card stays over that one till it's closed
 //   pinned  it stays open; off, it's one line that opens as you point at it, as the meetings card is (kept here)
 //   beside  the meetings card's place on the screen, for this one in the window to keep clear of ({ x, y, width, height })
 // (Minimize is talk.js's small: this conversation's, no longer.)
 import { useSyncExternalStore } from 'react'
-import { talkState, talkTap, foldTalk, endTalk, stopSends, talkSend, stayTalking, muteTalk, stopVoice, sayAgain, micAgain, keepCard, getVoice, plainVoice } from './talk.js'
+import { t } from '../i18n/index.js'
+import { isPaused, getState as micState, subscribe as onMic } from '../dictation/controller.js'
+import { talkState, onTalk, talkPress, talkRelease, talkTap, talkOn, showOver, cannot, foldTalk, endTalk, stopSends, talkSend, stayTalking, muteTalk, stopVoice, sayAgain, micAgain, keepCard, getVoice, plainVoice } from './talk.js'
 import { keyStatus } from './key.js'
 
 const PIN = 'cc-talk-pin'
@@ -40,4 +42,48 @@ export function press(what, id = null) {
   else if (what === 'key') keyStatus('retry')
   else return false
   return true
+}
+
+const WAIT_MS = 12_000 // macOS's own question about the microphone may be up: no longer than this for a word on it
+const FAILED_MS = 30_000 // what went wrong stays on the card this long, over other apps
+let going = null
+
+// Pressed in the menu bar (desktop/talkcard.js start): a conversation, every time, over the app you're in (away) or in this
+// window. done: told once what came of it, in a few words that say nothing of what anyone said, for desktop.log.
+export async function startFromBar({ at = Date.now(), away = false, done = () => {} } = {}) {
+  setCard({ away })
+  const s = talkState()
+  // (One is going on: it's shown, never ended by a press that may only be looking for it.)
+  if (s.conv) {
+    foldTalk(false)
+    if (s.conv.lost) micAgain()
+    if (s.conv.paused !== 'unseen') { done(`on already, ${s.conv.state}`); return }
+    done(await showOver({ kind: 'conv', state: 'opening', label: t('Starting'), line: '', end: true }) ? 'on already, seen again' : 'on already, and its card can\'t be shown')
+    return
+  }
+  if (isPaused()) { cannot(t('Bridge AI is waiting for a new key in Settings. Press the key, or Cancel, then Talk again.')); done('a key is being set'); return }
+  talkPress(at, { away: away && talkOn() })
+  talkRelease(at + 60)
+  const code = await new Promise((resolve) => {
+    let off = []
+    const say = (x) => { clearTimeout(k); for (const f of off) f(); resolve(x) }
+    const k = setTimeout(() => say(micState().phase === 'opening' ? 'microphone not answered yet' : 'nothing came of it'), WAIT_MS)
+    const look = () => {
+      const x = talkState(), m = micState()
+      if (x.conv) say(x.conv.paused ? `on, paused: ${x.conv.paused}` : 'on')
+      else if (x.phase === 'error') say(x.cant && x.cant === x.error ? 'chief not set up' : 'refused')
+      else if (m.phase === 'listening' && m.mode === 'free' && !talkOn()) say('on, one question')
+      else if (m.phase === 'idle' && m.setup) say(m.setup.mic ? `no microphone: ${m.setup.stale ? 'allowed, and not taken up' : 'not allowed'}` : `speech to text not set up: ${m.setup.needs || 'missing'}`)
+      else if (m.phase === 'idle' && m.note) say(`no microphone: ${m.noteCause || 'refused'}`)
+      else if (m.phase === 'idle' && x.note) say('its card can\'t be shown')
+      else if (!x.open) setTimeout(() => { if (!talkState().open) say('closed') }, 0) // (or about to say why)
+    }
+    off = [onTalk(look), onMic(look)]
+    look()
+  })
+  done(code)
+  if (/^on/.test(code) || !away) return
+  clearTimeout(going)
+  const was = talkState().phase
+  going = setTimeout(() => { const x = talkState(); if (x.open && !x.conv && x.phase === was && micState().phase === 'idle' && !x.answer) endTalk() }, FAILED_MS)
 }
