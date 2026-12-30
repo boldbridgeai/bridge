@@ -12,7 +12,7 @@
 // obsidian-sync's.)
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, listening } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, listening, asPerson } from '../lib/harness.mjs'
 import { botKit, M } from '../lib/bots.mjs'
 
 const { ok, done } = checks('undo-memory')
@@ -64,7 +64,8 @@ const CHANGES = [
 
 const bots = await botKit('undo-memory', { env: ({ data }) => { seed(data); return {} } })
 const { slack, kit } = bots
-const { api, app } = kit
+const { api } = kit
+const app = asPerson(kit) // (as Bridge AI's own window asks: only a person keeps or drops a note)
 const D = kit.data
 const read = (f) => { try { return fs.readFileSync(path.join(D, f), 'utf8') } catch { return null } }
 const err = async (fn) => { try { await fn(); return null } catch (e) { return { status: e.status, text: e.message } } }
