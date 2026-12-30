@@ -5,8 +5,9 @@
 //
 // Desktop only (manifest.json): it reads one file in Bridge AI's data folder and talks to Bridge AI
 // on 127.0.0.1, through Node. Your phone gets the notes through the vault's own sync.
-import { Plugin, Notice, PluginSettingTab, Setting, TFile, TFolder, FileSystemAdapter, normalizePath } from 'obsidian'
-import { sync, take, DEFAULTS } from './engine.js'
+import { Plugin, Notice, PluginSettingTab, Setting, TFile, TFolder, FileSystemAdapter, AbstractInputSuggest, normalizePath } from 'obsidian'
+import fs from 'fs'
+import { sync, take, moveNotes, layoutOf, folderFor, notePath, vaultPath, DEFAULTS } from './engine.js'
 import { client, DATA } from './client.js'
 
 const DAY = 864e5
@@ -23,7 +24,9 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { month: 's
 export default class BridgeAISync extends Plugin {
   async onload() {
     const saved = (await this.loadData()) || {}
-    this.settings = { ...DEFAULTS, ...(saved.settings || {}) }
+    // (New here: subfolders and file names picked in this plugin's settings, which start as Bridge
+    // AI's do. A vault it synced before 0.3.0 keeps them as Bridge AI has them.)
+    this.settings = { ...DEFAULTS, own: !saved.settings, ...(saved.settings || {}) }
     this.state = saved.state || {}
     this.last = saved.last || null // { at, ok, error, wrote, updated, held: [paths], marked, failed: [], dictations }
     this.running = null
@@ -91,6 +94,18 @@ export default class BridgeAISync extends Plugin {
         const f = file(p)
         if (f) await vault.modifyBinary(f, data); else { await folder(p); await vault.createBinary(normalizePath(p), data) }
       },
+      // Folders a move left empty, and the ones over them, gone; never the folders picked in Settings.
+      // (Through Node: its rmdir refuses a folder with anything in it, a hidden file too, where
+      // Obsidian's own takes what's in it as well or removes none.)
+      tidy: async (dirs) => {
+        if (!(vault.adapter instanceof FileSystemAdapter)) return
+        const keep = new Set(['note', 'transcript', 'dictations', 'memory'].map((k) => folderFor(this.settings, k)))
+        for (const dir of dirs.sort((a, b) => b.length - a.length)) {
+          for (let d = dir; d && !keep.has(d); d = d.split('/').slice(0, -1).join('/')) {
+            try { await fs.promises.rmdir(vault.adapter.getFullPath(normalizePath(d))) } catch (e) { if (e.code !== 'ENOENT') break }
+          }
+        }
+      },
       attachment: (name, from) => fileManager.getAvailablePathForAttachment(name, from),
       // The note you have open in front of you: left for the next sync, so nothing you're typing is lost.
       busy: (p) => workspace.getActiveFile()?.path === normalizePath(p),
@@ -99,12 +114,12 @@ export default class BridgeAISync extends Plugin {
   vaultPath() { const a = this.app.vault.adapter; return a instanceof FileSystemAdapter ? a.getBasePath() : null }
 
   // One sync at a time. asked: you asked (a notice says how it went); otherwise the status bar does.
-  run({ asked = false, full = false } = {}) {
+  run({ asked = false, full = false, move = false } = {}) {
     if (this.running) { if (asked) new Notice('Bridge AI Sync is syncing already.'); return this.running }
-    this.running = this.syncOnce({ asked, full }).finally(() => { this.running = null })
+    this.running = this.syncOnce({ asked, full, move }).finally(() => { this.running = null })
     return this.running
   }
-  async syncOnce({ asked, full }) {
+  async syncOnce({ asked, full, move }) {
     this.bar.setText('Bridge AI: syncing…')
     let bridge = null
     let r = null
@@ -113,19 +128,20 @@ export default class BridgeAISync extends Plugin {
       // Once a day, every note looked at again, for what changed in Bridge AI without changing a
       // meeting (names fixed in Memory).
       const every = full || Date.now() - (Date.parse(this.state.full || '') || 0) > DAY
-      r = await sync({ client: bridge, vault: this.vault(), state: this.state, settings: this.settings, full: every })
+      const args = { client: bridge, vault: this.vault(), state: this.state, settings: { ...this.settings } }
+      r = move ? await moveNotes(args) : await sync({ ...args, full: every })
       if (every) this.state.full = new Date().toISOString()
-      this.last = { at: new Date().toISOString(), ok: !r.failed.length, error: r.failed.length ? `${r.failed[0].title}: ${r.failed[0].why}` : null, wrote: r.wrote, updated: r.updated, held: r.held, marked: r.marked, failed: r.failed.slice(0, 20), dictations: r.dictations, memory: r.memory ? { wrote: r.memory.wrote || 0, proposed: r.memory.proposed || 0, ticked: r.memory.ticked || 0, refused: (r.memory.refused || []).slice(0, 10), off: !!r.memory.off } : null }
+      this.last = { at: new Date().toISOString(), ok: !r.failed.length, error: r.failed.length ? `${r.failed[0].title}: ${r.failed[0].why}` : null, wrote: r.wrote, updated: r.updated, ...(move ? { moved: r.moved } : {}), held: r.held, marked: r.marked, failed: r.failed.slice(0, 20), dictations: r.dictations, memory: r.memory ? { wrote: r.memory.wrote || 0, proposed: r.memory.proposed || 0, ticked: r.memory.ticked || 0, refused: (r.memory.refused || []).slice(0, 10), off: !!r.memory.off } : null }
       // (The first time your memory is copied here, said once: where it is, and that it goes where
       // this vault syncs.)
       if (r.memory?.notice) { this.last.notice = r.memory.notice; new Notice(r.memory.notice, 12000) }
     } catch (e) {
-      this.last = { ...(this.last || {}), at: new Date().toISOString(), ok: false, error: e.message, kind: e.kind || null, wrote: 0, updated: 0, failed: [] }
+      this.last = { ...(this.last || {}), moved: undefined, at: new Date().toISOString(), ok: false, error: e.message, kind: e.kind || null, wrote: 0, updated: 0, failed: [] }
     }
     // Bridge AI is told how it went (it shows it in its Settings and, while this vault gets your
     // meetings from here, leaves saving them here to this plugin).
     if (bridge) {
-      const back = await bridge.report({ ok: this.last.ok, error: this.last.error, wrote: this.last.wrote, updated: this.last.updated, held: (this.last.held || []).length, marked: this.last.marked || 0, memory: this.last.memory?.wrote || 0, vault: this.vaultPath(), folder: this.settings.folder, version: this.manifest.version }).catch(() => null)
+      const back = await bridge.report({ ok: this.last.ok, error: this.last.error, wrote: this.last.wrote, updated: this.last.updated, held: (this.last.held || []).length, marked: this.last.marked || 0, memory: this.last.memory?.wrote || 0, vault: this.vaultPath(), folder: this.settings.folder, layout: layoutOf(this.settings), version: this.manifest.version }).catch(() => null)
       if (back) this.last.sameVault = !!back.sameVault
     }
     await this.saveAll()
@@ -148,7 +164,8 @@ export default class BridgeAISync extends Plugin {
     if (!l.ok) return `Bridge AI Sync didn't work (${when(l.at)}): ${l.error}`
     const n = (l.wrote || 0) + (l.updated || 0)
     const held = (l.held || []).length
-    return [`Synced with Bridge AI ${when(l.at)}.`, n ? `${n} ${n === 1 ? 'note' : 'notes'} written or updated.` : 'Everything was up to date.',
+    const moved = l.moved == null ? '' : l.moved ? `${l.moved} ${l.moved === 1 ? 'note' : 'notes'} moved.` : 'Every note was already in its place.'
+    return [`Synced with Bridge AI ${when(l.at)}.`, moved, n ? `${n} ${n === 1 ? 'note' : 'notes'} written or updated.` : 'Everything was up to date.',
       held ? `${held} ${held === 1 ? 'note was' : 'notes were'} left as you changed ${held === 1 ? 'it' : 'them'}: use "Take Bridge AI's version" on one to update it (yours is kept beside it).` : '',
       memorySaid(l.memory), l.notice || ''].filter(Boolean).join(' ')
   }
@@ -165,14 +182,63 @@ export default class BridgeAISync extends Plugin {
   }
 }
 
+// The vault's folders, offered as you type one.
+class FolderSuggest extends AbstractInputSuggest {
+  constructor(app, input, pick) { super(app, input); this.pick = pick }
+  getSuggestions(q) {
+    const words = q.toLowerCase()
+    return this.app.vault.getAllLoadedFiles().filter((f) => f instanceof TFolder && f.path && f.path !== '/' && f.path.toLowerCase().includes(words)).map((f) => f.path).sort((a, b) => a.length - b.length || a.localeCompare(b)).slice(0, 30)
+  }
+  renderSuggestion(path, el) { el.setText(path) }
+  selectSuggestion(path) { this.pick(path); this.close() }
+}
+
+const FOLDERS = 'Variables: {year} {month} {day} {quarter}. Leave it empty for none.'
+const NAMES = 'Variables: {title} {date} {time} {year} {month} {day} {quarter}.'
 class SyncSettings extends PluginSettingTab {
-  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; plugin.settingsTab = this }
-  refresh() { if (this.containerEl.isConnected) this.display() }
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; plugin.settingsTab = this; this.typed = new Map(); this.hints = [] }
+  refresh() { if (this.containerEl.isConnected && !this.typed.size && !this.containerEl.contains(activeDocument.activeElement?.closest?.('input'))) this.display() }
+  hide() { this.commit() }
+  // What's typed in a folder or a name counts once you leave the field (or close Settings), so a
+  // sync in between never writes into half a name.
+  async commit() {
+    if (!this.typed.size) return
+    for (const [k, set] of this.typed) set(this.plugin.settings, k)
+    this.typed.clear()
+    await this.plugin.saveAll()
+  }
+  // A field for a folder (offered from the vault's own) or for a pattern.
+  field(el, key, { name, desc, placeholder, folder = false, empty = '' }) {
+    const s = this.plugin.settings
+    const setting = new Setting(el).setName(name).setDesc(desc)
+    setting.addText((t) => {
+      t.setPlaceholder(placeholder).setValue(s[key])
+      const typed = (v) => { this.typed.set(key, (to) => { to[key] = (folder ? vaultPath(v) : v.trim()) || empty }); this.example() }
+      t.onChange(typed)
+      t.inputEl.addEventListener('blur', async () => { if (this.typed.has(key)) { await this.commit(); t.setValue(s[key]); this.example() } })
+      if (key === 'dictationsFolder' || key === 'memoryFolder') this.hints.push([t, key.replace('Folder', '')])
+      if (folder) new FolderSuggest(this.app, t.inputEl, (path) => { t.setValue(path); typed(path); this.commit() })
+    })
+    return setting
+  }
+  // Where today's meeting would go, with what's in the fields now.
+  example() {
+    const s = { ...this.plugin.settings }
+    for (const [k, set] of this.typed) set(s, k)
+    for (const [t, kind] of this.hints) t.setPlaceholder(folderFor({ ...s, [`${kind}Folder`]: '' }, kind))
+    if (!this.exampleEl) return
+    const l = layoutOf(s)
+    const x = { title: 'Weekly sync', startedAt: Date.now() }
+    const lines = ['note', 'transcript'].filter((k) => l.what === 'both' || l.what === k).map((k) => (l.own ? notePath(l, k, x) : `${folderFor(l, k)}/…`))
+    this.exampleEl.setText(`${l.own ? 'A meeting today called Weekly sync goes in' : 'Notes go in'} ${[...new Set(lines)].join(' and ')}`)
+  }
   display() {
+    this.commit()
     const p = this.plugin
     const s = p.settings
     const el = this.containerEl
     el.empty()
+    this.hints = []
     const save = async () => { await p.saveAll() }
     // How it's going, first: when it last synced, or why it didn't.
     const l = p.last
@@ -187,19 +253,47 @@ class SyncSettings extends PluginSettingTab {
     }
     for (const f of (l?.failed || []).slice(0, 5)) el.createEl('p', { cls: 'setting-item-description mod-warning', text: `${f.title}: ${f.why}` })
 
-    new Setting(el).setName('Folder').setDesc('Where new notes go in this vault, in the folders Bridge AI\'s Save notes settings name. Notes you move stay where you put them.')
-      .addText((t) => t.setPlaceholder('Bridge AI').setValue(s.folder).onChange(async (v) => { s.folder = v.trim() || 'Bridge AI'; await save() }))
-    new Setting(el).setName('Sync every').setDesc('Minutes between syncs. 0: only when Obsidian starts, when you come back to it, and Sync now.')
+    // Where notes go: a folder each, and the subfolders and file names.
+    new Setting(el).setName('Where notes go').setHeading()
+    new Setting(el).setName('Subfolders and file names').setDesc(s.own ? 'Picked below, for this vault.' : 'As in Bridge AI: Settings › Meetings & Voice › Meetings › Save notes as Markdown. Choose Set here to pick them for this vault.')
+      .addDropdown((d) => d.addOptions({ here: 'Set here', bridge: 'Same as in Bridge AI' }).setValue(s.own ? 'here' : 'bridge').onChange(async (v) => { s.own = v === 'here'; await save(); this.display() }))
+    new Setting(el).setName('Notes to write').setDesc('For each meeting. Notes already here stay.')
+      .addDropdown((d) => d.addOptions({ both: 'Meeting notes and transcripts', note: 'Meeting notes only', transcript: 'Transcripts only' }).setValue(s.what).onChange(async (v) => { s.what = v; await save(); this.display() }))
+    new Setting(el).setName('Meeting notes').setHeading()
+    this.field(el, 'folder', { name: 'Folder', desc: 'The vault folder where meeting notes go.', placeholder: DEFAULTS.folder, folder: true, empty: DEFAULTS.folder })
+    if (s.own) {
+      this.field(el, 'noteSub', { name: 'Subfolders', desc: FOLDERS, placeholder: 'None' })
+      this.field(el, 'noteName', { name: 'File name', desc: NAMES, placeholder: DEFAULTS.noteName, empty: DEFAULTS.noteName })
+    }
+    new Setting(el).setName('Transcripts').setHeading()
+    this.field(el, 'transcriptFolder', { name: 'Folder', desc: 'The vault folder where transcripts go. Leave it empty to keep them with the meeting notes.', placeholder: 'With the meeting notes', folder: true })
+    if (s.own) {
+      this.field(el, 'transcriptSub', { name: 'Subfolders', desc: FOLDERS, placeholder: 'None' })
+      this.field(el, 'transcriptName', { name: 'File name', desc: NAMES, placeholder: DEFAULTS.transcriptName, empty: DEFAULTS.transcriptName })
+    }
+    this.exampleEl = el.createEl('p', { cls: 'setting-item-description' })
+    this.example()
+    new Setting(el).setName('Move the notes already here').setDesc('A change above is for new notes. This moves the ones this plugin wrote to match, with links to them kept. Notes you moved yourself stay where you put them. If Obsidian asks about updating links, choose to always update.')
+      .addButton((b) => b.setButtonText('Move notes').onClick(async () => { b.setDisabled(true); await this.commit(); await p.run({ asked: true, move: true }); this.display() }))
+
+    new Setting(el).setName('More to sync').setHeading()
+    new Setting(el).setName('Pictures from the screen').setDesc('Saved where Obsidian puts attachments, and shown in the note.')
+      .addToggle((t) => t.setValue(s.pictures).onChange(async (v) => { s.pictures = v; await save() }))
+    new Setting(el).setName('Dictations').setDesc(l?.dictations === false ? 'Bridge AI doesn\'t share your dictations with this plugin. To have them, turn on Your dictations too under Bridge AI Sync for Obsidian in Bridge AI\'s Settings.' : 'A note a day.')
+      .addToggle((t) => t.setValue(s.dictations).onChange(async (v) => { s.dictations = v; await save(); this.display() }))
+    if (s.dictations && l?.dictations !== false) this.field(el, 'dictationsFolder', { name: 'Dictations folder', desc: 'Leave it empty for a Dictations folder with the meeting notes.', placeholder: folderFor({ ...s, dictationsFolder: '' }, 'dictations'), folder: true })
+    // (Only where there's memory to copy: an older Bridge AI has none, and it can be off there.)
+    if (l?.memory && !l.memory.off) this.field(el, 'memoryFolder', { name: 'Project memory folder', desc: 'Leave it empty for a Memory folder with the meeting notes.', placeholder: folderFor({ ...s, memoryFolder: '' }, 'memory'), folder: true })
+
+    new Setting(el).setName('When it syncs').setHeading()
+    new Setting(el).setName('Sync every').setDesc('Minutes between syncs. Only when asked: when Obsidian starts, when you come back to it, and Sync now.')
       .addDropdown((d) => d.addOptions({ 0: 'Only when asked', 1: '1 minute', 5: '5 minutes', 15: '15 minutes', 60: '1 hour' }).setValue(String(s.minutes)).onChange(async (v) => { s.minutes = Number(v); await save(); p.timer() }))
     new Setting(el).setName('Sync when Obsidian starts').addToggle((t) => t.setValue(s.onStart).onChange(async (v) => { s.onStart = v; await save() }))
     new Setting(el).setName('Sync when you come back to Obsidian').addToggle((t) => t.setValue(s.onFocus).onChange(async (v) => { s.onFocus = v; await save() }))
-    new Setting(el).setName('Pictures from the screen').setDesc('Saved where Obsidian puts attachments, and shown in the note.')
-      .addToggle((t) => t.setValue(s.pictures).onChange(async (v) => { s.pictures = v; await save() }))
-    new Setting(el).setName('Dictations').setDesc(l?.dictations === false ? 'Bridge AI doesn\'t share your dictations with this plugin. To have them, turn on Your dictations too under Bridge AI Sync for Obsidian in Bridge AI\'s Settings.' : 'A note a day, in a Dictations folder.')
-      .addToggle((t) => t.setValue(s.dictations).onChange(async (v) => { s.dictations = v; await save() }))
-    el.createEl('p', { cls: 'setting-item-description', text: 'What you write or tick in meeting notes stays in Obsidian. Write outside the lines marked bridge-ai and nothing you write is touched. A note whose Bridge AI part you changed waits for you, and taking Bridge AI\'s version keeps yours beside it. Nothing is ever deleted: a meeting deleted in Bridge AI leaves its note, marked.' })
-    // (Only where there's memory to copy: an older Bridge AI has none, and it can be off there.)
-    if (l?.memory && !l.memory.off) el.createEl('p', { cls: 'setting-item-description', text: 'Your project memory is in the Memory folder. A change you make in a memory note\'s Bridge AI part, or an open item you tick (on a project\'s page or in a meeting\'s note), goes back to Bridge AI once, as a proposal you keep or drop there. A new note you make here isn\'t read.' })
+    new Setting(el).setName('Your edits').setHeading()
+    el.createEl('p', { cls: 'setting-item-description', text: 'What you write or tick in meeting notes stays in Obsidian. Write outside the lines marked bridge-ai and nothing you write is touched. A note whose Bridge AI part you changed waits for you, and taking Bridge AI\'s version keeps yours beside it. No note is ever deleted: a meeting deleted in Bridge AI leaves its note, marked.' })
+    if (l?.memory && !l.memory.off) el.createEl('p', { cls: 'setting-item-description', text: 'Your project memory is here too. A change you make in a memory note\'s Bridge AI part, or an open item you tick (on a project\'s page or in a meeting\'s note), goes back to Bridge AI once, as a proposal you keep or drop there. A new note you make here isn\'t read.' })
+    new Setting(el).setName('Advanced').setHeading()
     new Setting(el).setName('Bridge AI\'s data folder').setDesc(`Only if Bridge AI keeps its data somewhere else (BRIDGE_HOME). The plugin reads obsidian-sync.json there, and nothing else. Empty: ${DATA}.`)
       .addText((t) => t.setPlaceholder(DATA).setValue(s.dataFolder).onChange(async (v) => { s.dataFolder = v.trim(); await save() }))
   }

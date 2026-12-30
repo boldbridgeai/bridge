@@ -202,3 +202,88 @@ export async function keptName(file, taken) {
 }
 // Your version, as the copy kept: marked bridge_kept, so it's never taken for the meeting's note.
 export const asKept = (text, day) => mark(text, [['bridge_kept', day], ['bridge_update', null]]) || text
+
+// ---------- Where a note goes ----------
+// In your vault (Bridge AI Sync, and Bridge AI's own writing while Obsidian is closed): a folder for
+// the meeting notes, one for the transcripts, one for dictations and one for project memory, with
+// subfolders and file names either as Bridge AI's Save notes settings have them or picked in the
+// plugin (own). Paths have / between folders and none that's hidden (a dot first): Obsidian doesn't
+// see those, so a note in one would be written again at each sync.
+export const LAYOUT = {
+  folder: 'Bridge AI', transcriptFolder: '', dictationsFolder: '', memoryFolder: '',
+  own: false, noteSub: '{year}/{month}/{day}', noteName: '{title}-summary', transcriptSub: '{year}/{month}/{day}', transcriptName: '{title}-transcript',
+  what: 'both',
+}
+export const vaultPath = (...parts) => parts.flatMap((p) => String(p ?? '').split(/[\\/]+/)).map((x) => x.trim().replace(/^[.\s]+/, '')).filter(Boolean).join('/')
+// Settings as they're used: every part there, folders cleaned, what isn't known as it starts out.
+export function layoutOf(s = {}) {
+  const str = (k) => (typeof s?.[k] === 'string' ? s[k].slice(0, 300) : LAYOUT[k])
+  return {
+    folder: vaultPath(str('folder')) || LAYOUT.folder, transcriptFolder: vaultPath(str('transcriptFolder')), dictationsFolder: vaultPath(str('dictationsFolder')), memoryFolder: vaultPath(str('memoryFolder')),
+    own: s?.own === true, noteSub: str('noteSub'), noteName: str('noteName').trim() || LAYOUT.noteName, transcriptSub: str('transcriptSub'), transcriptName: str('transcriptName').trim() || LAYOUT.transcriptName,
+    what: ['both', 'note', 'transcript'].includes(s?.what) ? s.what : 'both',
+  }
+}
+// The folder a kind of note goes in: note, transcript, dictations or memory.
+export function folderFor(layout, kind) {
+  const l = layoutOf(layout)
+  if (kind === 'transcript') return l.transcriptFolder || l.folder
+  if (kind === 'dictations') return l.dictationsFolder || `${l.folder}/Dictations`
+  if (kind === 'memory') return l.memoryFolder || `${l.folder}/Memory`
+  return l.folder
+}
+// A pattern filled in for a meeting, by its date here: {title} {date} {time} {year} {month} {day}
+// {quarter}. One it doesn't know stays as written, so a typo shows. A name loses what a file name
+// can't have and what breaks a link in Obsidian (# ^ [ ] |).
+const nameSafe = (s) => String(s ?? '').replace(/[\\/:*?"<>|#^[\]\p{Cc}]/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 120).trim()
+function filled(pattern, { title, startedAt }, dir) {
+  const at = new Date(startedAt)
+  const p2 = (n) => String(n).padStart(2, '0')
+  const [y, m, d] = [String(at.getFullYear()), p2(at.getMonth() + 1), p2(at.getDate())]
+  const v = { title: nameSafe(title) || 'Untitled', date: `${y}-${m}-${d}`, time: `${p2(at.getHours())}-${p2(at.getMinutes())}`, year: y, month: m, day: d, quarter: `Q${Math.floor(at.getMonth() / 3) + 1}` }
+  const out = String(pattern ?? '').replace(/\{(\w+)\}/g, (x, k) => (Object.hasOwn(v, k) ? v[k] : x))
+  return dir ? out.split(/[\\/]+/).map(nameSafe).filter(Boolean).join('/') : nameSafe(out)
+}
+// The path of a new note. x: the meeting's { title, startedAt } and the { sub, name } Bridge AI
+// gives it; for dictations and memory, sub starts with the folder Bridge AI calls it (Dictations,
+// Memory/People). A transcript that would have its note's own name gets -transcript after it.
+export function notePath(layout, kind, x) {
+  const l = layoutOf(layout)
+  const root = folderFor(l, kind)
+  if (kind === 'dictations' || kind === 'memory') return `${vaultPath(root, ...String(x.sub || '').split('/').slice(1), x.name)}.md`
+  if (!l.own) return `${vaultPath(root, x.sub, x.name)}.md`
+  const at = (k) => vaultPath(folderFor(l, k), filled(l[`${k}Sub`], x, true), filled(l[`${k}Name`], x, false) || 'Untitled')
+  const p = at(kind)
+  return `${kind === 'transcript' && l.what === 'both' && p.toLowerCase() === at('note').toLowerCase() ? `${p}-transcript` : p}.md`
+}
+// The first name not taken: "Weekly sync-summary.md", then "Weekly sync-summary 2.md" (two meetings
+// with one name on one day, or a file of yours there already).
+export async function freePath(want, taken) {
+  if (!(await taken(want))) return want
+  const stem = want.replace(/\.md$/i, '')
+  for (let n = 2; n < 1000; n++) if (!(await taken(`${stem} ${n}.md`))) return `${stem} ${n}.md`
+  return `${stem} ${Date.now()}.md`
+}
+// Only the notes wanted (what), each without its link to the one that isn't written.
+export function wanted(notes, layout) {
+  const { what } = layoutOf(layout)
+  if (what === 'both') return notes
+  const other = what === 'note' ? 'transcript' : 'note'
+  return notes.filter((n) => n.type === what).map((n) => ({
+    ...n, front: n.front && n.front.filter(([k, v]) => !(k === other && String(v).includes(`[[bridge-ai:${other}]]`))),
+    block: String(n.block).split('\n').filter((line) => line.trim() !== `Transcript: [[bridge-ai:${other}]]`).join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+  }))
+}
+// Obsidian moved a note and put right the links to it in this one, which was as Bridge AI left it:
+// it still is, so its mark (bridge_rev) follows.
+export function relinked(text) {
+  const { front, body } = split(text)
+  const known = front == null ? null : valueOf(front, 'bridge_rev')
+  const rev = revOf(parts(body).block)
+  return known && known !== rev ? mark(text, [['bridge_rev', rev]]) : text
+}
+export function asWritten(text) {
+  const { front, body } = split(text)
+  const known = front == null ? null : valueOf(front, 'bridge_rev')
+  return !!known && known === revOf(parts(body).block)
+}
