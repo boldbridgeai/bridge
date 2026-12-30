@@ -124,7 +124,20 @@ class PushNote(val title: String, val body: String, val url: String, val tag: St
     // A button: safe, when it lets nothing happen (a No), so it needs no unlocked phone.
     class Action(val title: String, val token: String, val safe: Boolean)
 
+    // What it says, in parts to draw (NoteActivity.ask), all of it: an agent's question on its first
+    // line, what that's about under it (the command, say), and last, how many more wait on you.
+    class Parts(val ask: String, val about: String, val more: String)
+
     companion object {
+        const val NEEDS_YOU = "needs-you"
+        private val MORE = Regex("1 more waits on you|\\d+ more wait on you") // (server/notify.js alsoWaiting)
+        fun parts(kind: String, body: String): Parts {
+            if (kind != NEEDS_YOU) return Parts(body, "", "")
+            val lines = body.split('\n')
+            val more = lines.last().takeIf { lines.size > 1 && MORE.matches(it) }
+            return Parts(lines[0], lines.subList(1, lines.size - (if (more == null) 0 else 1)).joinToString("\n"), more.orEmpty())
+        }
+
         private const val TITLE = 200
         private const val BODY = 2000
         private const val BUTTON = 60

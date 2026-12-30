@@ -211,13 +211,23 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     // Not over the app while it shows that computer: it's on the screen already.
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
+    // Both finish on the main thread: iOS updates the app's snapshot as they do, and ends an app that calls
+    // from another (Swift's async forms of these do, and a tap that opened the app crashed it).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        Task { let how = await presented(n); await MainActor.run { done(how) } }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        Task { await pressed(r); await MainActor.run { done() } }
+    }
+
+    private func presented(_ n: UNNotification) async -> UNNotificationPresentationOptions {
         let relay = told(n)?.relay
         let here = await MainActor.run { controller?.showing(relay) ?? false }
         return here ? [] : [.banner, .list, .sound]
     }
 
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+    private func pressed(_ r: UNNotificationResponse) async {
         guard let t = told(r.notification) else { return }
         if let b = t.buttons.first(where: { $0.id == r.actionIdentifier }) { return await press(b.token, b.title, title: r.notification.request.content.title, relay: t.relay, url: t.url) }
         guard r.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }

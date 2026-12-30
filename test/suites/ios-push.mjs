@@ -113,6 +113,7 @@ const cutShort = async (to, most) => {
 }
 
 ok(/super\.viewDidLoad\(\)\n\s*defer \{ PushCenter\.shared\.controller = self \}/.test(read(IOS, 'BridgeAI', 'WebViewController.swift')), 'however the app opens, a notification finds its page')
+ok(!/func userNotificationCenter\([^{]*\) async/.test(code(IOS, 'BridgeAI', 'PushCenter.swift')) && (code(IOS, 'BridgeAI', 'PushCenter.swift').match(/await MainActor\.run \{ done\(/g) || []).length === 2, 'a tap is finished on the main thread (iOS ends an app that does it on another)')
 
 try {
   const v = JSON.parse(read(TEST, 'fixtures', 'push-vectors.json'))

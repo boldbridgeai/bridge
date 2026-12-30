@@ -67,8 +67,11 @@ the same JSON a browser gets:
   which answers `{ ok, said?, answered?, url? }`: ok, say so briefly ("Answered: Yes", or `said`);
   else open the app at `url`. It works once, for ten minutes, while the agent still asks that. One
   that isn't `safe` lets something happen, so the phone has to be unlocked for it.
+  On Android it first opens a sheet with all of the notification's words, the button again and Cancel, since a
+  pop-up shows one line; only a press there sends the token.
 - With the app open in front, showing that computer: nothing (it's on the screen already).
-- One that can't be opened: Android shows nothing. An iPhone, which can't hold a message back, says "Open
+- One that can't be opened: Android shows nothing, unless one of its own keys can't be read; then it says the
+  same as the iPhone, quietly, and makes new keys the next time Bridge AI opens on that computer. An iPhone, which can't hold a message back, says "Open
   Bridge AI to see what's new", never the words it came with, and without a sound. Where a tap goes and what a button does come only from what was opened.
 - A button whose answer was on its way when the connection dropped: it may or may not have been answered,
   and it says so.
