@@ -343,19 +343,23 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
 
   // Read just as its agent draws it again: looked at once more before an answer is turned down. Nothing is
   // typed but where a look has the very question, and the very words.
-  const during = async (...looks) => {
+  const waited = async (seqs, ...looks) => {
     const q = notify.question(first)
-    const left = [...looks]
+    const left = [...looks], waits = [...seqs]
     const was = typed
-    notify.useRuntime({ read: async () => (typed > was ? '' : left.length > 1 ? left.shift() : left[0]), input: async () => { typed++ }, fleet: async () => ({ agents: [a] }) })
+    notify.useRuntime({ read: async () => (typed > was ? '' : left.length > 1 ? left.shift() : left[0]), input: async () => { typed++ }, fleet: async () => ({ agents: [{ ...a, ...(waits.length > 1 ? waits.shift() : waits[0]) }] }) })
     const r = await notify.pick('y1', { seq: 1, qid: q.id, n: '1', shown: q.whole })
     return { ok: r.ok, why: r.why, typed: typed - was }
   }
+  const during = (...looks) => waited([{}], ...looks)
   const half = first.split('\r\n').slice(0, 5).join('\r\n')
   const kept = [await during(half, first), await during(others[0], first)]
   ok(kept.every((r) => r.ok === true && r.typed === 1), 'read while it was being drawn again, the same question still takes its answer, once', kept)
   const went = [await during(half), await during(others[0]), await during(others[0], others[1])]
   ok(went.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'and one that really is another takes none', went)
+  const later = [await waited([{}, { seq: 3 }], half, first), await waited([{}, { status: 'working' }], half, first)]
+  ok(later.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'nor the very same question asked again in a new wait by the second look, or one it no longer waits on', later)
+
   notify.useRuntime(null)
 }
 

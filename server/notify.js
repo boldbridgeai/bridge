@@ -239,14 +239,25 @@ export function pick(paneId, o, { all = false } = {}) {
 }
 async function typeIt(paneId, { seq, qid, n, shown: had }, all) {
   if (!rt) return { ok: false, why: 'changed', what: 'gone' }
-  const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
-  if (!a || a.status !== 'blocked' || (seq != null && a.seq !== seq)) return { ok: false, why: 'changed', what: !a ? 'gone' : a.status !== 'blocked' ? a.status : 'another wait' }
+  // Whether it still waits as it did: what it does now, if not.
+  const since = async () => {
+    const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
+    return !a ? 'gone' : a.status !== 'blocked' ? a.status : seq != null && a.seq !== seq ? 'another wait' : null
+  }
+  const over = (what) => ({ ok: false, why: 'changed', what })
+  let now = await since()
+  if (now) return over(now)
   // (Read as its agent draws it again, it's another text for an instant: looked at once more before it's
-  // turned down. It's typed only where a look has the very question it's for, all the same.)
+  // turned down, in the same wait. It's typed only where a look has the very question it's for, all the same.)
   const look = async () => { const q = question(await askRead(rt, paneId, { fresh: true })); return { q, o: q?.id === qid && q.simple?.find((x) => x.n === n) } }
   const shows = ({ q, o }) => !!o && (!q.may || !!o.no || all || had === q.whole)
   let at = await look()
-  if (!shows(at)) { await new Promise((r) => setTimeout(r, REDRAW_MS)); at = await look() }
+  if (!shows(at)) {
+    await new Promise((r) => setTimeout(r, REDRAW_MS))
+    now = await since()
+    if (now) return over(now)
+    at = await look()
+  }
   const { q, o } = at
   if (!o) return { ok: false, why: 'changed', what: q?.id !== qid ? 'another question' : 'no such answer' }
   if (!shows(at)) return { ok: false, why: 'open', message: 'Open it to answer.' }
