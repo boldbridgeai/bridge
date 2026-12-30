@@ -36,6 +36,9 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                 if await allowed() == .notDetermined { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
                 guard await allowed() == .authorized else { return await state(nil) }
                 return await state(try await make(server, relay, name, host))
+            case "renew": // (the notification service stopped taking the address: another)
+                guard await allowed() == .authorized, PushKeys.all().contains(where: { $0.relay == relay }) else { return await state(nil) }
+                return await state(try await make(server, relay, name, host, again: true))
             case "off":
                 var keys = PushKeys.all()
                 keys.removeAll { $0.relay == relay }
@@ -71,13 +74,15 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
 
     // This phone's key for that computer, and an address for it at Bridge AI's notification service.
     @MainActor
-    private func make(_ server: String, _ relay: String, _ name: String?, _ host: String) async throws -> PushKey {
+    private func make(_ server: String, _ relay: String, _ name: String?, _ host: String, again: Bool = false) async throws -> PushKey {
         guard Data(base64url: server)?.count == 65 else { throw Said("Your computer's key didn't come through. Try again.") }
         let apple = try await appleToken()
         var keys = PushKeys.all()
         var k = keys.first(where: { $0.relay == relay && $0.server == server }) ?? .new(relay: relay, name: name, server: server, host: host)
-        if k.endpoint == nil || k.token != apple { (k.endpoint, k.max) = try await address(apple, server); k.token = apple }
+        if again || k.endpoint == nil || k.token != apple { (k.endpoint, k.max) = try await address(apple, server); k.token = apple }
         k.name = name
+        // (Let go of while this waited: no key for it stays behind.)
+        guard Keychain.computers().contains(where: { $0["relay"] as? String == relay && ($0["pairing"] as? [String: Any])?["hostKey"] as? String == host }) else { throw Said("This iPhone isn't paired with that computer any more.") }
         keys = PushKeys.all().filter { $0.relay != relay } + [k]
         guard PushKeys.save(keys) else { throw Said("The iPhone's Keychain didn't take the key. Restart the iPhone, then try again.") }
         return k
@@ -151,8 +156,9 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
 
     // ---------- the computers changed ----------
     // One let go of takes its key with it; one that moved to another relay (the same computer, by its own
-    // key) keeps it there. With none left, Apple is told this phone wants no more.
-    func follow(_ computers: [[String: Any]]) {
+    // key) keeps it there. With none left, Apple is told this phone wants no more. was: the computers
+    // before, so one let go of is told to stop, if it's there to hear it.
+    func follow(_ computers: [[String: Any]], was: [[String: Any]]) {
         let now = PushKeys.all()
         guard !now.isEmpty else { return }
         let next: [PushKey] = now.compactMap { k in
@@ -164,6 +170,14 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             return k
         }
         if next != now { keep(next) }
+        for k in now where !next.contains(where: { $0.server == k.server && $0.host == k.host }) {
+            guard let endpoint = k.endpoint, let pairing = was.first(where: { $0["relay"] as? String == k.relay })?["pairing"] as? [String: Any] else { continue }
+            let task = UIApplication.shared.beginBackgroundTask()
+            Task { @MainActor in
+                _ = try? await ComputerLink.request(relay: k.relay, pairing: pairing, method: "POST", path: "/api/push/unsubscribe", json: ["endpoint": endpoint])
+                UIApplication.shared.endBackgroundTask(task)
+            }
+        }
     }
 
     private func keep(_ keys: [PushKey]) {
@@ -172,40 +186,51 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     // ---------- shown, tapped, answered ----------
+    // What it's about, as the computer sealed it: opened again here, so nothing that came around the seal
+    // says where a tap goes. This phone's own (say) are as it made them.
+    private struct Told { let relay: String; let url: String; let buttons: [PushNote.Button] }
+    private func told(_ n: UNNotification) -> Told? {
+        let info = n.request.content.userInfo
+        guard n.request.trigger is UNPushNotificationTrigger else { return (info["relay"] as? String).map { Told(relay: $0, url: info["url"] as? String ?? "/", buttons: []) } }
+        guard let sealed = (info["b"] as? String).flatMap({ Data(base64url: $0) }), let (note, from) = PushKeys.open(sealed) else { return nil }
+        return Told(relay: from.relay, url: note.url, buttons: note.buttons)
+    }
+
     // Not over the app while it shows that computer: it's on the screen already.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
-        let relay = n.request.content.userInfo["relay"] as? String
+        let relay = told(n)?.relay
         let here = await MainActor.run { controller?.showing(relay) ?? false }
         return here ? [] : [.banner, .list, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let info = r.notification.request.content.userInfo
-        let relay = info["relay"] as? String ?? ""
-        let url = info["url"] as? String ?? "/"
-        if let token = (info["tokens"] as? [String: String])?[r.actionIdentifier] {
-            let title = r.notification.request.content.title
-            return await press(token, (info["titles"] as? [String: String])?[r.actionIdentifier], title: title, relay: relay, url: url)
-        }
+        guard let t = told(r.notification) else { return }
+        if let b = t.buttons.first(where: { $0.id == r.actionIdentifier }) { return await press(b.token, b.title, title: r.notification.request.content.title, relay: t.relay, url: t.url) }
         guard r.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        await MainActor.run { if let controller { controller.openNote(relay, url) } else { waiting = (relay, url) } }
+        await MainActor.run { if let controller { controller.openNote(t.relay, t.url) } else { waiting = (t.relay, t.url) } }
     }
 
     // A button, pressed on the iPhone or the Apple Watch: its token goes to the computer over the encrypted
     // link, which types the answer only if the agent still asks that. iOS gives the app about 30 seconds.
-    private func press(_ token: String, _ pressed: String?, title: String, relay: String, url: String) async {
+    private func press(_ token: String, _ pressed: String, title: String, relay: String, url: String) async {
         let task = await MainActor.run { UIApplication.shared.beginBackgroundTask() }
         defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(task) } }
         guard let pairing = Keychain.computers().first(where: { $0["relay"] as? String == relay })?["pairing"] as? [String: Any] else { return }
         do {
             let (status, body) = try await ComputerLink.request(relay: relay, pairing: pairing, method: "POST", path: "/api/notify/answer", json: ["token": token])
             let m = status == 200 ? (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] : nil
-            if m?["ok"] as? Bool == true { return await say(title, (m?["said"] as? String).map { String($0.prefix(200)) } ?? "Answered\(pressed.map { ": \($0)" } ?? "")", relay, url, brief: true) }
+            if m?["ok"] as? Bool == true { return await say(title, (m?["said"] as? String).map { String($0.prefix(200)) } ?? "Answered: \(pressed)", relay, url, brief: true) }
             let why = ["expired": "That was more than 10 minutes ago.", "used": "It was answered already.", "changed": "It isn't asking that any more."][m?["why"] as? String ?? ""]
             let to = (m?["url"] as? String).flatMap { PushNote.isPlace($0) ? $0 : nil } ?? url
             await say(title, "\(why ?? "That didn't go through.") Open Bridge AI to see.", relay, to)
         } catch {
-            await say(title, error as? ComputerLink.Failure == .offline ? "Your computer is offline, so nothing was answered." : "Couldn't reach your computer, so nothing was answered. Open Bridge AI to answer.", relay, url)
+            let said: String
+            switch error as? ComputerLink.Failure {
+            case .offline: said = "Your computer is offline, so nothing was answered."
+            case .unsure: said = "The connection dropped, so it may or may not have been answered. Open Bridge AI to see."
+            default: said = "Couldn't reach your computer, so nothing was answered. Open Bridge AI to answer."
+            }
+            await say(title, said, relay, url)
         }
     }
 

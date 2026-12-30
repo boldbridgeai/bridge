@@ -51,10 +51,15 @@ export function subscribe(sub, label, here = false, device = null) {
   // its last, and it was turned on when that was.
   const was = d.devices.find((x) => x.sub.endpoint === sub.endpoint || (max && device && x.sub.max && x.device === device))
   d.devices = d.devices.filter((x) => x.sub.endpoint !== sub.endpoint && x !== was)
+  if (d.again) d.again = d.again.filter((x) => x.id !== id && !(max && device && x.device === device))
   d.devices.push({ id, label: String(label || 'Device').slice(0, 60), here: !!here, ...(device ? { device: String(device).slice(0, 40) } : {}), addedAt: (max && was?.addedAt) || new Date().toISOString(), ...(max && was?.lastOk ? { lastOk: was.lastOk } : {}), sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, ...(max ? { max } : {}) } })
   write(d)
   return { id }
 }
+
+// Whether that address, of this paired device's, was let go because the service no longer took it, not
+// because someone turned it off or removed it: the app makes another.
+export const mayRenew = (id, device) => !!device && (read().again || []).some((x) => x.id === id && x.device === device)
 
 // Whether a paired device has turned notifications on through it (Sign on Phone can wake it).
 export const hasDevice = (device) => !!device && (read().devices || []).some((x) => x.device === device)
@@ -65,7 +70,8 @@ export function forgetDevice(device) {
   const d = state()
   const before = d.devices.length
   d.devices = d.devices.filter((x) => x.device !== device)
-  if (d.devices.length !== before) write(d)
+  const again = (d.again || []).filter((x) => x.device !== device)
+  if (d.devices.length !== before || again.length !== (d.again || []).length) write({ ...d, again })
   return { removed: before - d.devices.length }
 }
 
@@ -115,26 +121,35 @@ export const channel = {
     const opts = { vapidDetails: { subject: 'https://github.com/boldbridgeai/bridge', publicKey: d.keys.publicKey, privateKey: d.keys.privateKey }, TTL: 60 * 60, urgency: note.kind === 'needs-you' ? 'high' : 'normal' }
     const msg = { title: note.title, body: note.body, url: note.url || '/', tag: note.tag, kind: note.kind, actions: note.actions?.length ? note.actions : undefined, silent: note.silent || undefined }
     let sent = 0
-    const gone = []
+    const gone = new Set()
+    const reached = new Map() // address -> when
     await Promise.all(d.devices.filter((dev) => (!note.onlyHere || isHere(dev)) && !skipped(note, dev) && !(dev.device && out(dev.device))).map(async (dev) => {
       const payload = JSON.stringify(fit(msg, dev.sub.max))
       if (process.env.BRIDGE_TEST_PUSH) {
         fs.appendFileSync(process.env.BRIDGE_TEST_PUSH, `${JSON.stringify({ to: dev.label, device: dev.device || null, here: isHere(dev), note: JSON.parse(payload) })}\n`)
-        dev.lastOk = new Date().toISOString()
+        reached.set(dev.sub.endpoint, new Date().toISOString())
         sent++
         return
       }
       try {
         await webpush.sendNotification(dev.sub, payload, { ...opts, topic: topicOf(dev, note.tag) })
-        dev.lastOk = new Date().toISOString()
+        reached.set(dev.sub.endpoint, new Date().toISOString())
         sent++
       } catch (e) {
         // 404/410: the device unsubscribed or the app was removed; forget it.
-        if (e.statusCode === 404 || e.statusCode === 410) gone.push(dev.id)
+        if (e.statusCode === 404 || e.statusCode === 410) gone.add(dev.sub.endpoint)
       }
     }))
-    d.devices = d.devices.filter((x) => !gone.includes(x.id))
-    write(d)
-    return { sent, removed: gone.length }
+    // As it is now, not as it was before they went: one removed meanwhile stays removed, and one turned
+    // on meanwhile stays on.
+    const now = state()
+    for (const x of now.devices) if (reached.has(x.sub.endpoint)) x.lastOk = reached.get(x.sub.endpoint)
+    const left = now.devices.filter((x) => gone.has(x.sub.endpoint))
+    now.devices = now.devices.filter((x) => !gone.has(x.sub.endpoint))
+    // A phone app's address the service no longer takes (its key changed, say): the app may make another.
+    const again = left.filter((x) => x.sub.max && x.device).map(({ id, device }) => ({ id, device }))
+    if (again.length) now.again = [...(now.again || []), ...again].slice(-20)
+    write(now)
+    return { sent, removed: left.length }
   },
 }

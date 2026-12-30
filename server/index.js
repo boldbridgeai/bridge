@@ -639,7 +639,7 @@ function screenAsker(req) {
 // ...and nothing else of this computer's for one not let in, from the first thing it asks (letin.js),
 // nor its notifications.
 const letIn = makeLetIn({ shutFor: (id, via) => remote.shutFor(id, via), turnedAway: (id) => remote.turnedAway(id), deviceOf: (id) => relay.deviceOf(id), versionOf: (id) => machines.ofDevice(relay.deviceOf(id))?.version || null, thisName: () => relay.thisName(), ui: () => UI_DIR })
-push.keepOut((id) => !remote.admits(id))
+push.keepOut((id) => !relay.deviceOf(id) || !remote.admits(id))
 // A device of this computer's going on through it to another's screen: this computer's own list and lockout first.
 machines.usePassCheck((asker) => remote.mayPass(asker.id))
 // The areas a failed answer is counted in when it has no cause of its own (failures.js), by its way in.
@@ -7156,6 +7156,7 @@ setInterval(() => { if (notify.active()) quota().then((q) => notify.onQuota(q, c
 
 app.get('/api/push/key', wrap(() => ({ publicKey: push.publicKey() })))
 app.get('/api/push/devices', wrap(() => push.devices()))
+app.get('/api/push/renew', wrap((req) => ({ renew: push.mayRenew(String(req.query.id || ''), req.headers['x-bridge-relay'] || null) })))
 // (Through a paired phone or computer: which one, so removing it stops its notifications.)
 app.post('/api/push/subscribe', wrap((req) => push.subscribe(req.body?.subscription, req.body?.label, fromHere(req), req.headers['x-bridge-relay'] || null)))
 app.post('/api/push/unsubscribe', wrap((req) => push.unsubscribe(req.body || {})))
@@ -7948,14 +7949,14 @@ app.get('/api/remote/preview-check', async (req, res) => {
 })
 // An ask reaches your phones too, so you can allow it from there. Its six digits stay in Bridge AI
 // (a notification goes through Apple's or Google's servers, and shows on a locked screen).
-relay.whenAsked((a) => notify.send({ kind: 'machine', title: `${a.name} asks to link`, body: 'Open Bridge AI to check the six digits on both devices, then allow it.', url: '/#settings/machines', tag: `machine-ask-${a.id}` }).catch(() => {}))
+relay.whenAsked((a) => notify.send({ kind: 'machine', title: `${a.name} asks to link`, body: 'Open Bridge AI to check the six digits on both devices, then allow it.', url: '/?settings=machines', tag: `machine-ask-${a.id}` }).catch(() => {}))
 // One paired once Remote Access had a guardrail starts not let in (remote.js): it says how to let it in.
 relay.whenPaired((d) => {
   if (d.kind !== 'computer') counts.first('phone').catch(() => {})
   const out = !remote.admits(d.id)
   // (One that came through another of your computers, with the code it handed it: said which.)
   const via = d.through ? relay.deviceOf(d.through.id)?.name || 'another of your computers' : null
-  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : d.askedBy === 'program' ? `It paired with a code a terminal or a program on ${relay.thisName()} asked for. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
+  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : d.askedBy === 'program' ? `It paired with a code a terminal or a program on ${relay.thisName()} asked for. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/?settings=machines', tag: `paired-${d.id}` }).catch(() => {})
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
@@ -8611,7 +8612,7 @@ app.post('/api/account/offer', wrap(async (req) => {
   if (!machines.ofDevice(it)) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
   const by = it.name || 'Another of your computers'
   const r = await account.redeem({ grant: req.body?.grant, by })
-  if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/#settings/account', tag: 'account-followed' }).catch(() => {})
+  if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/?settings=account', tag: 'account-followed' }).catch(() => {})
   return r
 }))
 

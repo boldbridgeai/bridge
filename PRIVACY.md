@@ -1458,7 +1458,9 @@ through a small service of Bold Bridge's, `push.boldbridge.ai`, which hands it t
   and only for messages from that computer.
 - **What they do see**: that a notification is on its way to your phone, when, about how big it is,
   whether it's urgent, and a label only your computer and phone could make, so that a newer one replaces
-  an older one. The service sees your computer's IP address as it connects, as any website does.
+  an older one. The service sees your computer's IP address as it connects, as any website does, and
+  counts by it for a minute so nobody can flood it. It writes no logs; Cloudflare, which runs it, may keep
+  its own counts of requests for a while.
 - **On the phone**: the keys stay on it, out of backups. A notification shows on your lock screen as any
   app's does; your phone's own settings hide its words while it's locked. An answer you press goes
   end-to-end encrypted to your computer.

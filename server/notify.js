@@ -16,7 +16,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { askRead } from './askread.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
-import { parseScreen, markOf, lets, leftOut } from '../src/components/questionParse.js'
+import { parseScreen, markOf, lets, leftOut, turnsDown } from '../src/components/questionParse.js'
 import { shown, hasUnseen } from '../shared/unseen.js'
 
 const channels = new Set()
@@ -86,7 +86,9 @@ const yesNo = (label) => {
   const l = tidy(label).replace(/\s*\((?:[a-z]|esc|enter|shift\+tab)\)$/i, '')
   // "No, and tell Claude what to do differently (esc)": No. A Yes that does more than say yes says so
   // ("Yes, and auto-accept edits"); "Yes, proceed" doesn't.
-  return /^yes\b/i.test(l) && !/^yes(?:, proceed)?$/i.test(l) ? l : l.split(/[,(]/)[0].trim()
+  if (/^yes\b/i.test(l)) return /^yes(?:, proceed)?$/i.test(l) ? 'Yes' : l
+  // And a No that does more than say no says so too ("No, run it without the sandbox").
+  return /^no\b/i.test(l) && !turnsDown({}, { label: l }) ? l : l.split(/[,(]/)[0].trim()
 }
 // A plain No, which lets nothing happen: not "No sandbox", nor "Don't ask again".
 const isNo = (title) => /^(?:no|deny|cancel|reject|decline)$/i.test(String(title || '').trim())

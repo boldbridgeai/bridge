@@ -7,7 +7,8 @@ import Foundation
 // time; the relay passes on bytes it can't read. Only to a computer this phone is paired with: a
 // welcome that isn't from its key ends it.
 final class ComputerLink {
-    enum Failure: Error, Equatable { case notPaired, offline, refused, unreachable, badAnswer }
+    // unsure: it was on its way when the link ended, so it may have been done.
+    enum Failure: Error, Equatable { case notPaired, offline, refused, unreachable, badAnswer, unsure }
 
     private enum Kind { static let req: UInt8 = 1, body: UInt8 = 2, end: UInt8 = 3, head: UInt8 = 4, err: UInt8 = 5, gone: UInt8 = 15, move: UInt8 = 16 }
     private static let chunk = 192 * 1024
@@ -18,6 +19,7 @@ final class ComputerLink {
     private var receive: SymmetricKey?
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
+    private var stream: UInt32 = 0 // one for each request
 
     private init(_ socket: URLSessionWebSocketTask) { self.socket = socket }
 
@@ -25,6 +27,36 @@ final class ComputerLink {
     // ({ device: { priv, pub }, hostKey }). onPart: each piece of the answer as it comes.
     static func request(relay: String, pairing: [String: Any], method: String, path: String, json: Any? = nil, body: Data? = nil, type: String = "application/json",
                         within seconds: Double = 20, onPart: ((Data) -> Void)? = nil) async throws -> (status: Int, body: Data) {
+        let out = try body ?? json.map { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+        let link = try make(relay, pairing)
+        defer { link.close() }
+        do {
+            return try await link.within(seconds) {
+                try await link.shake()
+                return try await link.ask(method, path, out, type, onPart)
+            }
+        } catch { throw link.ended(error) }
+    }
+
+    // How it ended, as far as this phone can tell: only the computer's own word (refused, sealed like the
+    // rest) says that something on its way wasn't done. The relay's, or a silence, doesn't.
+    private var asked = false
+    func ended(_ e: Error) -> Error { asked && (e as? Failure) != .refused ? Failure.unsure : e }
+
+    // One to ask several things of, one after another (ComputerLine).
+    static func open(relay: String, pairing: [String: Any], within seconds: Double = 10) async throws -> ComputerLink {
+        let link = try make(relay, pairing)
+        do { try await link.within(seconds) { try await link.shake() } } catch { link.close(); throw error }
+        return link
+    }
+    func ask(_ method: String, _ path: String, body: Data?, type: String, within seconds: Double) async throws -> (status: Int, body: Data) {
+        try await within(seconds) { try await self.ask(method, path, body, type, nil) }
+    }
+    func close() { socket.cancel(with: .normalClosure, reason: nil); session?.invalidateAndCancel() }
+
+    private var session: URLSession?
+    private var keys: (mine: P256.KeyAgreement.PrivateKey, host: Data)?
+    private static func make(_ relay: String, _ pairing: [String: Any]) throws -> ComputerLink {
         guard let device = (pairing["device"] as? [String: Any])?["priv"] as? [String: Any], let d = (device["d"] as? String).flatMap({ Data(base64url: $0) }),
               let mine = try? P256.KeyAgreement.PrivateKey(rawRepresentation: d),
               let host = (pairing["hostKey"] as? String).flatMap({ Data(base64url: $0) }),
@@ -33,23 +65,25 @@ final class ComputerLink {
         url.path = "/_relay/link"
         guard let address = url.url else { throw Failure.notPaired }
         let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
         let socket = session.webSocketTask(with: address)
         socket.maximumMessageSize = 1024 * 1024
         socket.resume()
         let link = ComputerLink(socket)
-        let out = try body ?? json.map { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
-        return try await withThrowingTaskGroup(of: (status: Int, body: Data).self) { group in
-            group.addTask {
-                try await link.shake(mine, host)
-                return try await link.ask(method, path, out, type, onPart)
-            }
+        link.session = session
+        link.keys = (mine, host)
+        return link
+    }
+
+    // Past that long, the link is over.
+    private func within<T>(_ seconds: Double, _ work: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work() }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                socket.cancel(with: .goingAway, reason: nil)
+                self.socket.cancel(with: .goingAway, reason: nil)
                 throw Failure.unreachable
             }
-            defer { group.cancelAll(); socket.cancel(with: .normalClosure, reason: nil) }
+            defer { group.cancelAll() }
             return try await group.next()!
         }
     }
@@ -78,7 +112,8 @@ final class ComputerLink {
     }
 
     // ---------- the handshake ----------
-    private func shake(_ device: P256.KeyAgreement.PrivateKey, _ host: Data) async throws {
+    private func shake() async throws {
+        guard let (device, host) = keys.map({ ($0.mine, $0.host) }) else { throw Failure.notPaired }
         // The relay says first whether the computer's there.
         guard case .there = try await next() else { throw Failure.badAnswer }
         let eph = P256.KeyAgreement.PrivateKey()
@@ -113,7 +148,7 @@ final class ComputerLink {
 
     private func seal(_ kind: UInt8, _ body: Data) async throws {
         guard let send else { throw Failure.refused }
-        let record = Data([kind, 0, 0, 0, 1]) + body // (one request to a link: its stream is 1)
+        let record = Data([kind]) + withUnsafeBytes(of: stream.bigEndian) { Data($0) } + body
         let box = try AES.GCM.seal(record, using: send, nonce: Self.nonce(sent))
         sent += 1
         try await put(Data([1]) + box.ciphertext + box.tag)
@@ -129,6 +164,8 @@ final class ComputerLink {
 
     // ---------- the request ----------
     private func ask(_ method: String, _ path: String, _ body: Data?, _ type: String, _ onPart: ((Data) -> Void)?) async throws -> (status: Int, body: Data) {
+        stream += 1
+        asked = true
         try await seal(Kind.req, try JSONSerialization.data(withJSONObject: ["m": method, "u": path, "h": body == nil ? [] : [["content-type", type]], "body": body != nil] as [String: Any]))
         if let body {
             var at = 0
@@ -144,7 +181,7 @@ final class ComputerLink {
         while true {
             let r = try open(try await bytes())
             if r.kind == Kind.gone || r.kind == Kind.move { throw Failure.refused } // (the page hears it too, and says so)
-            guard r.stream == 1 else { continue }
+            guard r.stream == stream else { continue }
             switch r.kind {
             case Kind.head: status = ((try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any])?["s"] as? Int ?? 0
             case Kind.body:
@@ -156,4 +193,40 @@ final class ComputerLink {
             }
         }
     }
+}
+
+// One link to a computer, kept a little while for asks that follow each other (the Watch's), each in its
+// turn. One that dropped meanwhile is made again, and the ask made again on it; for one that mustn't be
+// done twice (once), a new link from the start.
+actor ComputerLine {
+    private var link: ComputerLink?
+    private var to = ""
+    private var last: Task<Void, Never>?
+    private var closing: Task<Void, Never>?
+
+    func request(relay: String, pairing: [String: Any], method: String, path: String, json: Any? = nil, body: Data? = nil, type: String = "application/json", once: Bool = false, within seconds: Double = 20) async throws -> (status: Int, body: Data) {
+        let out = try body ?? json.map { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+        let before = last
+        let mine = Task { () throws -> (status: Int, body: Data) in
+            await before?.value
+            return try await self.turn(relay, pairing, method, path, out, type, once, seconds)
+        }
+        last = Task { _ = try? await mine.value }
+        return try await mine.value
+    }
+
+    private func turn(_ relay: String, _ pairing: [String: Any], _ method: String, _ path: String, _ body: Data?, _ type: String, _ once: Bool, _ seconds: Double) async throws -> (status: Int, body: Data) {
+        closing?.cancel()
+        defer { closing = Task { try? await Task.sleep(nanoseconds: 20_000_000_000); if !Task.isCancelled { self.shut() } } }
+        if once || to != relay { shut() }
+        if let link {
+            do { return try await link.ask(method, path, body: body, type: type, within: seconds) } catch { shut() }
+        }
+        let fresh = try await ComputerLink.open(relay: relay, pairing: pairing)
+        link = fresh
+        to = relay
+        do { return try await fresh.ask(method, path, body: body, type: type, within: seconds) } catch { shut(); throw once ? fresh.ended(error) : error }
+    }
+
+    private func shut() { link?.close(); link = nil }
 }

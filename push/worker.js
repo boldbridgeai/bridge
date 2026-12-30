@@ -120,7 +120,8 @@ async function toApple(env, a, sealed, { ttl, urgent, topic }) {
   const why = await r.json().then((j) => j.reason, () => '')
   if (r.status === 410 || ['BadDeviceToken', 'DeviceTokenNotForTopic', 'Unregistered', 'ExpiredToken'].includes(why)) return 410
   if (r.status === 413 || r.status === 429) return r.status
-  if (r.status === 403) apple = null // (its token turned away: another next time)
+  // (Its token turned away: another next time, though never within the 20 minutes Apple allows one in.)
+  if (r.status === 403 && apple && Date.now() / 1000 - apple.at > 21 * 60) apple = null
   return 502
 }
 
@@ -163,6 +164,10 @@ const ready = {
 const TOKEN = { ios: /^[0-9a-f]{64,200}$/i, android: /^[\w:.-]{32,1024}$/ }
 const limited = async (limiter, key) => (limiter ? !(await limiter.limit({ key })).success : false)
 const nameOf = async (s) => b64u((await subtle.digest('SHA-256', enc.encode(s))).slice(0, 16))
+// Who's asking, as a name only this Worker could make, so an IP address goes nowhere, not even to the
+// limiter. Many share one (an office, a mobile network), so its limits are wide.
+const from = async (req, env) => nameOf(`${env.PUSH_SECRET}:${req.headers.get('cf-connecting-ip') || ''}`)
+const SLOW = [429, 'Too many at once', { 'Retry-After': '60' }]
 // A body no bigger than it may be, however long it says it is.
 async function bytesOf(req, max) {
   if (Number(req.headers.get('content-length')) > max) return null
@@ -183,6 +188,7 @@ async function bytesOf(req, max) {
 }
 
 async function address(req, env, origin) {
+  if (await limited(env.CALLER_ADDRESSES, await from(req, env))) return no(...SLOW)
   const raw = await bytesOf(req, 4096)
   if (!raw) return no(413, 'Too big')
   let m
@@ -191,18 +197,21 @@ async function address(req, env, origin) {
   if (!Object.hasOwn(TOKEN, String(platform)) || typeof m.token !== 'string' || !TOKEN[platform].test(m.token)) return no(400, 'Not a phone\'s token')
   if (typeof m.key !== 'string' || !(await computerKey(m.key))) return no(400, 'Not a computer\'s key')
   if (!ready[platform](env)) return no(503, 'Notifications aren\'t on for this kind of phone yet')
-  if (await limited(env.ADDRESSES, await nameOf(m.token))) return no(429, 'Too many at once', { 'Retry-After': '60' })
+  if (platform === 'ios' && m.sandbox === true && !env.APNS_SANDBOX) return no(503, 'Builds run from Xcode get no notifications here')
+  if (await limited(env.ADDRESSES, await nameOf(m.token)) || await limited(env.ADDRESSES, await nameOf(m.key))) return no(...SLOW)
   const sealed = await sealAddress(env, { p: platform, t: m.token, k: m.key, ...(platform === 'ios' && m.sandbox === true ? { s: 1 } : {}) })
   return said(200, { endpoint: `${origin}/v1/send/${sealed}`, max: MAX_PLAIN })
 }
 
 async function send(req, env, origin, sealedAddress) {
+  if (await limited(env.CALLER_SENDS, await from(req, env))) return no(...SLOW)
   const a = await openAddress(env, sealedAddress)
   if (!a || !Object.hasOwn(ready, a.p)) return no(410, 'No phone here')
   const bad = await signedBy(req.headers.get('authorization'), a.k, origin)
   if (bad) return no(bad, bad === 403 ? 'Not the computer this address is for' : 'Not signed for this service')
   if ((req.headers.get('content-encoding') || '').toLowerCase() !== 'aes128gcm') return no(415, 'Only sealed messages (aes128gcm)')
-  if (await limited(env.SENDS, await nameOf(a.t))) return no(429, 'Too many at once', { 'Retry-After': '60' })
+  if (await limited(env.SENDS, await nameOf(a.t)) || await limited(env.COMPUTER_SENDS, await nameOf(a.k))) return no(...SLOW)
+  if (a.s && !env.APNS_SANDBOX) return no(410, 'No phone here')
   const body = await bytesOf(req, MAX_SEALED)
   if (!body) return no(413, 'Too big')
   if (body.byteLength < 104) return no(400, 'Not a sealed message')
