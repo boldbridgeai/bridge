@@ -517,8 +517,12 @@ try {
   ok(here.join() === there.join() && /Meetings \d/.test(here[0]), 'the Insights page has the same numbers and parts', { here, there })
   // Back and Forward know it, and a person in it opens in People.
   await p.goBack(); ok(!!(await until(async () => await tabBtn('insights').getAttribute('aria-selected').catch(() => '') === 'true', 10000)), 'Back goes to Meetings at Insights')
+  const step = () => p.evaluate(() => window.history.state?.bridgeNav?.i ?? -1)
+  const before = await step()
   await p.locator('.mt-view .mi-sum [data-section="people"] button.in-row').first().click()
   ok(!!(await until(async () => await tabBtn('people').getAttribute('aria-selected') === 'true' && await p.locator('.mi-person h3').isVisible(), 10000)), 'someone in it opens their page in People')
+  // Their page is a step once it has stayed a moment (src/backForward.js SETTLE): Back goes from there.
+  await until(async () => await step() > before, 5000)
   await p.goBack(); ok(!!(await until(async () => await tabBtn('insights').getAttribute('aria-selected') === 'true', 10000)), 'and Back is Insights again')
   ok(!real(desk.errors).length, 'no page errors', desk.errors)
 
