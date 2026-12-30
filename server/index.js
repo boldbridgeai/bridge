@@ -10357,7 +10357,7 @@ const forgetRuns = (runs, closed = []) => {
 const keptRuns = { sent: (is) => termChat.find(is), closed: () => archive.all() }
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, keepMemory: (bot, item, n) => keepBotMemory(item.text, { bot, of: botsStore.get(bot)?.name || null, item, n, device: null }), told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),

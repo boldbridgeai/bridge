@@ -11,7 +11,8 @@
 //
 // An item: { id, kind: 'bot' | 'channel' | 'person', of (the channel's or person's Slack id), ofName,
 //   text, source: 'remember' | 'edit' | 'asked' | 'owner' | 'import' | 'program', from: { q, conv, person },
-//   private, place: { kind: 'dm' | 'channel', name }, state: 'proposed' | 'kept', at, keptAt, by }
+//   private, place: { kind: 'dm' | 'channel', name }, state: 'proposed' | 'kept', at, keptAt, by,
+//   doubt (it may repeat what someone since forgotten said: yours to look at), looked (you did) }
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomic } from './paths.js'
@@ -23,9 +24,17 @@ const KINDS = ['bot', 'channel', 'person']
 const SOURCES = ['remember', 'edit', 'asked', 'owner', 'import', 'program']
 const clean = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
 
+// Your correction of an answer, as it's remembered; and without what they had asked.
+const REPLY = '”, the answer is: “'
+export const corrected = (question, reply) => `Asked “${question}${REPLY}${reply}”`
+export const replyOf = (text) => { const s = String(text || ''); const i = s.startsWith('Asked “') ? s.lastIndexOf(REPLY) : -1; return i < 0 ? null : s.slice(i + REPLY.length).replace(/”$/, '') }
+const unasked = (x) => ({ ...x, text: corrected('…', replyOf(x.text)), from: null, ...(x.place?.kind === 'dm' ? { place: { ...x.place, name: null } } : {}) })
+// Words of yours: your correction, what you added, or one you've changed.
+export const wrote = (x) => ['edit', 'owner', 'import'].includes(x?.source) || !!x?.editedAt
 // Something it remembers that's about a person, or came from what they said (from; also: others in their
-// words, by id, with the question each came from).
-const theirs = (x, person, also = new Map()) => (x?.kind === 'person' && x.of === String(person)) || String(x?.from?.person?.id ?? '') === String(person) || (!!x?.from?.q && also.get(x.id) === x.from.q)
+// words, by id, with the question each came from. Never one of yours for that: it only may be theirs).
+const isFrom = (x, also) => !!x?.from?.q && also.get(x.id) === x.from.q
+const theirs = (x, person, also = new Map()) => (x?.kind === 'person' && x.of === String(person)) || String(x?.from?.person?.id ?? '') === String(person) || (isFrom(x, also) && !wrote(x))
 
 export function makeMemory(dir) {
   const FILE = path.join(dir, 'memory.json')
@@ -69,10 +78,21 @@ export function makeMemory(dir) {
   function keep(id, by = null) {
     const x = find(id)
     if (!x) throw Object.assign(new Error('That isn\'t in its memory any more'), { status: 404 })
-    if (x.state === 'kept') return { item: x, changed: false }
+    if (x.state === 'kept' && !x.doubt) return { item: x, changed: false }
+    if (x.doubt) { delete x.doubt; x.looked = true }
     Object.assign(x, { state: 'kept', keptAt: new Date().toISOString(), by })
     save()
     return { item: x, changed: true }
+  }
+  // Those that may repeat what someone who asked to be forgotten said (also, as theirs above): not
+  // deleted, as they may not be. Yours to look at: yours stay, and any other is given to no agent until
+  // you keep it. -> how many
+  function doubt(also) {
+    const those = load().items.filter((x) => isFrom(x, also) && !x.looked)
+    const was = those.map((x) => ({ ...x }))
+    for (const x of those) Object.assign(x, { doubt: true }, wrote(x) ? {} : { state: 'proposed' })
+    if (those.length) { try { save() } catch (e) { those.forEach((x, i) => { delete x.doubt; Object.assign(x, was[i]) }); throw e } }
+    return those.length
   }
   function edit(id, text, by = null) {
     const x = find(id)
@@ -108,19 +128,22 @@ export function makeMemory(dir) {
   // One deleted, back where it was (trash.js).
   function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
   // A person's items, all gone (their !forget me): those about them, and what it learned of a channel or
-  // for anywhere from what they said (also: botforget.js). What went.
+  // for anywhere from what they said (also: botforget.js). What went, and where each was.
   function forgetPerson(personId, also) {
     const d = load()
     const was = d.items
     const gone = was.filter((x) => theirs(x, personId, also))
     if (gone.length) { d.items = was.filter((x) => !gone.includes(x)); try { save() } catch (e) { d.items = was; throw e } }
-    return gone
+    return gone.map((x) => ({ x, n: was.indexOf(x) }))
   }
   // What's given with a question: kept items only, the bot's, this channel's and this person's.
   const given = ({ channel = null, person = null } = {}) => load().items.filter((x) => x.state === 'kept' && (x.kind === 'bot' || (x.kind === 'channel' && x.of === channel) || (x.kind === 'person' && x.of === person)))
   const ofPerson = (personId, { kept = true } = {}) => load().items.filter((x) => x.kind === 'person' && x.of === String(personId) && (!kept || x.state === 'kept'))
-  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
+  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, doubt, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
 }
+
+// Of those, your corrections of what it answered them: your own words, to keep for you without theirs.
+export const yourReplies = (gone) => gone.filter(({ x }) => x.kind !== 'person' && x.source === 'edit' && !x.editedAt && replyOf(x.text)).map(({ x, n }) => ({ item: unasked(x), n }))
 
 // Which ones those are, by id: what it remembers, and what you had deleted.
 export const idsOf = (bot, memory, person) => [...memory.list(), ...waiting('botmemory').filter((e) => e.data.bot === bot).map((e) => e.data.item)].filter((x) => theirs(x, person)).map((x) => x.id)
@@ -155,13 +178,13 @@ export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the 
   const item = (b, x) => ({
     scope: `b.${b.id}`, id: x.id, state: 'proposed', type: 'fact', title: clip(x.text, 100), body: x.text, by: 'bot', by_name: b.name,
     created: x.at, source: `bot:${b.id}:${x.from?.conv || 'memory'}`.slice(0, 200), flags: [], private: !!x.private, where: placeOf(x),
-    why: x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : x.source === 'program' ? 'a program on this computer added it' : null,
+    why: x.doubt ? 'it may repeat what someone said before they asked to be forgotten' : x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : x.source === 'program' ? 'a program on this computer added it' : null,
     scopeName: b.name, sourceLabel: 'Bot memory', group: 'bot',
   })
   return {
     list() {
       if (!on()) return []
-      return bots().flatMap((b) => { try { return (memory.list(b.id) || []).filter((x) => x.state === 'proposed').map((x) => item(b, x)) } catch { return [] } })
+      return bots().flatMap((b) => { try { return (memory.list(b.id) || []).filter((x) => x.state === 'proposed' || x.doubt).map((x) => item(b, x)) } catch { return [] } })
     },
     // Kept (with your edit first, when there is one), as Settings › Bots › Memory keeps it.
     keep(scope, id, { edits = null, from } = {}) {

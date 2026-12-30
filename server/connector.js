@@ -93,6 +93,11 @@ export function makeConnector(c, cb, o = {}) {
   if (!r) throw failure(`Bridge AI can't connect to ${COMING[c?.platform] || c?.platform || 'that'} yet`, 'not_supported')
   return r.make(c, cb, o)
 }
+// What a bot does when it's told to (frontdesk.js runCommand), after its name: !status. commandIn: the one
+// a message is, whole, and nothing else in it, or null.
+export const COMMANDS = ['help', 'status', 'mute', 'unmute', 'stop', 'new', 'what do you know about me', 'forget me']
+export const orderIn = (text) => /^\s*!\s*([a-z][a-z ?']*)\s*$/i.exec(String(text || ''))?.[1]?.toLowerCase().replace(/\s+/g, ' ').replace(/[?']/g, '').trim() || null
+export const commandIn = (text) => { const c = orderIn(text); return COMMANDS.includes(c) ? c : null }
 // The errors the desk tries again, later (frontdesk.js TRY_AGAIN has the same).
 export const TRY_AGAIN = new Set(['ratelimited', 'offline', 'http_500', 'http_502', 'http_503', 'http_504', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout'])
 // Reactions by their Slack names (what the desk asks for), as the others write them.

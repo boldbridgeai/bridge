@@ -166,7 +166,7 @@ try {
   // (What only it had, their files, is nowhere at all. Marketing read the rest in the channel.)
   ok(!Object.keys(await goneFrom(['Pennywhistle', 'Wickerwork'])).length, 'nor is what they sent it in any file at all', has(['Pennywhistle', 'Wickerwork']))
   ok(evs('Chief').some((e) => e.type === 'received' && e.ts === s1.ts && /Cobblestone/.test(e.text || '')) && evs('Chief').some((e) => e.type === 'sent' && /Primrose/.test(e.text || '')) && plans(s1.ts).includes('plan.txt') && !plans(q3.ts).includes('plan.txt'), 'and Sam\'s own question, answer and file\'s name stay, though Dana\'s file had the same name', { plans: [plans(s1.ts), plans(q3.ts)] })
-  ok(/Marketing has what you said too, in its own record: say !forget me to it as well\./.test(said) && /with my answers and any files I made\./.test(said) && find('Larkspur').some((f) => f.startsWith(`bots/${ids.Marketing}/`)), 'and they\'re told Marketing has it too, as its record isn\'t Chief\'s to change', said)
+  ok(/Marketing has what you said too, in its own record\. I can't pass this on for you: say !forget me to it yourself\./.test(said) && /with my answers and any files I made\./.test(said) && find('Larkspur').some((f) => f.startsWith(`bots/${ids.Marketing}/`)), 'and they\'re told Marketing has it too, as its record isn\'t Chief\'s to change', said)
   const a = await kit.api(`/bots/${ids.Chief}/activity`)
   ok(a.check?.ok !== false && a.trace?.ok !== false && !JSON.stringify(a).includes('changed or taken out'), 'the record still holds', { check: a.check, trace: a.trace })
   const bye2 = await slack.ask({ user: 'U0DANA', text: `${M} Marketing: !forget me` })

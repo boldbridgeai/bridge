@@ -157,7 +157,7 @@ import { makeTasks } from './chieftasks.js'
 import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
-import { makeMemory } from './botmemory.js'
+import { makeMemory, corrected } from './botmemory.js'
 import { makeForget, noteStart, withoutNote } from './botforget.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
@@ -170,7 +170,7 @@ import { makeRuns } from './botruns.js'
 import * as counts from './counts.js'
 // (isPublic: a channel everyone there can read, by its platform's registry: a Discord or Teams
 // channel is public to its server or team unless it says it's private.)
-import { platformOf, PLATFORMS, CAPS, laterTs, isPublic } from './connector.js'
+import { platformOf, PLATFORMS, CAPS, laterTs, isPublic, orderIn } from './connector.js'
 import * as botfiles from './botfiles.js'
 import * as botattach from './botattach.js'
 import * as botsessions from './botsessions.js'
@@ -594,7 +594,8 @@ const TRY = {
 // folders, which leads somewhere else now (a notification, once for each change).
 // forgetRuns([{ pane, sessionId, from, to, lasting }], closed): what's kept of its agents' terminals and
 // of the ones closed, forgotten; what couldn't be is given back, by name. keptRuns: { sent(is), closed() },
-// what's there of both (botforget.js).
+// what's there of both (botforget.js). keepMemory(bot, item, n): something of yours it remembered, to
+// Recently Deleted.
 // readsOf(h): the files a helper's agent opened ([{ tool, what }]).
 // transcriptOf(h): the file its agent keeps its conversation in (kept in the trace). modelOf(kind):
 // the model an agent starts on. computer(): this computer's name. commandOf(bot), shortcutOf(bot):
@@ -609,7 +610,7 @@ const TRY = {
 // files (botwrite.js screenWith); none, the screen's own rules only.
 // (doer(): whose doing what's asked of it now is, for a bot's record: you, or a program or a browser tab,
 // as near as index.js can tell.)
-export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', doer = you, changed = () => {}, close = async () => 'gone', forgetRuns = () => [], keptRuns = { sent: () => [], closed: () => [] }, told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
+export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', doer = you, changed = () => {}, close = async () => 'gone', forgetRuns = () => [], keptRuns = { sent: () => [], closed: () => [] }, keepMemory = async () => {}, told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
   let data = { v: 2, outbox: [] }
   let old = null // the Slack Bot's questions (#216), to carry over
   try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (Array.isArray(j.questions)) old = j; else if (Array.isArray(j.outbox)) data = { v: 2, outbox: j.outbox } } catch { /* none yet */ }
@@ -816,7 +817,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // the agent's own or where one was stopped at its time limit.
   function forgotten(st, e) {
     const f = st.forgot.get(String(e.person?.id))
-    if (f) Object.assign(f, { open: false, waits: e.waits || [] })
+    if (f) Object.assign(f, { open: false, waits: e.waits || [], says: e.says || null, done: e.at })
     for (const conv of e.convs || []) {
       const c = st.convs.get(conv)
       if (!c) continue
@@ -1125,7 +1126,6 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const politeNo = (why) => (why === 'not-allowed' ? `Sorry, I only answer questions from people ${you()} has added. Ask ${you()} directly.`
     : why === 'unknown' ? `Sorry, I couldn't check who's asking, so I can't answer. Ask ${you()} directly.`
       : `Sorry, I don't answer guests or people from other organizations. Ask ${you()} directly.`)
-  const COMMAND = /^\s*!\s*([a-z][a-z ?']*)\s*$/i
   // How to say !unmute to it: after its name, through a shared connection's app (connhub.js).
   const unmuteOf = (bot, m) => (m?.routed?.connection ? `@${m.routed.connection} ${bot.name}: !unmute` : `@${bot.name} !unmute`)
 
@@ -1142,15 +1142,18 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (m.platform === 'slack' && !m.typed && m.from?.id && !m.try && !m.steer && !m.scheduled && !m.consult && !m.handed && !m.routine) m = { ...m, from: { ...m.from, untyped: true } }
     // (The people it mentions: by name only those who may ask it, mentionsSaid.)
     if (Array.isArray(m.mentions) && m.mentions.length) m = { ...m, text: mentionsSaid(bot, m.text, m.mentions) }
+    // Words nobody said to this bot itself: what a Chief asks it, what a bot hands on, a scheduled post's.
+    // Never a command nor your decision, whoever's they are: an agent chose to send them here, or when.
+    const passed = !!(m.consult || m.handed || m.scheduled)
     // Your answer in words, in a direct message, to one of your bots' runs at its time limit: that,
     // not a question (byWords).
-    if (m.dm && !m.try && !m.from?.untyped && DECIDE.test(String(m.text || '')) && await byWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
+    if (m.dm && !m.try && !passed && !m.from?.untyped && DECIDE.test(String(m.text || '')) && await byWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
     // Words about a change to files or a request held for you ("approve 12 ab3f19", "deny 12",
     // "allow 12", "undo 12"), in a direct message or where it was asked: that, not a question
     // (byWriteWords), when there's one it can be about.
-    if (!m.try && !m.scheduled && !m.from?.untyped && WRITE_WORDS.test(String(m.text || '')) && await byWriteWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
+    if (!m.try && !passed && !m.from?.untyped && WRITE_WORDS.test(String(m.text || '')) && await byWriteWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
     // ("push 12 ab3f19c2", "no push 12": a push one of its sessions asked for.)
-    if (!m.try && !m.scheduled && !m.from?.untyped && PUSH_WORDS.test(String(m.text || '')) && await byPushWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
+    if (!m.try && !passed && !m.from?.untyped && PUSH_WORDS.test(String(m.text || '')) && await byPushWords(id, m)) { st.keys.add(`${m.channel}:${m.ts}`); return }
     // (From someone being forgotten, or to a bot whose history is being deleted: it waits until that's
     // over, and is heard then as a new message, botforget.js.)
     // (Read late, one at a time, after being offline: the next ones don't wait for it.)
@@ -1189,7 +1192,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (listen && why) return
     // (Nor, there, while it's paused or muted: those would each be a question passed to you.)
     if (listen && (bot.paused || (bot.muted || []).some((x) => x.id === m.channel))) return
-    const command = !followUp && !listen ? COMMAND.exec(String(m.text || ''))?.[1]?.toLowerCase().replace(/\s+/g, ' ').replace(/[?']/g, '').trim() : null
+    const command = !followUp && !listen && !passed ? orderIn(m.text) : null
+    const order = passed ? (m.handed?.name ? withoutNote(m.text, m.handed.name) : String(m.text || '')).trim() : ''
     const asker = (bot.askers || []).find((x) => x?.id === m.from?.id)
     const how = m.steer ? 'steer' : command ? 'command' : m.try ? 'try' : m.scheduled ? 'scheduled' : m.via === 'slash' || m.via === 'shortcut' ? m.via : listen ? 'listen' : followUp ? 'follow-up' : m.dm && !m.thread ? 'dm' : 'mention'
     const fields = {
@@ -1245,6 +1249,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       changed()
       return
     }
+    // (A command passed on: not done, and whoever is waiting hears why, not an agent's guess at it.)
+    if (passed && (orderIn(order) || WRITE_WORDS.test(order) || PUSH_WORDS.test(order))) {
+      record(id, 'refused', at(q, { why: 'passed-on', person: e.person }))
+      if (q.consult) await consultDone(id, q, { why: `“${oneLine(order, 80)}” only counts when ${m.from?.name || 'someone'} says it to ${bot.name} themselves: nobody can pass it on` })
+      else if (m.handed) queue(id, q, 'refuse', `“${oneLine(order, 80)}” only counts when you say it to me yourself, by my name. ${m.handed.name || 'Another bot'} can't pass it on for you.`)
+      changed()
+      return
+    }
     if (command) { await runCommand(id, q, command, m).catch((err) => queue(id, q, 'command', `That didn't work: ${err.message}`)); changed(); return }
     // Muted in this channel (!mute): nothing, but the one who asked is told how to turn it back on.
     if (!m.dm && !m.try && !m.consult && !m.steer && (bot.muted || []).some((x) => x.id === m.channel)) {
@@ -1278,7 +1290,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return
     }
     // "Remember that…": a learning, to keep once you do; nothing to answer.
-    const taught = !followUp && !listen && !m.consult && !m.steer && qid !== busy?.id ? TEACH.exec(q.text) : null
+    const taught = !followUp && !listen && !passed && !m.steer && qid !== busy?.id ? TEACH.exec(q.text) : null
     if (taught) { teach(id, q, taught[1]); changed(); return }
     if (!m.scheduled && !m.consult && !m.steer) react(id, q, m.ts, 'eyes')
     // While it's still answering in this thread: given to that answer once it's done (heard()).
@@ -1380,6 +1392,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       return say(text)
     }
     if (cmd === 'forget me') {
+      // (Only as they said it themselves: neither a test's, asked here as them, nor what an app posted as them.)
+      if (q.try) return say(`This is a test, so nobody was forgotten. When ${q.from?.name || 'someone'} says it to me, I delete what I remember about them and blank their words in my record.`)
+      if (m.from?.untyped) return say('That came from an app, not from you typing it, so I haven\'t forgotten anything. Type !forget me to me yourself.')
       // (What came of it, and what stays, is said in botforget.js.)
       const over = forget.person(id, q.from, { by: q.from?.name || q.from?.id || 'them', cmd: q })
       if (!m.late) return over
@@ -1468,6 +1483,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // (A question ended before it was answered: nothing waits for it, nor asks you about it.)
     unwait: (id, q) => { consultWaits.delete(q.id); react(id, q, q.ts, 'eyes', true); if (q.screen?.handle?.via === 'slack') Promise.resolve(bots.get(id).channel?.settle?.(q.screen.handle, { outcome: 'Stopped' })).catch(() => {}) },
     consultOver: (id, q) => { toChief(id, q, `(${keptOf(id)?.name || 'It'} couldn't answer: it was stopped.)`).catch(() => {}) },
+    // (Yours, to have back for 30 days: index.js, trash.js. And whether the answer to a command went out, or will.)
+    keepMemory: (id, item, n) => keepMemory(id, item, n),
+    told: (qid, evs) => data.outbox.some((o) => o.q === qid && o.kind === 'command') || evs.some((e) => e.kind === 'command' && (e.type === 'sent' || (e.type === 'posted.failed' && e.final))),
     dropChanges: (id) => botwrite.prune(writesDir(id)), dropOutbox: (id) => { data.outbox = data.outbox.filter((o) => o.bot !== id); save() },
   })
 
@@ -1789,7 +1807,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       else try { ctx = await chan(b, q).context({ channel: q.channel, thread: q.reply?.thread && q.reply.thread !== q.ts ? q.reply.thread : null, ts: q.ts, since, dm: q.place?.kind === 'dm' }) } catch (err) { ctx = { kind: q.thread ? 'thread' : 'channel', messages: [], pins: [], problem: `Couldn't read the conversation: ${err.message}` } }
       look()
       ctx = ownOnly(bot, q, ctx)
-      if (!q.routine) record(id, 'context', at(q, { kind: ctx.kind, since, messages: ctx.messages || [], pins: ctx.pins || [], problem: ctx.problem || null }))
+      record(id, 'context', at(q, { kind: ctx.kind, since, ...(q.routine ? { people: peopleOfCtx(ctx) } : { messages: ctx.messages || [], pins: ctx.pins || [] }), problem: ctx.problem || null }))
       ctx = heardFrom(bot, ctx)
       if (full) ctx = withoutOwn(ctx)
       // (Read only now, once what a new session may do was settled: nothing in it from someone who may do
@@ -3475,7 +3493,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       const before = q.draft || ''
       record(id, 'draft.edited', at(q, { before, after: reply, by, via }))
       // (Your own reply to one nothing could answer, or your correction of a draft: worth keeping.)
-      if (bot) propose(id, { kind: 'bot', text: `Asked “${oneLine(q.text, 160)}”, the answer is: “${oneLine(reply, 300)}”`, source: 'edit', from: { q: q.id, conv: q.conv, person: q.from }, q, by })
+      if (bot) propose(id, { kind: 'bot', text: corrected(oneLine(q.text, 160), oneLine(reply, 300)), source: 'edit', from: { q: q.id, conv: q.conv, person: q.from }, q, by })
     }
     q.problem = null
     if (waiting) {
@@ -3656,6 +3674,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     return { ...ctx, messages: (ctx.messages || []).filter(keep), pins: (ctx.pins || []).filter(keep) }
   }
   // (A conversation read once, as it would be read from a point on: its messages after since.)
+  // Whose messages a scheduled post read, by id: its record has none of their words, only that (so what it
+  // kept of them is found when one of them asks to be forgotten: botforget.js).
+  const peopleOfCtx = (ctx) => [...new Set([...(ctx.messages || []), ...(ctx.pins || [])].filter((m) => !m.you && m.person?.id).map((m) => String(m.person.id)))]
   const sinceOf = (ctx, since) => (!ctx || !since ? ctx : { ...ctx, messages: (ctx.messages || []).filter((m) => !m.ts || laterTs(m.ts, since)) })
   function tierOf(bot, s, people) {
     // (A session kept from before Full Access: full only while it has heard you alone.)
@@ -3840,7 +3861,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (ctx0) ctx = sinceOf(ctx0, s.upTo || null)
       else try { ctx = ownOnly(bot, q, await chan(b, q).context({ channel: q.channel, thread: q.reply?.thread && q.reply.thread !== q.ts ? q.reply.thread : null, ts: q.ts, since: s.upTo || null, dm: q.place?.kind === 'dm' })) } catch (err) { ctx = { kind: q.thread ? 'thread' : 'channel', messages: [], pins: [], problem: `Couldn't read the conversation: ${err.message}` } }
       look()
-      if (!q.routine) record(id, 'context', at(q, { kind: ctx.kind, since: s.upTo || null, messages: ctx.messages || [], pins: [], problem: ctx.problem || null }))
+      record(id, 'context', at(q, { kind: ctx.kind, since: s.upTo || null, ...(q.routine ? { people: peopleOfCtx(ctx) } : { messages: ctx.messages || [], pins: [] }), problem: ctx.problem || null }))
       ctx = heardFrom(bot, ctx)
       if (s.full) ctx = withoutOwn(ctx)
     }
@@ -4705,6 +4726,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     await hear(id, { ts, channel: channel.id, thread: null, mention: true, dm: false, scheduled: true, platform: p, routine: { id: routine, name }, from: { id: me.id, name: me.name || you(), you: true }, text: String(text || ''), place: { kind: 'channel', id: channel.id, name: channel.name || null, ...(p !== 'slack' ? { platform: p } : {}) }, at: now(), late: false, reply: { channel: channel.id, thread: null, ...(p !== 'slack' ? { platform: p } : {}) } })
     const q = b.st.questions.get(qid)
     const h = q?.helper ? delegate.get(q.helper) : null
+    if (q?.refused === 'passed-on') throw new Error(`A scheduled post can't give ${bot.name} a command: write what it should post`)
     if (q?.state === 'refused' || (q?.state === 'draft' && q.needsOwner)) throw new Error(q.why || `${bot.name} couldn't take it: ${q.refused || ''}`)
     return { paneId: h?.paneId || null, q: qid }
   }
@@ -5018,7 +5040,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         today: qs.filter((q) => !q.try && !q.migrated && q.how !== 'scheduled' && Date.parse(q.heardAt) >= new Date().setHours(0, 0, 0, 0)).length,
         queued: qs.filter((q) => q.state === 'queued').length,
         lastEvent: b.st.connection || null,
-        memoryCount: { kept: mem.filter((x) => x.state === 'kept').length, proposed: mem.filter((x) => x.state === 'proposed').length },
+        memoryCount: { kept: mem.filter((x) => x.state === 'kept' && !x.doubt).length, proposed: mem.filter((x) => x.state === 'proposed' || x.doubt).length },
         // On each platform: whether anyone's asked it anything there yet, and whether an answer's gone
         // (Set Up's checklist ticks its last steps from these).
         reached: qs.filter((q) => !q.try && !q.migrated && q.how !== 'scheduled').reduce((r, q) => { const p = platOf(q); r[p] ||= { asked: false, answered: false }; r[p].asked = true; if (q.state === 'sent') r[p].answered = true; return r }, {}),
