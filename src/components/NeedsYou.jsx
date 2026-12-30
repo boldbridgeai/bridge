@@ -266,7 +266,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const still = useStill(key)
   const [seen, setSeen] = useState(null) // the one whose whole has been on show
   const read = !h.all || seen === key
-  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !h.cut ? 'live' : null) // 'reply' | 'live'
+  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !it.held && !h.cut ? 'live' : null) // 'reply' | 'live'
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
@@ -311,7 +311,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
-  const canReply = !off && !it.reopen && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
+  const canReply = !off && !it.reopen && !it.held && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
@@ -325,7 +325,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     <article ref={ref} className={`ny-item t-${it.type} ${off ? 'off' : ''} ${focused ? 'focus' : ''} ${top ? 'top' : ''}`} aria-label={`${t(ty.label)}: ${a.title}`}>
       <div className="ny-top">
         <StatusDot status={ty.status} size={8} />
-        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : t(ty.label)}</span>
+        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : it.held ? t('Message waiting') : t(ty.label)}</span>
         <span className="ny-age" title={it.since ? new Date(it.since).toLocaleString() : ''}>{it.since ? ago(it.since) : ''}</span>
         <span className="ny-grow" />
         <span className={`ny-device ${it.machine ? '' : 'here'}`} title={off ? (it.asOf ? t('{name} is offline. As of {when}.', { name: it.device, when: ago(it.asOf) }) : t('{name} is offline', { name: it.device })) : t('On {name}', { name: it.device })}>
@@ -334,7 +334,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {pin}
       </div>
       {top && <Why it={it} />}
-      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen || h.how === 'pick' ? 'all' : ''}`}>{what}</p>}
+      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen || it.held || h.how === 'pick' ? 'all' : ''}`}>{what}</p>}
       {h.all ? <Whole key={key} text={h.all} className="ny-about" onSeen={() => { setSeen(key); onShown?.(key) }} /> : it.about && <code className="ny-about">{it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>

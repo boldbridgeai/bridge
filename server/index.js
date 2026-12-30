@@ -4400,7 +4400,7 @@ async function lookAtFleet() {
       const same = () => gen === fleetGen
       const held = queue.changes()
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 60), (id) => !!rt.pastes?.(id))) f = await fleetView()
       // (One queued as its agents' screens were read isn't in what was read before that: shown that, every
       // window had it gone until the next look.)
       else if (queue.changes() !== held) f = await fleetView()
@@ -4421,6 +4421,7 @@ async function lookAtFleet() {
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
+        if (!f.down) for (const x of queue.stuck(f.agents)) if (queue.tell(x)) notify.heldUp(x, cfg)
         if (!f.down) localGate.keep(new Set(f.agents.filter((a) => (a.local || a.kind === 'chat') && !a.gone).map((a) => a.paneId)))
         if (key !== lastFleetKey) {
           lastFleetKey = key
@@ -4492,7 +4493,7 @@ rt.whenInterrupted?.((paneId, why) => {
 })
 // An agent's first message, held because it asks something as it starts (its folder's trust): it goes
 // first, once that's answered.
-rt.onHeld?.((paneId, text) => { queue.add(paneId, text, { now: true }); pushFleet() })
+rt.onHeld?.((paneId, text, e) => { queue.add(paneId, text, { now: true, why: e?.reason }); pushFleet() })
 // A CLI started with a pinned model that exited immediately blaming the model name: builtin.js
 // retried it on its default model, so update the remembered pick and refresh the fleet view.
 rt.onModelFallback?.((a) => {
@@ -8027,7 +8028,7 @@ app.get('/api/agent-map', wrap(async (req) => {
 // The inbox: this device's items and your other devices' (from what each last said, asked again
 // while you're looking). Each is answered on its own device: an item here with the routes below, one
 // elsewhere with the same routes at /m/<id>/ (machines.js), which reach that device.
-const waiting = needsYou.make({ rt, fleet: fleetView, engaged, exhaustedOf: (paneId) => autoHandoff.exhaustedOf(paneId) })
+const waiting = needsYou.make({ rt, fleet: fleetView, engaged, exhaustedOf: (paneId) => autoHandoff.exhaustedOf(paneId), heldFor: (agents) => queue.stuck(agents) })
 app.get('/api/needs-you', wrap(async (req) => {
   const fresh = String(req.query.fresh || '')
   await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })

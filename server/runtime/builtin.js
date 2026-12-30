@@ -35,7 +35,7 @@ import * as multiSubagent from '../multisubagent.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
-import { boxUp, readsBox, typeIn } from '../promptsafe.js'
+import { boxUp, readsBox, typeIn, leftText } from '../promptsafe.js'
 import { asking, boxFree } from '../asking.js'
 import { rawIn } from '../../shared/failures.js'
 
@@ -264,9 +264,9 @@ export const onHeld = (fn) => { hold = fn }
 async function typeOpening(p, text) {
   try {
     if (statusOf(p) === 'blocked') throw Object.assign(new Error('asks something first'), { code: 'not_at_prompt' })
-    await typeIn({ read, input, prompt, look, press }, p.paneId, text, { kind: p.kind }, { tell: false })
+    await typeIn({ read, input, prompt, look, press, pastes }, p.paneId, text, { kind: p.kind }, { tell: false })
   } catch (e) {
-    if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text)
+    if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text, e)
     else console.log(`${p.paneId} didn't get its first message: ${e.message}`)
   }
 }
@@ -798,7 +798,7 @@ function statusOf(p) {
   const read = readsBox(p.kind) || a.prompt === 'screen'
   // (Antigravity CLI's box up with nothing asked: words over it are its reply's, but for a banner's keys.)
   const free = a.prompt === 'screen' && !!p.term && !prompt && boxFree(p.kind, screenRows(p).join('\n'))
-  const waits = !read && !!p.term && asking(p.kind, a.dialog ? screenRows(p).join('\n') : tail)
+  const waits = !read && !!p.term && asking(p.kind, a.dialog ? screenRows(p).join('\n') : tail, leftText(p.paneId))
   const asks = prompt || (!read ? waits && !!a.asks : !!(free ? a.banner : a.asks)?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
@@ -1044,6 +1044,8 @@ export async function input(paneId, steps) {
 export const keys = (paneId, k) => input(paneId, [{ keys: k }])
 export const paneKeys = keys
 export const text = (paneId, t) => input(paneId, [{ text: t }])
+// Whether what's typed there goes in as one paste, by the modes its program has on.
+export const pastes = (paneId) => !!panes.get(paneId)?.term?.modes.bracketedPasteMode
 // A message: pasted, then Enter. how: its agent's submit (agents.js), the wait before Enter and
 // whether it's always bracketed; enter: false types it only (promptsafe.js presses Enter once it
 // sees it in the box).

@@ -325,6 +325,13 @@ export function onFleet(fleet, cfg = {}) {
   primed = true
 }
 
+// A message that has waited a while to go to an agent, for what its screen says (queue.js stuck): said once,
+// as its sender may be a bot, a routine or Chief of Staff, with nobody at its chat to see it there.
+export function heldUp({ a, text, why }, cfg = {}) {
+  if (cfg.notify?.needsYou === false || isMuted(a.paneId) || a.helper?.list) return
+  send({ kind: 'needs-you', title: `${labelOf(a)} needs you`, body: `A message is waiting to go to it: ${String(why).replace(/[.]$/, '')}. \u201c${clip(String(text).replace(/\s+/g, ' '), 100)}\u201d`, paneId: a.paneId, url: linkTo(a.paneId), tag: `agent-${a.paneId}`, ...reach(cfg) })
+}
+
 // ---------- Tools ----------
 // A long tool job ended (tools/index.js, one of 10 seconds or more; a quick one you're watching
 // needs no word): what it made, or why it couldn't, opening Tools. Not one you stopped. With

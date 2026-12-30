@@ -3,13 +3,14 @@
 // until that's answered, for every kind of agent, on every way a message gets to one, and then goes in,
 // whole and once. So too, for an agent whose box Bridge AI can't read, what may be a question of a shape it
 // doesn't know, and Chat says so. At an agent's ordinary message box it goes in, whatever words its reply or the message
-// has. Send Anyway, where Chat has no card for what's asked, is yours only: the app's window, a phone kept.
+// has. One that can't go in for a while is said in Needs You, whoever sent it. Send Anyway, where Chat has no card
+// for what's asked, is yours only: the app's window, a phone kept.
 // First in process (every kind, with a stand-in terminal), then a server with stand-in agents, then Chat
 // on a computer and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { startKit, startRelay, browser, page, noServiceWorker, asPerson, kitCookie, until, sleep, checks, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, browser, page, noServiceWorker, asPerson, kitCookie, until, sleep, checks, openNeeds, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as asText } from '../../relay/web/link.js'
 
@@ -31,9 +32,11 @@ for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='✦ Go
 draw(Q);setInterval(()=>{},1<<30)`
 
 // ---------- every kind, in process ----------
-const { promptSafe, readsBox } = await import('../../server/promptsafe.js')
+const { promptSafe, readsBox, holds = null, leftText = () => null } = await import('../../server/promptsafe.js')
 const { asking, mayAsk, wentIn } = await import('../../server/asking.js')
 const { looksBusy } = await import('../../server/queue.js')
+// Whether the queue would hold a message by this screen (as it looks at one: queue.js deliver).
+const waits = (id, kind, screen, text = null) => (holds && !readsBox(kind) ? !!holds(id, kind, screen, text, true) : false) || looksBusy(screen, kind, leftText(id))
 const { AGENTS, adapter } = await import('../../server/agents.js')
 const NUMBERED = ['  Shell  ' + CMD, '', '  Allow execution of: curl?', '', '  ● 1. Allow once', '    2. Allow for this session', '    3. No, suggest changes (esc)']
 const RULE = '─'.repeat(60)
@@ -139,6 +142,8 @@ const SAID = {
   'do you want to': ['Do you want to keep the old name?'],
   'another program\'s question': ['The installer asks: Overwrite? [Y/n]', 'Answer it as you like.'],
 }
+// Messages that read like a question themselves.
+const LIKE_ONE = ['1. Rename the file\n2. No other change', 'Make the prompt say:\n[a]llow  [d]eny', 'Ask before it deletes: Delete 12 files? (yes/no)', 'Ask before it deletes: Delete 12 files? [y/n]', 'The footer should read:\n↑/↓ move • enter select • esc cancel', 'The menu should be:\n❯ Allow\n  Deny']
 const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n"Delete 12 files? (y/n)" and stop on n.', '1. Rename the file\n2. No other change', 'Remind me what to do when it says it is waiting for your approval, and whether I press Enter to continue or say no to the next option it gives, then do you want to keep going.']
 {
   const goes = async (W) => {
@@ -160,13 +165,14 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
 {
   // A question of a known shape, in the box's place, as the message is typed in; then answered.
   const bad = [], twice = []
-  await Promise.all(KINDS.flatMap((kind) => ['Yes', TYPED[3]].map(async (text, i) => {
+  await Promise.all(KINDS.flatMap((kind) => ['Yes', TYPED[3], ...(readsBox(kind) ? [] : LIKE_ONE)].map(async (text, i) => {
     const t = live(kind, SAID['plain words'], { asks: NUMBERED }), id = `a-${kind}-${i}`
     const r = await send(t, kind, 'idle', text, id)
     if (r !== 'not_at_prompt' || t.did.includes('Enter')) bad.push([kind, r, t.did])
     t.asks = null
+    const stays = !readsBox(kind) && waits(id, kind, await t.rt.read('p', 60), text)
     const again = await send(t, kind, 'idle', text, id)
-    if (again !== 'sent' || !once(t, text)) twice.push([kind, text.slice(0, 20), again, t.got])
+    if (stays || again !== 'sent' || !once(t, text)) twice.push([kind, text.slice(0, 20), stays ? 'its own words are taken for a question' : again, t.got])
   })))
   ok(!bad.length, 'a question that comes up in the box\'s place as it\'s typed in gets no Enter, whatever the message says', bad.slice(0, 6))
   ok(!twice.length, 'and once that\'s answered, with its words still in the box, it goes in once', twice.slice(0, 6))
@@ -295,17 +301,18 @@ const UNSURE = {
 // Any with its box kept up, or drawn some other way: only that what's typed doesn't show says it.
 const KEPT_UP = {
   'a menu in Chinese': CHINESE, 'picked in reverse only': UNSURE['picked in reverse only'], 'buttons in a row': UNSURE['buttons in a row'],
-  'numbers, none picked': UNSURE['numbers, none picked'], '(yes/no)': UNSURE['(yes/no)'], 'like none of these': ['  Permission needed', `  ${CMD}`, '  Yes — or — No'],
+  'numbers, none picked': UNSURE['numbers, none picked'], '(yes/no)': UNSURE['(yes/no)'], '[a]llow [d]eny': UNSURE['[a]llow [d]eny'],
+  'its keys': ['  Permission Required', '    Accept    Reject', HINTS], 'its keys, in a list': [...CHINESE, HINTS], 'like none of these': ['  Permission needed', `  ${CMD}`, '  Yes — or — No'],
 }
 const BLIND = KINDS.filter((k) => !readsBox(k))
 const MAY = 'it may be asking you something'
 const why = (t, kind, text, id) => promptSafe(t.rt, id, text, { paneId: id, kind, status: 'idle' }).then(() => 'sent', (e) => e.reason || e.message)
 {
   const bad = [], sure = []
-  await Promise.all(Object.entries(UNSURE).flatMap(([what, l]) => BLIND.flatMap((kind) => ['Yes', 'go on'].map(async (text) => {
+  await Promise.all(Object.entries(UNSURE).flatMap(([what, l]) => BLIND.filter((k) => !adapter(k).submit?.bracketed || !/stays up/.test(what)).flatMap((kind) => ['Yes', 'go on'].map(async (text) => {
     const t = term(l), s = l.join('\r\n')
     const r = await why(t, kind, text, `u-${what}-${kind}-${text}`)
-    if (r !== (asking(kind, s) ? 'a question is waiting for your answer' : MAY) || t.did.length || !looksBusy(s, kind)) bad.push([what, kind, text, r, t.did])
+    if (r !== (asking(kind, s) ? 'a question is waiting for your answer' : MAY) || t.did.length || !(holds ? holds(`q-${kind}`, kind, s, text) : looksBusy(s, kind))) bad.push([what, kind, text, r, t.did])
     if (asking(kind, s)) sure.push([what, kind])
   }))))
   ok(BLIND.length >= 17 && !bad.length, `a question of a shape Bridge AI doesn't know: nothing typed, no Enter, held as one that may be asking, by the queue too (${BLIND.length} kinds of agent, ${Object.keys(UNSURE).length} shapes)`, [bad.length, bad.slice(0, 8)])
@@ -322,6 +329,7 @@ const why = (t, kind, text, id) => promptSafe(t.rt, id, text, { paneId: id, kind
     t.rt.read = async (p, n) => (on ? [...l, `  waiting ${clock++}s`, '', ...(up ? empty('') : [])].slice(-(n || 60)).join('\r\n') : read(p, n))
     t.rt.prompt = async (p, text, o) => (on ? (t.did.push('typed'), { ok: true, entered: false }) : prompt(p, text, o))
     t.rt.input = async (p, steps) => { if (!on) return input(p, steps); if (steps.some((s) => s.keys?.includes('enter'))) t.did.push('Enter') }
+    t.rt.pastes = () => true
     const r = await why(t, kind, 'yes, remove it', id)
     if (r !== MAY || t.did.includes('Enter')) bad.push([what, kind, up, r, t.did])
     on = false
@@ -330,6 +338,29 @@ const why = (t, kind, text, id) => promptSafe(t.rt, id, text, { paneId: id, kind
   }))))
   ok(!bad.length, 'one with its box still up under it, or drawn like none of these: what\'s typed doesn\'t show, so no Enter, held the same', [bad.length, bad.slice(0, 8)])
   ok(!after.length, 'and once it\'s answered, it goes in, once', [after.length, after.slice(0, 8)])
+  // Coming up as the message is typed in: in its box's place, or over it or under it with nothing in it; with a
+  // message that's one of its own words, too. Never taken for the message.
+  const COMES = {
+    ...Object.fromEntries(Object.entries(UNSURE).filter(([k]) => !/stays up/.test(k))), ...KEPT_UP, 'one of those known': NUMBERED,
+    'two choices, far from what\'s asked': ['  要允许执行吗？', `  ${CMD}`, '  /Users/me/code/app', '  （网络访问）', '', '  ❯ 允许', '    拒绝'],
+    'the same, in a frame': ['╭────────────────────╮', '│ ❯ 允许             │', '│   拒绝             │', '╰────────────────────╯'],
+    'the same, on a colour': ['  要允许执行吗？', '', `\x1b[0;48;5;24m  允许${' '.repeat(60)}${REST}`, '  拒绝'],
+    'on a colour, all of it': ['  要允许执行吗？', '', '  允许    拒绝'].map((l) => `\x1b[0;48;5;236m${l.padEnd(80)}${REST}`),
+    'a line to type on': ['  Type "yes" to delete 12 files', '  : '], 'only what it runs': ['  Yes', `  ${CMD}`],
+  }
+  const OWN_WORDS = ['Yes', 'no', '1', 'a', 'go on', '允许', '允许一次', 'Allow once', 'yes, remove it', TYPED.at(-1)]
+  const taken = []
+  let n = 0
+  for (const [what, l] of Object.entries(COMES)) for (const kind of BLIND) for (const W of [92, 44]) for (const text of OWN_WORDS) {
+    const draw = boxesAt(W)[kind] || boxesAt(W).gemini, head = ['an earlier line', '', 'Done. The tests pass.', '']
+    const you = [...head, `> ${text}`, '']
+    for (const [how, was, now] of [['in its place', [...head, ...draw('')], [...head, ...l]], ['over it', [...head, ...draw('')], [...head, ...l, '', ...draw('')]], ['under it', [...head, ...draw('')], [...head, ...draw(''), ...l]], ['under what you said before', [...you, ...draw('')], [...you, ...l]]]) {
+      n++
+      const s = now.join('\r\n'), before = was.join('\r\n')
+      if (!asking(kind, s, text, before) && !mayAsk(kind, s, text, { before }) && wentIn(kind, before, s, text) !== false) taken.push([what, how, kind, W, text.slice(0, 20)])
+    }
+  }
+  ok(!taken.length, `nor for one that comes up as the message is typed in, whatever it's drawn like and whatever the message says (${n} screens)`, [taken.length, taken.slice(0, 8)])
   // Not typed into it again and again while it's up.
   const t = live('kimi', []), id = 'k-again'
   t.rt.read = async () => [...KEPT_UP['like none of these'], '', ...boxesAt(92).kimi('')].join('\r\n')
@@ -365,26 +396,79 @@ const why = (t, kind, text, id) => promptSafe(t.rt, id, text, { paneId: id, kind
     'log lines': ['[info] server started (3000)', '[warn] no cache found (a/b)', 'Listening on http://localhost:3000 (y)'],
     'links': ['See <Dialog> and <Button> in src/ui.jsx [docs] [api]'],
   }
-  const UNDER = { '': [], 'keys under its box': ['  enter send · shift+enter newline · esc cancel'], 'a bar under it': [`${onColour(' NORMAL ')}  main  ~/code`] }
-  const bad = [], unseen = []
-  let n = 0
-  for (const [what, reply] of Object.entries(PLAIN)) for (const kind of BLIND) for (const W of [92, 44]) for (const [more, foot] of Object.entries(UNDER)) {
-    const draw = boxesAt(W)[kind] || boxesAt(W).gemini
-    const at = (typed) => ['an earlier line', '', ...reply.flatMap((l) => (l.includes('\x1b') ? [l] : wrapped(l, W - 4))), ...(kind === 'aider' ? [] : ['']), ...draw(typed), ...foot].join('\r\n')
-    for (const typed of ['', ...TYPED]) {
+  // What it ran, or built, shown at the end of its reply, right over its box.
+  const LAST = {
+    'a menu\'s keys': ['The footer reads:', '↑↓ navigate • ⏎ select'],
+    'a menu\'s keys, in words': ['It says:', '↑/↓ move • enter select • esc cancel'],
+    'a menu something it ran drew': ['? Select a framework:', '❯ Vanilla', '  Vue', '  React', '↑↓ navigate • ⏎ select'],
+    'answers by letter': ['The prompt now says:', '[a]llow  [d]eny  [e]dit'],
+    'buttons': ['The dialog\'s last line:', '[ OK ]  [ Cancel ]'],
+    'a menu, its choices only': ['The menu:', '❯ Allow', '  Deny'],
+    'a menu in Chinese': CHINESE,
+    'choices in reverse': [lit('Allow once'), 'Always allow', 'Deny'],
+    'a numbered list with a No': ['What I did:', '1. Moved the file', '2. No other change'],
+    'code with a prompt': ['```js', 'await ask(\'Delete 12 files? (yes/no) \')', '```'],
+    'a table of keys': ['Key     Does', 'enter   select', 'esc     cancel', '↑/↓     move'],
+  }
+  const UNDER = { '': [], 'keys under its box': ['  enter send · shift+enter newline · esc cancel'], 'a bar under it': [`${onColour(' NORMAL ')}  main  ~/code`], 'a line in brackets': ['  [claude-sonnet-5.6] [main] [12%]'] }
+  // Other ways a box is drawn, than each agent's above: [kind, its lines].
+  const faint = (x) => `\x1b[0;2m${x}${REST}`, across = (x, w) => `\x1b[0;48;5;236m${x.padEnd(w)}${REST}`
+  const lines = (typed, w, first, next) => wrapped(typed, w - 10).map((l, i) => (i ? next : first) + l)
+  const DRAWN = {
+    'gemini, on a colour between half blocks': ['gemini', (W) => (x) => ['▄'.repeat(W), ...(x ? lines(x, W, ' > ', '   ') : [' > Type your message']).map((l) => across(l, W)), '▀'.repeat(W), ' ~/code   gemini-4-flash']],
+    'crush, "::: " before each further line': ['crush', (W) => (x) => ['', ...(x ? lines(x, W, '  > ', '  ::: ') : [`  > ${faint('Ready?')}`]), '', '  ctrl+p commands • ctrl+c quit']],
+    'goose, no sign on further lines': ['goose', (W) => (x) => ['', ...lines(x, W, '( O)> ', '')]],
+    'qwen, a line in brackets': ['qwen', (W) => (x) => [RULE, ...(x ? lines(x, W, '> ', '  ') : ['>   Type your message']), RULE, '[qwen3-max] [~/code]']],
+    'kiro, its keys at the same indent': ['kiro', (W) => (x) => ['', ...(x ? lines(x, W, '> ', '  ') : ['> ask a question… ↵']), '  /help for commands']],
+    'muse, a sign and its keys': ['muse', (W) => (x) => ['', ...(x ? lines(x, W, '❯ ', '  ') : [`❯ ${faint('Type a message')}`]), '  ? for shortcuts']],
+    'muse, on a colour with no sign': ['muse', (W) => (x) => ['', ...(x ? lines(x, W, '  ', '  ') : ['  Ask anything']).map((l) => across(l, W)), '  muse-2']],
+    'muse, the same with nothing in it': ['muse', (W) => (x) => ['', ...(x ? lines(x, W, '  ', '  ') : ['']).map((l) => across(l, W))]],
+    'muse, a bar and no edge': ['muse', (W) => (x) => ['', ...(x ? lines(x, W, '▌ ', '▌ ') : ['▌ Ask anything']), '  muse-2']],
+  }
+  // The list some open to finish the word being typed, under their box or over it.
+  const names = (typed) => { const w = typed.trim().split(/\s+/).at(-1).replace(/[^\p{L}\p{N}]+$/u, ''); return [`${w}_app.py`, `${w}_login.py`, `tests/${w}.py`] }
+  const LISTS = { '': null, 'one name': (t) => names(t).slice(0, 1), 'three names': names, 'three, one picked': (t) => names(t).map((x, i) => (i ? `  ${x}` : `❯ ${x}`)), 'three, one in reverse': (t) => names(t).map((x, i) => (i ? ` ${x} ` : lit(` ${x} `))) }
+  const boxes = (W) => [...BLIND.map((kind) => [kind, kind, boxesAt(W)[kind] || boxesAt(W).gemini]), ...Object.entries(DRAWN).map(([what, [kind, draw]]) => [what, kind, draw(W)])]
+  const bad = [], unseen = [], early = []
+  let n = 0, listed = 0
+  const at = (kind, reply, W, draw, foot, typed, over = []) => ['an earlier line', '', ...reply.flatMap((l) => (l.includes('\x1b') ? [l] : wrapped(l, W - 4))), ...(kind === 'aider' ? [] : ['']), ...over, ...draw(typed), ...foot].join('\r\n')
+  for (const [what, reply] of Object.entries({ ...PLAIN, ...LAST })) for (const W of [92, 44]) for (const [name, kind, draw] of boxes(W)) for (const [more, foot] of Object.entries(UNDER)) {
+    const before = at(kind, reply, W, draw, foot, '')
+    n++
+    if (asking(kind, before) || mayAsk(kind, before, null, { pastes: true })) bad.push([what, name, W, more, 'nothing typed'])
+    // (One whose terminal doesn't say it takes a paste as one is typed into only where nothing over its box looks like a question.)
+    if (!(what in LAST) && mayAsk(kind, before)) early.push([what, name, W, more])
+    for (const typed of [...TYPED, ...LIKE_ONE]) {
       n++
-      if (asking(kind, at(typed), typed || null) || mayAsk(kind, at(typed), typed || null)) bad.push([what, kind, W, more, typed.slice(0, 20)])
-      if (typed && wentIn(kind, at(''), at(typed), typed) !== true) unseen.push([what, kind, W, more, typed.slice(0, 20)])
+      const s = at(kind, reply, W, draw, foot, typed)
+      if (asking(kind, s, typed, before) || mayAsk(kind, s, typed, { before })) bad.push([what, name, W, more, typed.slice(0, 20)])
+      if (wentIn(kind, before, s, typed) !== true) unseen.push([what, name, W, more, typed.slice(0, 20)])
+    }
+    if (more || (what !== 'plain words' && !(what in LAST))) continue
+    for (const typed of ['fix the failing test', 'look at @src/app', '/mod']) for (const [list, of] of Object.entries(LISTS)) for (const over of of ? [false, true] : [false]) {
+      listed++
+      const l = of ? of(typed).map((x) => `${' '.repeat(6)}${x}`) : [], s = over ? at(kind, reply, W, draw, foot, typed, l) : `${at(kind, reply, W, draw, foot, typed)}${l.length ? `\r\n${l.join('\r\n')}` : ''}`
+      if (asking(kind, s, typed, before) || (!/^\/|@/.test(typed) && mayAsk(kind, s, typed, { before }))) bad.push([what, name, W, `a list, ${list}${over ? ', over it' : ''}`, typed])
+      if (wentIn(kind, before, s, typed) !== true) unseen.push([what, name, W, `a list, ${list}${over ? ', over it' : ''}`, typed])
     }
   }
-  ok(!bad.length, `what an agent says in ordinary work, at its box, holds nothing (${n} screens)`, [bad.length, bad.slice(0, 8)])
+  // A long paste an agent shows as a line of its own.
+  const paste = Array.from({ length: 30 }, (_, i) => `line ${i}: rename file${i}.js and fix what imports it`).join('\n')
+  for (const W of [92, 44]) for (const [name, kind, draw] of boxes(W)) for (const shows of ['[Pasted text #1 +30 lines]', '[Pasted Content 1632 chars]', 'paste_1.txt (30 lines)', '<30 lines>']) {
+    n++
+    const before = at(kind, SAID['plain words'], W, draw, [], ''), s = at(kind, SAID['plain words'], W, draw, [], shows)
+    if (asking(kind, s, paste, before) || mayAsk(kind, s, paste, { before })) bad.push(['a long paste', name, W, shows])
+    if (wentIn(kind, before, s, paste) !== true) unseen.push(['a long paste', name, W, shows])
+  }
+  ok(!bad.length, `what an agent says in ordinary work, at its box, holds nothing: nor what it ran, a line of its state, or a list that finishes a word (${n} screens, ${listed} with a list)`, [bad.length, bad.slice(0, 8)])
+  ok(!early.length, 'the same where a terminal doesn\'t say that a paste goes in as one', [early.length, early.slice(0, 8)])
   ok(!unseen.length, 'and a message typed in there is seen to be', [unseen.length, unseen.slice(0, 8)])
 }
 
 // ---------- a server, with agents that ask ----------
 // (With the app's window, and a relay for a phone.)
 const relay = await startRelay('message-held')
-const kit = await startKit('message-held', { window: true, config: { home: { on: true }, moreModels: true }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_LINK_PING_MS: '1500', BRIDGE_TEST_LATE_ENTER: path.join(data, '..', 'late-enter'), NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'late-enter.mjs')).href}` } } })
+const kit = await startKit('message-held', { window: true, config: { home: { on: true }, moreModels: true, keepAgents: true }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_STUCK_MS: '8000', BRIDGE_LINK_PING_MS: '1500', BRIDGE_TEST_LATE_ENTER: path.join(data, '..', 'late-enter'), BRIDGE_TEST_TOLD: path.join(data, '..', 'told.log'), NODE_OPTIONS: ['late-enter.mjs', 'told.mjs'].map((f) => `--import=${pathToFileURL(path.join(TEST, 'stand-ins', f)).href}`).join(' ') } } })
 const phones = []
 // A phone paired through the relay: what it's answered, by status and JSON.
 async function phone(name) {
@@ -432,6 +516,7 @@ if(on){if(s==='3'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'}
 for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.'}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}draw()})
 setInterval(()=>{if(!on&&buf&&fs.existsSync(${JSON.stringify(now)})){fs.rmSync(${JSON.stringify(now)});on=true;draw()}},10);draw()`
 const lateEnter = path.join(kit.data, '..', 'late-enter')
+const toldOf = () => { try { return fs.readFileSync(path.join(kit.data, '..', 'told.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
 const log = path.join(kit.home, 'typed.log')
 const all = (cwd) => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd) } catch { return [] } }
 const TRUST = ['  Do you trust the files in this folder?', '', '  ● 1. Trust folder', '    2. Trust parent folder', '    3. No, exit (esc)']
@@ -529,6 +614,59 @@ try {
     const r = await kit.api(`/agents/${P}/prompt`, { text: 'looks good, go on' })
     await until(async () => typed().length > 1, 12000, 300)
     ok(st === 'blocked' && typed().filter((x) => x === 'looks good, go on').length === 1 && !(await queueOf(paneId)).length, 'Antigravity after a plan says it\'s blocked with nothing to approve: a message goes in, once', { st, r, typed: typed() })
+  }
+
+  // A held try's words still in its box, that read like a question themselves, and Bridge AI started again before
+  // you answered (its agents run on in their terminals): they aren't taken for a question, nor sent twice.
+  for (const text of ['Ask before it deletes: Delete 12 files? [y/n]', 'yes, remove it']) {
+    const name = text.startsWith('yes') ? 'again-plain' : 'again-ask', cwd = path.join(kit.home, 'code', name); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind: 'copilot', cwd, label: name, newSpace: name }), P = encodeURIComponent(paneId)
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    const r = await kit.api(`/agents/${P}/prompt`, { text })
+    const held = r.queued && !all(name).length
+    await kit.restart(null, { keep: true })
+    await until(async () => (await of(paneId))?.status === 'blocked', 20000, 200)
+    const kept = (await queueOf(paneId)).length === 1
+    await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
+    await until(async () => all(name).some((x) => x.message), 25000, 300)
+    await sleep(4000)
+    const got = all(name)
+    ok(held && kept && got[0]?.chose === 'No' && JSON.stringify(got.filter((x) => x.message).map((x) => x.message)) === JSON.stringify([text]) && !(await queueOf(paneId)).length, `held with its words in the agent's box, Bridge AI started again, then answered: it goes in once ("${text.slice(0, 40)}")`, { r, kept, got, queue: await queueOf(paneId) })
+  }
+  {
+    // A message nobody's at the chat of (a program's, as a bot's or a routine's is) that can't go in: you're told
+    // after a while, once, with which agent it waits for; and it goes by itself once the screen has changed.
+    const name = 'nightly', cwd = path.join(kit.home, 'code', name); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind: 'kimi', cwd, label: name, newSpace: name }), P = encodeURIComponent(paneId)
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    const mine = async () => (await kit.api('/needs-you')).items.filter((i) => i.paneId === paneId)
+    const r = await kit.api(`/agents/${P}/prompt`, { text: 'Run the nightly check' })
+    await sleep(3000)
+    const soon = await mine()
+    const item = await until(async () => (await mine())[0], 15000, 300)
+    await sleep(3500)
+    const say = (await mine()).length === 1 ? item : null
+    ok(r.queued && r.reason === MAY && !soon.length && say?.held === true && /^A message is waiting to go to it: it may be asking you something\./.test(say.text) && say.about === 'Run the nightly check' && /nightly/i.test(say.agent.title) && !all(name).length, 'a message a program sent that can\'t go in: not said at once, then Needs You says which agent it waits for, and why', { r, soon, item })
+    const told = toldOf().filter((n) => /Run the nightly check/.test(n.body))
+    ok(told.length === 1 && / needs you$/.test(told[0].title) && /A message is waiting to go to it: it may be asking you something\. \u201cRun the nightly check\u201d/.test(told[0].body), 'and a notification says so, once', toldOf())
+    for (const [dev, o, size] of [['computer', {}, { width: 1280, height: 860 }], ['phone', { phone: true }, { width: 390, height: 844 }], ['small phone, dark', { phone: true, mode: 'dark' }, { width: 320, height: 640 }]]) {
+      const v = await page(b, kit.url, { ...o, window: kit.windowSecret, before: noServiceWorker })
+      await v.p.setViewportSize(size)
+      await openNeeds(v.p)
+      const card = v.p.locator('.ny-item:visible', { hasText: 'Run the nightly check' })
+      await card.first().waitFor({ timeout: 15000 }).catch(() => {})
+      const says = (await card.first().innerText({ timeout: 3000 }).catch(() => '')).replace(/\s+/g, ' ')
+      const reply = await card.getByRole('button', { name: 'Reply' }).count(), wide = await v.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      if (process.env.SHOTS) await v.p.screenshot({ path: path.join(process.env.SHOTS, `waiting-${which}-${dev.replace(/\W+/g, '-')}.png`) })
+      if (dev === 'computer') await card.getByRole('button', { name: 'Open', exact: true }).click().catch(() => {})
+      const chat = dev !== 'computer' || await until(async () => (await v.p.locator('.msg.queued:visible', { hasText: 'Run the nightly check' }).count()) === 1, 10000, 200)
+      ok(/Message waiting/i.test(says) && /A message is waiting to go to it: it may be asking you something\. Open it to answer, or to send the message anyway\./.test(says) && !reply && wide && chat, `${which}, ${dev}: Needs You has it as a message waiting, with why${dev === 'computer' ? '; Open is the agent\'s chat, with the message' : ''}`, { says, reply, wide, chat })
+      await v.ctx.close()
+    }
+    await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
+    await until(async () => all(name).some((x) => x.message), 25000, 300)
+    await sleep(1500)
+    ok(all(name).filter((x) => x.message).map((x) => x.message).join() === 'Run the nightly check' && !(await mine()).some((i) => i.held), 'once that\'s answered, by anyone, it goes in by itself, and Needs You has it no more', { got: all(name), mine: await mine() })
   }
 
   // ---------- Send Anyway ----------

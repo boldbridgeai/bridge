@@ -74,6 +74,10 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(old.length === 2 && old[0].type === 'question' && !old[0].answers && old[1].type === 'review', 'a device on an older Bridge AI: who waits on you and what finished, with nothing to answer from here', old)
   // What's proposed to memory, waiting in To Keep: one quiet item with the count, none at zero.
   ok(ny.memoryItem(0) === null && ny.memoryItem(undefined) === null && JSON.stringify(ny.memoryItem(6)) === JSON.stringify({ id: 'memory', type: 'memory', count: 6 }), 'memory to keep: one item with the count (never one per proposal), none at zero', ny.memoryItem(6))
+  // A message that waits to go to one that's free, for what its screen says (queue.js stuck): said in its own item, by why.
+  const wait = ny.itemOf(agent({ paneId: 'h1', status: 'idle' }), { held: { id: 'm1', text: 'Run the nightly check', why: 'it may be asking you something' } })
+  ok(wait?.type === 'question' && wait.held === true && wait.id === 'h1@held-m1' && wait.text === 'A message is waiting to go to it: it may be asking you something. Open it to answer, or to send the message anyway.' && wait.about === 'Run the nightly check' && !wait.answers && !wait.qid, 'a message that can\'t go to an agent: a question for you, which says why', wait)
+  ok(!ny.itemOf(agent({ status: 'idle' }), {}), 'one that\'s free with nothing waiting isn\'t listed')
   // A needs-you notification: it opens the inbox at its agent, and says what else waits.
   ok(new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('inbox') === '1' && new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('agent') === 'w1:p3', "a needs-you notification's link opens the inbox at its agent (and the agent, in an app too old for the inbox)", notify.linkTo('w1:p3'))
   const fleet = [agent({ paneId: 'x1' }), agent({ paneId: 'x2' }), agent({ paneId: 'x3', status: 'working' }), agent({ paneId: 'x4' })]
