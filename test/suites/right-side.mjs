@@ -7,7 +7,7 @@
 //   An agent's tabs: Chat, Terminal, Files, Changes (with its count) and Preview in one row, in light and
 //   dark, the arrow keys going along it; each opens in the chat's place, and Chat goes back, with the
 //   message being written still there. Nothing is asked for while they're closed. A terminal's are the same.
-//   Beside: Beside Chat in Changes puts it beside the chat, and its tab opens it there from then on,
+//   Beside: Beside Chat in Changes' corner puts it beside the chat, and its tab opens it there from then on,
 //   within 100 ms, and closes it; Files keeps its own way, as does another agent. Dragged, moved with the
 //   arrows and put back with a double-click; which is open, where and how wide are kept over a reload.
 //   Escape closes and goes back to the message box, but not from words being typed. Full size is its tab
@@ -148,7 +148,7 @@ try {
     ok((await tabsOf(p)).map((x) => x.join()).join(' ') === 'panes,files,changes,preview', 'a terminal: the terminal, Files, Changes and Preview in one row', await tabsOf(p))
     await btn(p, 'files').click(); await p.waitForTimeout(400)
     ok(await picked(p) === 'files' && !(await main(p).count()), 'Files has the terminal\'s place')
-    ok((await p.locator('.beside [data-put="side"]:visible').innerText()).trim() === 'Beside Terminal', 'with Beside Terminal'); await shot(p, `${tag}right-side-terminal`)
+    ok(await p.locator('.beside [data-put="side"]:visible').getAttribute('aria-label') === 'Beside Terminal', 'with Beside Terminal'); await shot(p, `${tag}right-side-terminal`)
     await put(p, 'side'); await p.waitForTimeout(300); ok(await picked(p) === 'panes' && await main(p).isVisible() && await beside(p).isVisible(), 'which puts it beside')
     await btn(p, 'files').click(); await p.waitForTimeout(200); ok(!(await beside(p).count()), 'and its tab closes it')
     ok(!errors.length, 'no page errors', errors); await ctx.close()
@@ -163,7 +163,9 @@ try {
     await p.locator(`textarea[data-composer="${shop}"]`).fill('half a message')
     // The first time also fetches the view's code; the time is the next one's.
     await btn(p, 'changes').click(); await p.locator('.beside .viewer-body').first().waitFor({ timeout: 15000 })
-    ok((await p.locator('.beside [data-put="side"]:visible').innerText()).trim() === 'Beside Chat', 'Beside Chat is in its title line')
+    ok(await p.locator('.beside [data-put="side"]:visible').getAttribute('aria-label') === 'Beside Chat', 'Beside Chat is in its corner')
+    const over = await p.evaluate(() => { const r = document.querySelector('.beside [data-put="side"]').getBoundingClientRect(); return [...document.querySelectorAll('.beside :is(.viewer-head, .tree-head) :is(button, b, span)')].filter((e) => { const x = e.getBoundingClientRect(); return x.width && x.right > r.left && x.left < r.right && x.bottom > r.top && x.top < r.bottom }).map((e) => e.textContent || e.title) })
+    ok(!over.length, 'with nothing under it', over)
     await put(p, 'side'); await main(p).waitFor({ timeout: 5000 })
     ok(await main(p).isVisible() && await wide(main(p)) >= CHAT_MIN, 'and puts Changes beside the chat', await wide(main(p)))
     ok(await p.locator(`textarea[data-composer="${shop}"]`).inputValue() === 'half a message', 'with the message being written still there')

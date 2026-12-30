@@ -378,6 +378,8 @@ try {
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   ok(!!(await until(async () => (await tiles()).join('|') === '8|4.8 h|5|31%', 10000)), 'Insights: 8 meetings, 4.8 h, 5 people (M Chen is Mia Chen now), you spoke 31% of the talk', await tiles())
   const subs = async () => (await p.locator('.mi .nm-figs dd small').allInnerTexts().catch(() => [])).map((x) => x.trim())
+  // (The totals are the same for 30 days, which has nothing before it: wait for the 90 days' own lines.)
+  await until(async () => (await subs()).length === 3, 10000)
   const sb = await subs()
   ok(sb[0] === '1 the 90 days before' && sb[1] === '1 h the 90 days before' && sb[2] === 'of the talk' && sb.length === 3,
     'the figures say what they\'re against: the days before; your share with none known before', sb)

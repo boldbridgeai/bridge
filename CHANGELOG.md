@@ -9,7 +9,7 @@ Files, Changes and Preview are tabs of an agent again, and Insights is a tab of 
 ### Changes
 
 - **An agent's tabs**: Chat, Terminal, Files, Changes and Preview are one row of tabs in its header, and each opens in the chat's place. Changes has the count of changed files. A terminal tab has the same.
-- **Beside Chat**, at the top of Files and Changes, puts that view beside the chat, and its tab opens it there from then on, for that agent. Full size puts it back. A file opened from a message opens beside the chat where there's room.
+- **Beside Chat**, a button at the top right of Files and Changes, puts that view beside the chat, and its tab opens it there from then on, for that agent. Full size puts it back. A file opened from a message opens beside the chat where there's room.
 - **Meetings has its Insights tab**, after To-dos. The same numbers are in the Meetings tab of Insights. `⌘K`'s Meeting Insights, Home's Meeting Insights tile and Show, when Meeting Insights turns itself on, open the tab in Meetings.
 
 ## 3.31.1

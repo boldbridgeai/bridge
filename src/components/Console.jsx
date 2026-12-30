@@ -1223,8 +1223,8 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   }, [agent?.paneId, agent?.kind])
   // ⌃`: Chat ⇄ Terminal (SWITCH_KEY), for the agent you're in: the one the key was pressed in, or with
   // nothing focused, the first one showing. Typing goes where it lands: the terminal, or the message box.
-  const before = useRef('chat') // the view to go back to from the terminal
-  useEffect(() => { if (view !== 'terminal') before.current = view }, [view])
+  const before = useRef({ view: 'chat', main: 'chat' }) // the view to go back to from the terminal, and what it was over
+  useEffect(() => { if (view !== 'terminal') before.current = { view, main } }, [view, main])
   useEffect(() => {
     if (!agent || controls.minimized) return undefined
     const on = (e) => {
@@ -1234,7 +1234,11 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
       if (!pane || (inside ? inside !== pane : [...document.querySelectorAll('.pane.console:not(.is-min)')].find((el) => el.offsetParent) !== pane)) return
       e.preventDefault()
       if (view === 'terminal') {
-        setView(before.current)
+        // (Back to Files is over the chat again, not the terminal. With one beside the terminal: the chat.)
+        const was = before.current
+        const over = isBeside(was.view) && !besides.beside
+        if (over) { setMain(was.main); keepView(agent.paneId, was.main) }
+        setView(over || !isBeside(was.view) ? was.view : 'chat')
         if (variant !== 'mobile') setTimeout(() => pane.querySelector('.composer textarea')?.focus(), 40)
       } else { setView('terminal'); setTermFocus(Date.now()) }
     }

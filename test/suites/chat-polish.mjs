@@ -201,7 +201,7 @@ try {
       await p.keyboard.press('Control+Backquote')
       ok(!!(await until(() => selected(p, 'Terminal'), 5000)), '⌃` from Files: Terminal')
       await p.keyboard.press('Control+Backquote')
-      ok(!!(await until(() => selected(p, 'Files'), 5000)), 'and back to Files')
+      ok(!!(await until(() => selected(p, 'Files'), 5000)) && await p.locator('.pane.console [data-put="side"]:visible').getAttribute('aria-label') === 'Beside Chat', 'and back to Files, over the chat as it was')
       // With Files put beside the chat: to the terminal and back, Files still there.
       await p.locator('.pane.console [data-put="side"]:visible').click()
       await p.locator('body').click({ position: { x: 5, y: 890 } }).catch(() => {})
@@ -209,6 +209,11 @@ try {
       ok(!!(await until(() => selected(p, 'Terminal'), 5000)) && await beside(p, 'files'), '⌃` with Files open: Terminal, with Files still beside it')
       await p.keyboard.press('Control+Backquote')
       ok(!!(await until(() => selected(p, 'Chat'), 5000)) && await beside(p, 'files'), 'and back to Chat, Files too')
+      await p.locator('.pane.console [data-put="full"]:visible').click()
+      // Put beside the terminal, having come from it: the key still goes to Chat.
+      await tab(p, 'Terminal').click(); await viewTab(p, 'files').click(); await p.locator('.pane.console [data-put="side"]:visible').click()
+      ok(await selected(p, 'Terminal') && await beside(p, 'files'), 'Files put beside the terminal')
+      await p.keyboard.press('Control+Backquote'); ok(!!(await until(() => selected(p, 'Chat'), 5000)) && await beside(p, 'files'), 'and ⌃` goes to Chat, with Files still beside it')
       await p.locator('.pane.console [data-put="full"]:visible').click()
       await tab(p, 'Terminal').click()
       await sleep(400)
