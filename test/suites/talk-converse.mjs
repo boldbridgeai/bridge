@@ -1622,12 +1622,18 @@ try {
       const you = 'How is everything going with the agents today?'
       await until(async () => { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: 'Four agents are open.' })); return card.isVisible() }, 10000, 200)
       await x.p.evaluate(() => { document.documentElement.style.setProperty('background', '#7a8a99', 'important') })
+      const fades = () => x.p.evaluate(() => { const e = document.querySelector('.tk-said'), s = getComputedStyle(e); const m = s.maskImage || s.webkitMaskImage; return !m || m === 'none' ? '' : [s.getPropertyValue('--gc-up'), s.getPropertyValue('--gc-down')].map((n, i) => (parseFloat(n) > 0 ? ['above', 'below'][i] : '')).join(' ').trim() })
+      const plain = await fades()
       // As its words come: the card is as tall all the while, and the newest are in view.
       const tall = [await high()]
       const more = 'Payments is working on the refund test. Billing is waiting for a review of its export. The docs site is done. '
       for (let i = 1; i < 9; i++) { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: more.repeat(i) })); await sleep(30); tall.push(await high()) }
       const said = await x.p.evaluate(() => { const e = document.querySelector('.tk-said'); return { more: e.scrollHeight > e.clientHeight, low: e.scrollHeight - e.scrollTop - e.clientHeight } })
       ok(new Set(tall).size === 1 && said.more && said.low < 3, `${name}: a long answer scrolls inside, and the card keeps its height`, [tall, said])
+      // Where there's more it fades, rather than cutting a line in half. (Not round the keyboard's ring.)
+      const edges = [plain]
+      for (const at of ['end', 'middle', 'start', 'end']) { await x.p.evaluate((a) => { const e = document.querySelector('.tk-said'); e.scrollTop = a === 'start' ? 0 : a === 'end' ? e.scrollHeight : (e.scrollHeight - e.clientHeight) / 2 }, at); await sleep(120); edges.push(await fades()) }
+      ok(edges.join('|') === '|above|above below|below|above', `${name}: a long answer fades where there's more, above or below, and a short one doesn't`, edges)
       await shot(x.p, `${tag}talk-card-over-${name}`)
       // Minimize: one line, which says it's on, with Mute and End, and is told its size.
       await press('Minimize')

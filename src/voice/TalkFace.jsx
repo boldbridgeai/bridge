@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
+import { useFade } from '../components/AllOf.jsx'
 import Shape from './Shape.jsx'
 import { Sends, VoiceOffer } from './Talk.jsx'
 import { t } from '../i18n/index.js'
@@ -52,8 +53,8 @@ export default function TalkFace({ v, act, sound, up = false, phone = false, tal
     document.addEventListener('visibilitychange', h)
     return () => document.removeEventListener('visibilitychange', h)
   }, [])
-  // What's said: the newest in view as it comes, unless you've scrolled up to read.
-  const said = useRef(null)
+  // What's said: the newest in view as it comes, unless you've scrolled up to read. It fades where there's more.
+  const { ref: said, edge, onScroll: faded } = useFade(`${v.you ? 'you' : ''} ${v.it ? 'it' : ''} ${open}`)
   const low = useRef(true)
   useLayoutEffect(() => { const x = said.current; if (x && low.current) x.scrollTop = x.scrollHeight }, [v.you, v.it, open])
   useEffect(() => { low.current = true }, [v.you])
@@ -94,7 +95,7 @@ export default function TalkFace({ v, act, sound, up = false, phone = false, tal
             <span className="tkf-at"><Shape state={v.state} size={60} sound={sound} /></span>
             <p key={v.it ? 'beside' : 'under'} className={`tkf-line tk-line talk-line${v.error ? ' error' : ''}`} role={v.error ? 'alert' : undefined}>{!asks && v.line}</p>
             {words && (
-              <div key={v.it ? 'both' : 'you'} className="fc-said tkf-said tk-said" ref={said} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 24 }} tabIndex={0} role="group" aria-label={t('What was said')}>
+              <div key={v.it ? 'both' : 'you'} className={`fc-said tkf-said tk-said gc-fade${edge}`} ref={said} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 24; faded() }} tabIndex={0} role="group" aria-label={t('What was said')}>
                 {v.you && <p className={`fc-said-line src-you talk-you${v.now ? ' so-far now' : ''}`} title={v.it ? v.you : undefined}><b className="talk-who">{t('You')}</b> <span className="tk-you">{v.you}</span></p>}
                 {v.it && <p className="fc-said-line src-them talk-answer"><b className="talk-who">{t('Chief of Staff')}</b> <span className="tk-it">{v.it}</span></p>}
               </div>
