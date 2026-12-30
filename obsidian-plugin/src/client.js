@@ -1,7 +1,8 @@
 // Bridge AI on this computer, as the plugin reaches it. Bridge AI Sync turned on in Bridge AI
 // (Settings › Meetings & Voice › Meetings › Bridge AI Sync for Obsidian) writes obsidian-sync.json in
 // its data folder (~/.bridge-ai, readable by you only): its address on this computer and a key that
-// only reads your meetings' notes. It's read again for every sync and kept nowhere else, not in
+// reads your meetings' notes and, with Memory in your vault on, your kept memory, and sends your
+// changes to that memory back as proposals. It's read again for every sync and kept nowhere else, not in
 // your vault (which you may sync or push to git). Only 127.0.0.1 is ever asked: an address anywhere
 // else is refused before anything is sent.
 //
@@ -86,8 +87,9 @@ export function client(dataFolder = '') {
     day: (date) => ask(a, 'GET', `/api/sync/dictations/${enc(date)}`),
     report: (status) => ask(a, 'POST', '/api/sync/status', { body: status, ms: 5000 }),
     // Project memory (Memory in your vault): the list, one note or page by its key, and your changes
-    // back as proposals. An older Bridge AI has none of it (memory: null).
-    memory: () => ask(a, 'GET', '/api/sync/memory').catch((e) => { if (e.kind === 'gone') return null; throw e }),
+    // back as proposals. An older Bridge AI has none of it (memory: null): it turns the key away here
+    // (3.29's opens only the meetings, just listed with the same key), or says there's no such page.
+    memory: () => ask(a, 'GET', '/api/sync/memory').catch((e) => { if (e.kind === 'gone' || e.kind === 'key') return null; throw e }),
     memoryNote: (key) => ask(a, 'GET', memoryPath(key)),
     propose: (body) => ask(a, 'POST', '/api/sync/proposals', { body }),
   }
