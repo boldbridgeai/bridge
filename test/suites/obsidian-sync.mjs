@@ -616,6 +616,31 @@ try {
     await mrun()
     const o1File = path.join(MEM, 'Projects', 'Atlas', 'fix the login bug.md')
     ok(fs.existsSync(o1File) && prop(read(o1File), 'bridge_deleted'), 'a note dropped in Bridge AI: kept in the vault, marked', read(o1File)?.slice(0, 300))
+    // And back (Recently Deleted, or Undo): its copy written again, no longer marked, though it says what it did.
+    const bin = async (kind) => (await page('/trash')).items.find((x) => x.kind === kind)
+    await page('/trash/restore', { ids: [(await bin('note')).id] })
+    await mrun()
+    ok(!prop(read(o1File), 'bridge_deleted') && read(o1File).includes('Dan: fix the login bug'), 'restored: its copy is no longer marked', read(o1File)?.slice(0, 300))
+    const quiet = await mrun()
+    ok(quiet.memory.wrote === 0 && !quiet.memory.updated, 'and written once', quiet.memory)
+    const people = ['People/Priya Shah.md', 'Organizations/Northwind.md'].map((f) => path.join(MEM, f))
+    const pages = () => people.map((f) => read(f))
+    const marked = () => pages().map((x) => !!prop(x, 'bridge_deleted')).join()
+    const were = pages()
+    const id = (term) => JSON.parse(read(path.join(kit.data, 'meetings', 'memory.json'))).terms.find((x) => x.term === term)?.id
+    const tidy = await page('/memory/tidy', { remove: [id('Priya Shah'), id('Northwind')] })
+    await mrun()
+    const went = marked()
+    await page('/undo', { key: tidy.undo })
+    await mrun()
+    ok(tidy.removed === 2 && went === 'true,true' && JSON.stringify(pages()) === JSON.stringify(were), 'two names tidied up: their pages marked; undone: both as they were, links and all', { went, now: pages(), were })
+    const other = (await api('/meetings/memory', { term: 'Northwind Traders', kind: 'org' })).id
+    const merged = await page('/memory/merge', { into: other, from: id('Northwind') })
+    await mrun()
+    const one = marked()
+    await page('/undo', { key: merged.undo })
+    await mrun()
+    ok(one === 'false,true' && JSON.stringify(pages()) === JSON.stringify(were), 'a name merged into another: its page marked; two again: as it was', { one, now: pages() })
 
     // The switch off: nothing more of memory.
     await settings({ obsidianSync: { memory: false } })

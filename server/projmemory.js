@@ -523,46 +523,143 @@ function edited(n, fields = {}) {
   return out
 }
 // A proposal kept: moved to memory/, MEMORY.md written. A proposal that changes a note (act: the
-// tidy's or the vault's) changes that note instead, and goes.
+// tidy's or the vault's) changes that note instead, and goes. undo: the key that takes it back (undoGroup).
 export function keep(scope, id, { edits = null, from } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
   if (OTHER_KINDS.has(sc.kind)) return adapterOf(sc).keep(scope, id, { edits, from })
   const n = findIn(sc, String(id), 'proposed')
   if (!n) throw fail('That isn\'t waiting any more', 404)
-  const at = now()
   if (n.act) {
-    const t = findIn(sc, n.target, 'kept')
-    if (!t) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would change isn\'t there any more', 409) }
-    const before = { ...t }
-    // (edit: your words from the vault, BR-304, made the note's own, in place, its id kept, so the
-    // vault's copy settles; edited further in To Keep first, if you did.)
-    const ed = n.act === 'edit' ? (edits && Object.keys(edits).length ? edited(n, { title: edits.title, body: edits.body }) : n) : null
-    const change = n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : n.act === 'replace' ? { replaced_by: n.replaces } : ed ? { title: ed.title, body: ed.body, edited: 'you' } : {}
-    if (n.act === 'replace' && !findIn(sc, String(n.replaces || ''), 'kept')) { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail('The note it would be replaced by isn\'t there any more', 409) }
-    writeNote(sc, 'kept', { ...t, ...change, modified: at })
-    fs.rmSync(n.file, { force: true })
-    counts.add(`memory.kept.${n.by}`)
+    const before = findIn(sc, n.target, 'kept')
+    const d = planned(sc, n, edits)
+    const kept = n.by === 'tidy' ? tidied(sc, [d]).id : (change(sc, d), null)
     writeIndex(sc)
     changed(sc.scope)
-    return { note: view(findIn(sc, t.id, 'kept')), changed: true, before: view(before) }
+    return { note: view(findIn(sc, d.target, 'kept')), changed: true, before: view(before), undo: undoKey(scope, kept ? [] : [d], kept) }
   }
+  const [note, d] = keepNew(sc, n, edits, from)
+  writeIndex(sc)
+  changed(sc.scope)
+  return { note: view(note), undo: undoKey(scope, [d]) }
+}
+// A new note kept. -> [it, what it takes to take that back]
+function keepNew(sc, n, edits, from) {
+  const at = now()
   if (readNotes(sc, 'kept').length >= KEPT_MAX) throw fail(`This memory keeps ${KEPT_MAX} notes at most: drop some first`, 409, 'full')
   const e = edits && Object.keys(edits).length ? edited(n, edits) : n
   const { fingerprint, seen, why, act, target, where, ...rest } = e // eslint-disable-line no-unused-vars
   const kept = writeNote(sc, 'kept', { ...rest, kept: at, kept_from: from, modified: at, ...(e !== n ? { edited: 'you' } : {}), valid_until: e.valid_until || (e.type === 'open' && e.due ? addDays(e.due, 14) : null) })
   fs.rmSync(n.file, { force: true })
   // (A note meant to replace another: that one is marked, kept, not deleted.)
-  if (kept.replaces) { const old = findIn(sc, kept.replaces, 'kept'); if (old && !old.replaced_by) writeNote(sc, 'kept', { ...old, replaced_by: kept.id, modified: at }) }
+  let old = kept.replaces ? findIn(sc, kept.replaces, 'kept') : null
+  if (old?.replaced_by) old = null
+  if (old) writeNote(sc, 'kept', { ...old, replaced_by: kept.id, modified: at })
   counts.add(`memory.kept.${n.by}`)
+  return [kept, { id: n.id, title: kept.title, note: kept.id, at, ...(old ? { old: { id: old.id, modified: old.modified || null } } : {}), proposal: bare(n) }]
+}
+const bare = ({ file, scope, state, ...n }) => n // eslint-disable-line no-unused-vars
+// What keeping a proposal that changes a note would do: the note's fields it sets (set), as they are now
+// (was). ahead: the notes as others kept with it leave them, by id.
+function planned(sc, n, edits = null, ahead = new Map()) {
+  const t = ahead.get(n.target) || findIn(sc, n.target, 'kept')
+  const not = (why) => { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail(why, 409) }
+  if (!t) not('The note it would change isn\'t there any more')
+  const by = n.act === 'replace' ? findIn(sc, String(n.replaces || ''), 'kept') : null
+  if (n.act === 'replace' && !by) not('The note it would be replaced by isn\'t there any more')
+  // (edit: your words from the vault, BR-304, made the note's own, in place, its id kept, so the
+  // vault's copy settles; edited further in To Keep first, if you did.)
+  const ed = n.act === 'edit' ? (edits && Object.keys(edits).length ? edited(n, { title: edits.title, body: edits.body }) : n) : null
+  const set = { ...(n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : by ? { replaced_by: by.id } : ed ? { title: ed.title, body: ed.body, edited: 'you' } : {}), modified: now() }
+  ahead.set(t.id, { ...t, ...set })
+  return { id: n.id, title: t.title, target: t.id, act: n.act, ...(by ? { with: { id: by.id, title: by.title } } : {}), was: Object.fromEntries(Object.keys(set).map((k) => [k, t[k] ?? null])), set, proposal: bare(n) }
+}
+// And done: the note changed, the proposal gone.
+function change(sc, d) {
+  const t = findIn(sc, d.target, 'kept')
+  if (!t) throw fail('The note it would change isn\'t there any more', 409)
+  writeNote(sc, 'kept', { ...t, ...d.set })
+  const p = findIn(sc, d.id, 'proposed')
+  if (p) fs.rmSync(p.file, { force: true })
+  counts.add(`memory.kept.${d.proposal.by}`)
+}
+// The tidy's changes, kept: in Recently Deleted for 30 days (trash.js), all of a tidy's at once or one by
+// one, to be taken back. What each changed is there, and the proposal, not the note: one deleted for good
+// since doesn't come back from it, and what's kept of its changes goes with it (forgetChanges).
+trash.records('tidied', {
+  out: ({ scope, items }) => { const sc = scopeOrThrow(scope); for (const d of items) if (findIn(sc, d.id, 'proposed')) change(sc, d); writeIndex(sc); changed(scope) },
+  back: ({ scope, items }) => {
+    const { back, since, there, stays } = takeBack(scope, items)
+    return { title: back[0], notes: back, since, there, stays }
+  },
+  view: ({ data: { scope, items } }) => {
+    const one = (d) => ({ title: d.title, act: d.act, ...(d.with ? { by: d.with.title } : {}) })
+    return { of: nameOf(scope), ...(items.length > 1 ? { several: items.map((d) => ({ id: d.id, ...one(d) })) } : one(items[0])) }
+  },
+})
+function tidied(sc, list) {
+  let e = null
+  try { e = trash.put('tidied', { title: list.length === 1 ? list[0].title : 'Nightly tidy', data: { scope: sc.scope, items: list } }) } catch (err) { throw fail(`It couldn't be kept: Bridge AI couldn't write down how to undo it (${err.message})`, err.status || 500) }
+  const done = [], problems = []
+  for (const d of list) { try { change(sc, d); done.push(d) } catch (err) { problems.push(`${d.title}: ${err.message}`) } }
+  if (!done.length) { trash.unput(e.id); throw fail(problems[0], 409) }
+  if (problems.length) trash.note(e.id, { items: done })
+  trash.finished(e.id)
+  return { id: e.id, done, problems }
+}
+// Taken back, the last first: a note's fields as they were where they're still what was set, a new note
+// out of memory, and each proposal waiting again. What changed since stays as it is, and is said (since);
+// a note you deleted since is restored first (there; stays: those changes' ids). -> { back, since, there, stays }
+const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+function takeBack(scope, list) {
+  const sc = scopeOrThrow(scope)
+  const out = { back: [], since: [], there: [], stays: [] }
+  for (const d of [...list].reverse()) {
+    const id = d.target || d.note
+    const t = findIn(sc, id, 'kept')
+    if (!t) { if (findIn(sc, id, 'trash')) { out.there.unshift(d.title); out.stays.push(d.id) } continue }
+    if (d.target) {
+      const keys = Object.keys(d.set).filter((k) => k !== 'modified')
+      if (keys.every((k) => sameValue(t[k], d.set[k]))) writeNote(sc, 'kept', { ...t, ...d.was, ...(t.modified === d.set.modified ? {} : { modified: t.modified }) })
+      else if (!keys.every((k) => sameValue(t[k], d.was[k]))) { out.since.unshift(t.title); continue }
+    } else {
+      if (t.modified !== d.at) { out.since.unshift(t.title); continue }
+      fs.rmSync(t.file, { force: true })
+      const old = d.old && findIn(sc, d.old.id, 'kept')
+      if (old?.replaced_by === t.id) writeNote(sc, 'kept', { ...old, replaced_by: null, ...(old.modified === d.at ? { modified: d.old.modified } : {}) })
+    }
+    out.back.unshift(d.title)
+    waitAgain(sc, d.proposal)
+  }
   writeIndex(sc)
   changed(sc.scope)
-  return { note: view(kept) }
+  if (out.back.length) return out
+  if (out.there.length) throw fail(`"${out.there[0]}" was deleted since. Restore it first.`, 409, 'first')
+  throw fail(out.since.length ? 'It was changed since, so it stays as it is now' : 'It isn\'t there any more: it was deleted for good', 409, 'since')
 }
-// Keep all of one source's proposals at once (To Keep's Keep all): undone within 10 seconds. ids: those
-// the page showed, and only those: one proposed since stays, to be looked at like any other. (What a
-// proposal says never changes under its id: propose.)
-const undos = new Map() // token -> { until, scope, notes: [{ id, kept: note before, target: note before }] }
+// (Not when the same was proposed again meanwhile, or the note it's about has gone.)
+function waitAgain(sc, p) {
+  if (!p || (p.replaces && !findIn(sc, p.replaces, 'kept'))) return
+  if (readNotes(sc, 'proposed').some((n) => n.id === p.id || (n.fingerprint === p.fingerprint && (n.target || null) === (p.target || null) && (n.act || null) === (p.act || null)))) return
+  writeNote(sc, 'proposed', p)
+}
+// A note gone for good: the changes to it that could be taken back go too, and its title from the others'.
+async function forgetChanges(id) {
+  for (const e of trash.waiting('tidied')) if (e.data.items.some((d) => d.with?.id === id)) trash.note(e.id, { items: e.data.items.map(({ with: by, ...d }) => (by?.id === id ? { ...d, proposal: null } : { ...d, ...(by ? { with: by } : {}) })) })
+  await trash.without('tidied', (d) => d.target === id)
+}
+// Undo, for whoever kept it: an hour, the last 200. (What the tidy changed is in Recently Deleted longer.)
+const UNDO_MS = 3600e3
+const undos = new Map() // key -> { until, scope, done: what takeBack takes, kept: the tidy's changes, their id in Recently Deleted }
+function undoKey(scope, done, kept = null) {
+  const key = crypto.randomBytes(9).toString('base64url')
+  undos.set(key, { until: Date.now() + UNDO_MS, scope, done, kept })
+  if (undos.size > 200) undos.delete(undos.keys().next().value)
+  return key
+}
+// Keep all of one source's proposals at once (To Keep's Keep all). ids: those the page showed, and only
+// those: one proposed since stays, to be looked at like any other. (What a proposal says never changes
+// under its id: propose.)
 export function keepGroup(scope, source, { from, ids } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
@@ -570,33 +667,31 @@ export function keepGroup(scope, source, { from, ids } = {}) {
   const shown = new Set(ids.map(String))
   const list = readNotes(sc, 'proposed').filter((n) => groupOf(n) === String(source) && shown.has(n.id))
   if (!list.length) throw fail('Nothing from there is waiting any more', 404)
-  const done = [], problems = []
+  const done = [], problems = [], changes = [], ahead = new Map()
   for (const n of list) {
-    const target = n.act ? findIn(sc, n.target, 'kept') : null
-    try { const r = keep(scope, n.id, { from }); done.push({ proposal: { ...n }, kept: r.note.id, target }) } catch (e) { problems.push(`${n.title}: ${e.message}`) }
+    try {
+      if (!n.act) done.push(keepNew(sc, n, null, from)[1])
+      else {
+        const d = planned(sc, n, null, ahead)
+        if (n.by === 'tidy') changes.push(d); else { change(sc, d); done.push(d) }
+      }
+    } catch (e) { problems.push(`${n.title}: ${e.message}`) }
   }
-  const token = crypto.randomBytes(9).toString('base64url')
-  undos.set(token, { until: Date.now() + 10_000, scope, done })
-  setTimeout(() => undos.delete(token), 10_000).unref?.()
-  return { kept: done.length, problems, undo: token }
+  let r = null
+  if (changes.length) { try { r = tidied(sc, changes); problems.push(...r.problems) } catch (e) { problems.push(e.message) } }
+  const kept = done.length + (r?.done.length || 0)
+  writeIndex(sc)
+  changed(sc.scope)
+  return { kept, problems, undo: kept ? undoKey(scope, done, r?.id) : null }
 }
+// -> { ok, since, there }: the titles of those changed since, left as they are, and deleted since.
 export function undoGroup(token, { from } = {}) {
   yours(from)
   const u = undos.get(String(token))
   if (!u || u.until < Date.now()) throw fail('It\'s too late to undo that', 410)
-  undos.delete(String(token))
-  const sc = scopeOrThrow(u.scope)
-  for (const d of u.done) {
-    if (d.target) { writeNote(sc, 'kept', d.target); continue }
-    const k = findIn(sc, d.kept, 'kept')
-    if (k) fs.rmSync(k.file, { force: true })
-    if (k?.replaces) { const old = findIn(sc, k.replaces, 'kept'); if (old?.replaced_by === k.id) writeNote(sc, 'kept', { ...old, replaced_by: null }) }
-    const { file, ...p } = d.proposal // eslint-disable-line no-unused-vars
-    writeNote(sc, 'proposed', p)
-  }
-  writeIndex(sc)
-  changed(sc.scope)
-  return { ok: true }
+  const over = ({ since = [], there = [] }) => { undos.delete(String(token)); return { ok: true, since, there } }
+  if (u.kept) return trash.restore(u.kept).then(over)
+  return over(takeBack(u.scope, u.done))
 }
 // A kept note changed by you (or marked past its date: { past: true }).
 export function edit(scope, id, fields = {}, { from } = {}) {
@@ -872,17 +967,29 @@ export function review(req = null) {
 // ---------- Meeting memory's terms ----------
 // Two of meeting memory's names made one (meetmemory.js merge): the project linked to the one that
 // went, and person notes about it, follow.
+// Two again (undone, or restored from Recently Deleted), each goes back that hasn't been changed since.
+const aboutTerm = (term, each) => {
+  for (const p of allProjects()) {
+    if (p.term === term) each({ project: p.id }, (t) => saveProject({ ...p, term: t }))
+    const sc = { kind: 'project', key: p.id, scope: `p.${p.id}` }
+    for (const which of Object.keys(FOLDER)) for (const x of readNotes(sc, which)) if (x.term === term) each({ project: p.id, note: x.id }, (t) => writeNote(sc, which, { ...x, term: t }))
+  }
+}
+const pointAt = ({ project: key, note }) => (note ? Object.keys(FOLDER).map((which) => findIn({ kind: 'project', key, scope: `p.${key}` }, note, which)).find(Boolean) : readProject(key))
 export function retarget(fromTerm, intoTerm) {
   if (!fromTerm || !intoTerm || fromTerm === intoTerm) return 0
   let n = 0
-  for (const p of allProjects()) {
-    if (p.term === fromTerm) { saveProject({ ...p, term: intoTerm }); n++ }
-    const sc = { kind: 'project', key: p.id, scope: `p.${p.id}` }
-    for (const which of ['kept', 'proposed']) for (const x of readNotes(sc, which)) if (x.term === fromTerm) { writeNote(sc, which, { ...x, term: intoTerm }); n++ }
-  }
+  aboutTerm(fromTerm, (at, set) => { set(intoTerm); n++ })
   return n
 }
-meetMemory.whenMerged((from, into) => retarget(from, into))
+meetMemory.whenMerged({
+  points: (term) => { const out = []; aboutTerm(term, (at) => out.push(at)); return out },
+  move: (from, into) => { try { retarget(from, into) } catch (e) { console.log(`After merging two names: ${e.message}`) } },
+  back: (points, from, into) => {
+    aboutTerm(into, (at, set) => { if (points.some((x) => x.project === at.project && x.note === at.note)) set(from) })
+    return { since: points.some((x) => { const now = pointAt(x); return !!now && now.term !== from }) }
+  },
+})
 
 // ---------- What a conversation used (BR-298 records it, BR-299 shows it) ----------
 const USED = () => dataFile('memory-used.json')
@@ -1119,7 +1226,7 @@ export function emptyTrash() {
   const cut = Date.now() - TRASH_DAYS * DAY
   let n = 0
   for (const sc of [...allProjects().map((p) => ({ kind: 'project', key: p.id, scope: `p.${p.id}` })), ...allRoles().map((r) => ({ kind: 'role', key: r, scope: `r.${r}` }))]) {
-    for (const x of readNotes(sc, 'trash')) if (Date.parse(x.dropped || 0) < cut) { fs.rmSync(x.file, { force: true }); n++ }
+    for (const x of readNotes(sc, 'trash')) if (Date.parse(x.dropped || 0) < cut) { fs.rmSync(x.file, { force: true }); forgetChanges(x.id).catch((e) => console.log(`Recently Deleted: ${e.message}`)); n++ }
   }
   return n
 }
@@ -1134,11 +1241,12 @@ trash.also('note', {
     })
   },
   restore: (id) => { const [scope, n] = parted(id); return { title: undrop(scope, n, { from: 'computer' }).note.title } },
-  purge: (id) => {
+  purge: async (id) => {
     const [scope, n] = parted(id)
     const x = findIn(scopeOrThrow(scope), n, 'trash')
     if (!x) throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404)
     fs.rmSync(x.file, { force: true })
+    await forgetChanges(n)
   },
 })
 const parted = (id) => { const i = id.lastIndexOf('/'); return [id.slice(0, i), id.slice(i + 1)] }

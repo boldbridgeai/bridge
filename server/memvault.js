@@ -28,9 +28,9 @@
 // A new note you make in the vault isn't read. The plugin's key can only propose: keeping is Bridge
 // AI's own screens'.
 //
-// Kept in obsidian-sync-memory.json: what was listed (so a note dropped since is listed as gone), the
-// proposals the vault made and the state each is in, how many came today, and when memory was first
-// copied (said once, quietly, in Settings and the plugin).
+// Kept in obsidian-sync-memory.json: what was listed (so a note dropped since is listed as gone, and one
+// put back is written again), the proposals the vault made and the state each is in, how many came
+// today, and when memory was first copied (said once, quietly, in Settings and the plugin).
 import fs from 'node:fs'
 import path from 'node:path'
 import * as pm from './projmemory.js'
@@ -203,6 +203,16 @@ views:
         direction: DESC
 `
 const revOf = (md) => notesync.hashOf(JSON.stringify([md.sub, md.name, md.front, md.block]))
+// One that was gone and is back (undone, or restored from Recently Deleted) has a new mark, though it says
+// what it did: the copy in the vault was marked bridge_deleted meanwhile, and is written again without it.
+// (j: obsidian-sync-memory.json, its gone and back changed here; true when it was.)
+function cameBack(j, items) {
+  let any = false
+  for (const k of Object.keys(j.gone || {})) if (items.has(k)) { (j.back ||= {})[k] = new Date().toISOString(); delete j.gone[k]; any = true }
+  for (const k of Object.keys(j.back || {})) if (!items.has(k)) { delete j.back[k]; any = true }
+  return any
+}
+const markOf = (it, j) => (j.back?.[it.key] ? notesync.hashOf(`${it.rev} ${j.back[it.key]}`) : it.rev)
 
 // ---------- The list ----------
 // Each note and page with its mark (rev), where it goes, and for a note any proposal of the vault's
@@ -258,10 +268,11 @@ export function list({ vault = null, folder = 'Bridge AI' } = {}) {
   const listed = j.listed || {}
   const gone = j.gone || {}
   for (const k of Object.keys(listed)) if (!b.items.has(k)) { gone[k] = now; delete listed[k] }
-  for (const k of b.items.keys()) { listed[k] = listed[k] || now; delete gone[k] }
+  cameBack(Object.assign(j, { gone }), b.items)
+  for (const k of b.items.keys()) listed[k] = listed[k] || now
   for (const [k, at] of Object.entries(gone)) if (Date.now() - Date.parse(at) > GONE_DAYS * DAY) delete gone[k]
   const props = j.proposals || {}
-  const items = [...b.items.values()].map(({ md, ...it }) => ({ ...it, proposal: it.kind === 'note' ? proposalOf(props[it.key], it) : null }))
+  const items = [...b.items.values()].map(({ md, ...it }) => ({ ...it, rev: markOf(it, j), proposal: it.kind === 'note' ? proposalOf(props[it.key], it) : null }))
   // The first time anything is copied: said once, quietly (here for the plugin, in Settings a week).
   let notice = null
   if (items.length && !j.notice) j.notice = { at: now, vault, folder }
@@ -280,14 +291,18 @@ export function notice(vault, folder) {
 export function note(key) {
   const it = build().items.get(String(key))
   if (!it) throw fail('That isn\'t in your kept memory any more', 404)
-  return { key: it.key, rev: it.rev, sub: it.md.sub, name: it.md.name, front: it.md.front, block: it.md.block }
+  return { key: it.key, rev: markOf(it, read()), sub: it.md.sub, name: it.md.name, front: it.md.front, block: it.md.block }
 }
 
 // For Bridge AI's own writing while Obsidian is closed (obsidian.js addVaultSource): the notes with
 // no proposal of the vault's waiting on them (those are left for the plugin), links put right for
 // the folder it writes in.
 export const vaultSource = {
-  list: () => { const props = read().proposals || {}; return [...build().items.values()].filter((x) => !props[x.key]).map((x) => ({ key: x.key, rev: x.rev })) },
+  list: () => {
+    const j = read(), items = build().items, props = j.proposals || {}
+    if (cameBack(j, items)) save(j)
+    return [...items.values()].filter((x) => !props[x.key]).map((x) => ({ key: x.key, rev: markOf(x, j) }))
+  },
   note: (it, { root = 'Bridge AI' } = {}) => {
     const b = build()
     const where = (k) => { const x = b.items.get(k); return x ? `${root}/${x.md.sub}/${x.md.name}.md` : null }
