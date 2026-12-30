@@ -2,329 +2,54 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.31.0-beta.3
+## 3.31.0
 
-An agent can hand parts of its job to subagents on your other agents, what your bots and the Chief of Staff may change is yours to say, and the app comes back by itself when its server stops.
-
-### Changes
-
-- **Insights › Overview is a report on your last 30 days**: what's working, what's getting in your way, a quick win and a bigger idea; what you worked on; what went well; where things go wrong, with what you said and the conversations it's from; rules to add, things worth trying and prompts written for your projects; and what your meetings left open.
-- **It's filled in on this computer first**, with no model asked: a rule you keep telling agents, a question they keep stopping at, a file they keep having conflicts in, an error that keeps coming back, long conversations that use most of your tokens, a limit that stopped one account while another had room. Two weeks after a rule was saved, it says whether it helped.
-- **Write the Full Report** has a model you pick read a little of each conversation and write the rest. It says first who's given what and about how many tokens it takes, runs while you do something else, can be stopped, and says why when it can't be written. What doesn't check out against your conversations is left out, and so is anything that names a person. The next one reads only what's new, and it can be brought up to date each week once you say so.
-- **The report is written by the model you pick or by none.** If that model isn't running, the page says so, and nothing goes to another. Only models that can be asked with no tools are offered.
-- **Work and personal stay apart in the report.** With a space kept on an account of its own, Overview has a picker with your accounts' names: each has its own report, made from its own conversations and on its own account only.
-- **More keys and passwords are recognized**, in the languages Bridge AI is in, in addresses and in commands: in what the report's model is given, a bot's own answers, the files it sends, notes kept in memory and an MCP server's settings as they're shown.
-- **Each point has a button that does it**: Add a rule to the project's memory, start an agent with the prompt and project filled in, set up the handoff or a routine for tonight, hand an action item to an agent, write to the person who has it. Not Now puts one away for four weeks.
-- **The report takes the place of the write-up** and its Propose to Memory. One you have is in the page's menu until your first report is written.
-- **Insights › Usage has its year of activity back**, first and across the page, then the totals and streak, each day by model, and models, accounts, projects, weekdays and hours, with a click on a model or project to show it alone.
-- **Your Year in Overview** is the whole year, across the page.
-- **Insights follows your theme** on every tab: its charts and squares are in your accent, and change with it at once. Models and accounts keep colors of their own.
-- **Insights opens on Meetings** when meetings are most of what there is. With nothing to tell yet, or after a quiet month, it says so in a line.
-- **Codex's tokens in Insights › Usage** are under the folder each conversation ran in, with Claude Code's.
-- **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
-- **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
-- **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.
-- **What a subagent is held to**: your own deny and ask rules, your organization's Claude Code settings, and its space's account. It shows its account and tokens. Where an organization has requirements for Codex, or its settings can't be read in full, subagents don't start and say why.
-- **Applying a subagent's changes** is on Macs for now. On Windows and Linux they can be read and copied. Subagents that change files don't start in a SHA-256 repository.
-- **The app's window comes back by itself** after its server stops, crashes or restarts, with one server running. Meanwhile it says what's happening, with Restart or Try Again.
-- **A slow server isn't ended**: Bridge AI no longer takes one that's slow to answer for an older one, and an older one is replaced only once a meeting or other work is done. One that never answers is tried three times, then the window says so.
-- **Behind a company's proxy**: the desktop app, and the agents it starts, use your network's own certificates (`NODE_EXTRA_CA_CERTS`). Settings › Devices & Access › Phone says which file is used, or why it isn't.
-- **Share Links**: uploads of 2 MB and more to a shared app keep the link open and arrive whole. One over 10 MB is turned down in words, and the link stays open.
-- **Setting up a bot in a browser** says which steps are done in Bridge AI. On a computer with no app, a code in the terminal does them.
-- **A bot's Activity** says when a program or a browser tab made a change.
-- **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
-- **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
-- **Subagents at work** count as work before Bridge AI restarts itself.
-- **Changes and Files open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. Where there's no room for both, it takes the chat's place, with the way back. Preview has the chat's place.
-- **An app in Preview, an HTML file or a PDF** gets the keyboard when you click in it or Tab into it. One that takes it by itself no longer gets what you're typing in the chat or an address. In Safari, one that keeps trying is closed, with a button to open it again.
-- **A picture from Preview** goes in the message box of the agent it was taken for, also when you've gone to another meanwhile.
-- **Today opens from the top bar**, at your next meeting's time, or at Today when nothing's coming up. The strip of icons at the right is gone, and so is Settings › You › Layout: every computer is the same.
-- **An agent's branch and number of changed files** show again in the sidebar and in its header. They were missing since 3.8.2.
-- **A message that asked for the screen** and goes in without it says so.
-- **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
-- **Switching to a model on this computer** in Bridge AI's own chat works again, from any model and back, in the same conversation. It starts to load as you pick it. One that isn't downloaded says so.
-- **The model button** stops turning as soon as the chat has switched, also back to a model it was on before.
-- **The floating meeting card** has a button each for Watch a screen, Record screen and Capture again, in place of the switch between Notes and sound and Screen.
-- **A screen that doesn't start** during a meeting says so in plain words, with the button to click. When macOS's picker fails as it opens, it's opened once more by itself.
-- **A long meeting's live board** opens large enough to read, from the top. Point at a suggestion, or tap it, for its Keep and Discard; the arrows at the foot of the board go from one to the next. They used to lie on top of each other, and the bar over undo.
-- **AI Assist's suggestions on the floating card** come one at a time, from its last look, and stay for five minutes at most. Dismissing one no longer brings up an older one.
-- **A meeting recording on the phone** has Pause and Stop at the top. A view you tap scrolls into place, and the transcript follows what's being said.
-- **When a meeting ends**, it opens on Summary and says what it's waiting for. A meeting nobody was heard in, or that wasn't transcribed, says so.
-- **After a meeting**, Keep all and Discard all are above its suggestions and its board, My notes shows all of your notes, and Back from the whiteboard returns to the Board view.
-- **A meeting's live board** keeps to decisions, blockers and who does what, three new things at a time. What it left off is kept under a count, and goes on with a click.
-- **Suggest what to ask** gives one suggestion at a time, about every three minutes at Medium.
-- **Action items**: Send all to Chief of Staff is one button above the list, and takes up to 100. Each item's own buttons show on the one you're on.
-- **Meetings** opens with your meetings on the first screen: search, Ask and Since last time share a row.
-- **On a phone**, the meeting view you're on always shows its name.
-- **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
-- **Recently Deleted**: what you delete is kept for 30 days: meetings, and the videos, pictures and files in them, dictations, whiteboards, routines, ideas, prompts, design packs, widgets, reminders, pointers, notes, and bots with their memory. Restore puts it back as it was. Delete Now, pressed a second time as Delete for Good, removes it at once.
-- **Undo** is also offered after smaller things: clearing something from Needs You, taking a file or an agent off a list, ticking an action item, and taking back a message that waits to be sent.
-- **A bot restored from Recently Deleted** that had its own app comes back paused, to connect again. Its tokens are deleted with it. One that would be on a shared connection it wasn't on before is paused too, and says which.
-- **`!forget me`** also deletes what a bot's owner had already deleted about that person, and says when something couldn't be deleted. Deleting a bot's activity history also deletes what its helpers were asked and said from Bridge AI's record of them.
-- **A file linked to a meeting by its path** can't be one from Bridge AI's own folder or the folders that hold your keys, and those folders can't be Places.
-- **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
-- **The recording bar** keeps its buttons in one row, with Stop last.
-- **One card under Bridge AI's icon in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. Start Recording is there at all times and is Stop Recording while a meeting is recorded. A right-click opens the menu as before. On a phone, the icon at the top left opens the same card.
-- **Bridge AI keeps its Dock icon and its menus** on a Mac when dictation, Ask From Any App, the floating meeting card or another small window opens over other apps.
-- **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
-- **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
-- **A message to an agent that's waiting for your answer** is held until you've answered, for the questions Bridge AI knows, and Chat says so. It could be taken for a yes. **Send Anyway** sends one that's held where Chat has no card for the question, in the app or on your phone.
-- **In Chat, a (y/n) question** shows the lines above it. No is answered there, Yes in the Terminal. Antigravity CLI's commands in Alt-Screen are approved in the Terminal too.
-- **What you've read to the end** in Chat stays read while a clock or a spinner on the agent's screen changes.
-- **A bot's change too long to show whole** can't be approved in Needs You: ask the bot for smaller parts.
-- **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
-- **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
-- **Talk pauses** while you dictate, a meeting is recorded or another app is on a call, and says so. On a call, Talk Anyway goes on, and what it's about to send then waits for Send now. What it reads aloud isn't taken for your words.
-- **Talk's small card over other apps** shows that it's listening, with End.
-- **On a phone**, Talk is at the top of every tab and opens a screen of its own. It asks one thing at a time. Pulled down, it goes on in a small bar.
-- **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
-- **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
-- **Before Talk sends** something to an agent, you hear all of it first. Then you have three seconds to stop it: say no, stop, wait or cancel, in any sentence. "Stopped" is said only once it was.
-- **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
-- **Spoken answers** say versions, times, amounts and names as a person does, with even pauses and loudness.
-
-### Security
-
-- **Your bots**: only you can let one do more, rename it, change what it's told, undo a change it made, or say yes to what it waits on: in Bridge AI's window, or on a phone you keep. Programs can propose. File changes, pushes and Share Links a bot asks for are approved on its own computer, or on a phone paired with it.
-- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). What you type in its terminal is as yours as what you send from Chat, put right as you type too (Ctrl+W, Option+Delete, Option with the arrows and the like). Your answer to a task is yours, and what it notes on it stays.
-- **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, removing it, unlinking a computer, and changing or stopping the relay are yours alone. So is letting a device in, or shutting one out, in Which Devices May Connect.
-- **Your Bold Bridge account**: deleting it, taking another device off it, or signing another of your computers in to it is yours alone, and only a computer you keep can be signed in from here. So are signing out and moving it to another accounts service.
-- **On a computer with no app** that keeps a device or is signed in to your account: signing out, moving the account, changing or stopping the relay, removing a device, shutting one out or letting it back in, unlinking a computer and keeping another phone take a phone you keep there, or the code Bridge AI shows in its terminal (in Docker, in the container's log). Its page asks for the code, and so do `bridge-ai pair`, `bridge-ai relay` and `bridge-ai phones`. A phone it keeps can remove another, in Settings › Devices & Access › Phone.
-- **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
-- **The Talk key, the dictation key and Ask From Any App's keys** are changed only by you, and so is whether the first two work in other apps. Only you turn on what listens or shows the screen (Ask From Any App, dictation, listening for a follow-up, noticing calls, recording the other side of a call, Remote Screen and Preview), or turn off a recording's stopping by itself.
-- **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
-- **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
-- **While an agent has the screen**, what's done only with someone at the computer (Full Access, setting up an agent) isn't done from a phone over Tailscale either, nor for a program that says it's one of your devices, nor from a phone you haven't kept yet. A phone you keep goes on as before.
-- **Adding an MCP server** waits for someone at the computer while an agent has the screen.
-- **In a browser tab**, what only you can do offers Open in Bridge AI.
-
-## 3.31.0-beta.2
-
-Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.
+Talk with your Chief of Staff out loud, run open models on your own computer, get a written report on your work, keep what your projects decide, and undo what you delete.
 
 ### Changes
 
-- **Talk to Chief of Staff** (replaces Ask out loud): hold Talk in the top bar, or the Talk key (⌃⇧Space; Ctrl+Shift+Space on Windows and Linux) anywhere in the window, and talk to the Chief of Staff. In the desktop app on a Mac the key works from any app. On a phone, hold the Chief tab, or Talk on Home or in the Chief of Staff's chat.
-- **The card**: opens over the current screen with your words as you speak, the answer as text while it's read aloud, what the Chief of Staff is doing, and Stop and End.
-- **Fast first words**: each spoken message carries a snapshot of up to 3,000 characters, most urgent first: what waits on you, the agent on screen, the Chief of Staff's helpers and open tasks, and every agent by space with its status, last ask and the first line of its last reply. It goes between `copied-` lines as information. The Chief of Staff answers from it first and runs commands only when it isn't enough.
-- **Read as it's written**: the answer is read a sentence at a time as it arrives. Talking, Esc or Stop stops the voice at once.
-- **A conversation**: after an answer, Talk listens for a follow-up for about 8 seconds with no press. End, "that's all", "thanks" or silence ends the conversation. Follow-ups go to the same Chief of Staff thread.
-- **Say it, then send**: when the Chief of Staff answers something said out loud with `bridge send`, `bridge new` or `bridge delegate`, the server holds it for 3 seconds, says "Sending <agent>: <brief>", and shows it on every window and phone with Stop and Send now. Saying "stop", or pressing Stop or Esc, cancels it, and the command tells the Chief of Staff it wasn't sent. Typed messages work as before.
-- **Reports aloud**: while a conversation is open, and for 5 minutes after, a helper's report is marked for speech and the Chief of Staff's short update is read aloud. Otherwise it's a notification, as before.
-- **Settings**: Meetings & Voice › Spoken Answers has a Talk to Chief of Staff group with the Talk key (three choices or Off), Listen for a follow-up and Say reports aloud. A Talk key that's also the dictation or Computer Use key is flagged.
-- **On this computer only**: speech to text and the voice stay on the computer or the device. Only Bridge AI's own page or a paired phone can talk, stop or hurry a held send; a phone's message is held to AI Provider consent, as other sends are.
-- **The first run is one page** with one button. It lists the agents here and the most used ones, with the other agents, an API key and a model on this computer folded below, and your projects as one line with Review. Its title says how things stand ("Claude Code is ready"). Nothing has to be done to press Start, or Import and start, and it asks for no password and no permission. It replaces five steps; someone part-way through them lands on the page, and someone already set up doesn't see it.
-- **One Set up button for each agent** takes it from nothing to Ready: Node.js first when the agent needs it, then the agent, then its sign-in. The row says which step it's on, can be cancelled, and says what went wrong with Try again. It goes on with the window closed and after a reload. Set up all does every one listed. Settings › Agents & Models › Agents starts with the same rows, on the computer and on a phone.
-- **Signing in without a terminal**: open the sign-in page, and paste the code if the page shows one. Other ways to sign in has a one-time code (Codex, GitHub Copilot CLI), an Anthropic Console account and an API key. Show the terminal shows the agent's own, and it comes up by itself when the agent asks something the steps can't answer. On a paired phone the sign-in page opens on the phone. Every other Sign in button (Usage, Today's brief, Needs You, Computer Use, New, a chat, and an agent in a window of its own, where it did nothing) opens the same steps in a sheet, which closes by itself once you're signed in and stops the sign-in when you close it first.
-- **Setting up goes on when Bridge AI restarts**: an install or a sign-in under way is picked up in the tab it was in, so nothing is started twice. One that stopped meanwhile says so.
-- **A pasted sign-in code** is typed only while the sign-in still asks for one.
-- **A full disk** during a Node.js or model download says so on its row. Node.js's asks for 350 MB free before it starts.
-- **Who makes an agent** is on its row in Set up where the name could mislead.
-- **What an agent starts with** is one field, model and effort, in its row in Settings › Agents & Models › Agents, with where it comes from: recommended for your plan, your choice, set in the agent itself, or its default. The default agent's model is shown there, no longer a second time under Default agent.
-- **What the first run's steps asked is asked where it's needed**: What you use Bridge AI for is in Settings › You and starts as Both (agents and meetings). Keeping the computer awake is asked once, as a phone is paired. Obsidian is offered once, in a line under the first meeting's notes, at this computer. Speech models, the calendar and the rest stay in Settings › Agents & Models › Agents › Set up, or set themselves up the first time they're used.
-- **The first run ends on New** when an agent is signed in, a key is connected, or Ollama or LM Studio is running, and on Home otherwise.
-- **One model picker** for the agent, its account, its model and its effort: in New and Home's box, in the New Agent dialog and behind a chat's model button, on the computer and as a sheet on the phone. Each agent and each account has its own icon, two accounts told apart by a letter and by name. It replaces the agent list, the model list, the effort chip, the account menu and the hand off list that were separate.
-- **What will run is said by name**: the button has the agent's icon, the model ("Opus 5.6"), the effort, and the account when there's more than one. It names the model an agent starts on by itself, where it said Default.
-- **Each model once, by one name** in every list, message and label. "Opus" and "Opus 5.6" were two rows; an id like "gpt-5" or "llama3.2:3b" now shows only when you point at it.
-- **Favorites, search and keys**: star a model to keep it at the top of the picker on every device; search across agents; arrow keys, Enter, Esc and ⌘1 to ⌘9.
-- **Set up from the picker**: an agent that isn't installed, or an account that's signed out, is dimmed, and picked, shows its steps there. **+** adds an account, an agent, an API key or an open model.
-- **Adding an account**: name it, then the same sign-in steps as in setup, from the picker, Settings, Usage and the top bar. The terminal shows only when asked for or needed.
-- **On this computer** has a place of its own in the picker, with More open models to open Open Models.
-- **Settings, Meetings, Studio, Whiteboards, Dictation, Routines, Computer Use and Insights** choose a model from the same list, by provider, with a search.
-- **In a chat**, a model picked on another account continues the conversation there on that model; one picked on another agent opens the hand off with it chosen.
-- **Open Models**: a page of its own in the sidebar, under More on the phone and in ⌘K. About a hundred open models in one list, with what each is good at, its download size, the memory and graphics it needs, and how it runs on this computer. Downloaded models are first, then the recommended one. Settings › Agents & Models › Model Providers keeps one row that opens it.
-- **Runs on this computer**: a switch over the list that shows only the models this computer can run, and says how many do. Search, filter by what a model is good at, and sort by best for this computer, smallest, fastest or newest.
-- **What a model needs in full**: open its row for the memory, graphics, disk space and oldest macOS it needs, how much it reads at a time, its licence and its file.
-- **How a model fits**: whether it runs well, runs slowly, is tight or needs more, and the least memory it runs with, worked out from the model's file, the memory it needs for what it reads and what the computer needs for itself. It was a fixed memory tier per model. Gemma 4 26B-A4B is now offered with 24 GB, as Tight; Gemma 4 31B is a good fit from 48 GB; with 64 GB the recommended model is Gemma 4 26B-A4B; and a graphics card with room for all of a larger model gets that one recommended. A model that would write slower than people read says it's slow.
-- **How fast here**: an estimated range in words a second before a download, and the speed measured on this computer once the model has answered.
-- **From Hugging Face**: search it from the same page for a model that isn't in the list, only when pressed. Each model says who made it and who packaged it, how it fits, and has its file picked for this computer. Models that aren't for chatting are left out.
-- **Downloads** can be paused, resumed and cancelled, from the phone too, and show the time left. A second model downloaded no longer replaces the one Bridge AI's own jobs use.
-- **Every model file is checked**: only files Hugging Face lists with a SHA-256, at one version, can be downloaded. Others say why they can't.
-- **Models that ask you to agree first** say what to do. Your Hugging Face key is used when you've added one, and is sent only to huggingface.co.
-- **Run on Hugging Face**: with your Hugging Face key, some models too big for this computer can be chatted with at Hugging Face. It says first that what you write leaves the computer and that Hugging Face bills your account.
-- **Little memory free**: before a model starts, the memory free then is checked. With too little for it, Open Models says so first and offers a smaller one you have downloaded that fits; a chat or a job that loads one anyway says the computer may slow down. An agent asks the same way before it starts, in New Agent, Home and Hand Off, on the computer and the phone.
-- **An agent on an open model**: Codex and Claude Code can run on a downloaded model, with no account or sign-in. It's picked under the agent in the model picker, in On this computer, or started from the model's row in Open Models, on the computer or a paired phone. A model is offered for an agent once it's been tried with it: GPT-OSS 20B, with Codex and Claude Code. Before it starts, it says to check its work. Where none that's good enough fits, Open Models says what a computer needs for one.
-- **What such an agent is doing**: its chat says when the model is loading, reading (how far, and about how long is left) or waiting for another agent, and what to do when the model stops, memory runs out or the conversation is longer than it reads at a time. How much it reads at a time goes by the memory that's free as the agent starts.
-- **One model at a time**: agents and chats on the same open model share it, an answer at a time; one on another model waits for the turn that's going on to end, and says who it's waiting for. A chat no longer loads a second copy of its own, and a model still loaded after Bridge AI crashed is let go as it starts again.
-- **Your own settings stay as they are**: such an agent has a settings folder of its own, goes by what you've allowed and refused, the folders you trust, Claude Code's sandbox and Codex set to read only, and ignores an address, key or model set for your accounts. Its use counts as this computer's, at no cost.
-- **Quit Bridge AI** and these agents end with it, as the model runs in it; they go on in their conversations when it's open again.
-- **Codex's Ask first and Edit freely** say on Home what Codex does: it changes files in the project and runs commands in its sandbox without asking.
-- **Hand Off** offers the models on this computer, and moves a conversation from one back to an account.
-- **Less to read again**: llama-server keeps what it read of other conversations in memory that's spare on this computer, up to 4 GB.
-- **Fixed**: a Qwen, DeepSeek or other model downloaded from Hugging Face was missing from the model lists while More Models was off.
-- **Fixed**: an OpenCode agent's first message, and one sent while it's still starting, could be lost on a busy computer.
-- **Fixed**: on a phone, Chief's page was spread over the whole screen while the Chief of Staff wasn't running.
-- **Word, Excel and PowerPoint files open in Studio** wherever they're clicked: a name in a chat, an agent's Files, Go to file, ⌘K and the Chief of Staff's results. Files' own view of one is Preview in its menu. Markdown, text, CSV, web pages and PDFs open beside the agent as before, with Open in Studio.
-- **Back on a phone** from a file in Studio returns to the chat or list it was opened from.
-- **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
-- **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
-- **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
-- **A new agent opens as soon as it has started**, wherever it's started from. Bridge AI waited more than a second first.
-- **Your first message is in the chat from the moment it opens**, marked Sent. It said No messages yet until the agent's log had it.
-- **Your agents are in sight when Bridge AI opens**: with four or more, Studio, Tools, Computer Use, Insights and Open Models start under More in the sidebar, as on a phone. Open or fold More yourself and it stays that way.
-- **Insights has three tabs in one design**: Overview, Meetings and Usage, each with a period to pick, the most useful thing about it in a line, a few numbers beside the period before, and a chart. Overview takes the place of You and Agents.
-- **Overview opens with what your agents got done**: pull requests merged or opened, commits, files changed, their longest stretch on their own, or where they waited for you. It's counted on this computer from your agents' logs, with no model asked. Each project shows what was finished in it.
-- **Worth Trying** in Overview gives up to three suggestions from the week's numbers, each with one button that does it. One is new: give a project a rule when its agents are often stopped or turned down.
-- **The 40-hour work week is gone from Insights**, and the hours "left" of it. Time Saved, Where You Worked From, Week by Week, the write-up and the record of your time are under More.
-- **Share Your Week** can include pull requests and commits, and Monday's notification says what your agents got done last week.
-- **Insights with nothing to show yet** says what will be there and offers Start an Agent.
-- **Fixed**: meetings no longer show in Overview after Meeting Insights is turned off.
-- **The Agents board starts as one line** under a chat, at any window size, with Issues and the Agent Map in its ⋯. One you've opened, closed or resized stays as you left it.
-- **⌘1 to ⌘9 and Ctrl+Tab** go between tabs in the desktop app (Ctrl+1 to Ctrl+9 on Windows and Linux). ⌘9 is the last tab.
-- **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.
-- **A meeting that's recording is safe from updates**: updating, restarting, reloading, closing or quitting while a meeting records asks first. An update can wait until the meeting ends.
-- **On a phone, a finished meeting opens on its summary**, with its details and controls under one row.
-- **Your calendar on Home**: it says whether your calendar is being read, isn't allowed, couldn't be read or isn't connected, and offers Connect only when none is.
-- **Home's Now tile** offers Start an Agent and Take Notes when there are no open to-dos to plan.
-- **Red is only for recording**: dictation, Talk, Ask and Computer Use show a microphone or the app's own colour while they listen.
-- **On a phone, the computer's name stays readable** in the top bar while a meeting records. Focus and Notification sounds are also under More.
-- **Chat says when it may be behind** its agent's terminal, with Open Terminal beside it (Claude Code and Codex).
-- **Chat stays where you scroll to**, however little, with a button to the newest message.
-- **Antigravity CLI**: an agent started with no message is matched to its conversation by the first message you send it. With two open and empty, one could show the other's.
-- **An agent that couldn't be reopened** after a restart is in Needs You with Try Again, and your phone is told once. One that takes more than 90 seconds says so.
-- **What needs you is one number everywhere**, for all your computers: the top bar, Home, the sidebar, the phone and the menu bar. A list of one computer's says which.
-- **Search finds meetings, to-dos and dictations**, by name and by what was said.
-- **The Agents board** starts as one line in a short window and shows only under an agent. How you leave it is kept.
-- **Memory and To Keep** are in the phone's More and in Search. Project Memory is always in a space's menu.
-- **An agent has the same name in every list**, and Needs You, Agent Map and Meeting Insights are written one way.
-- **What you type in Studio, Files or on a whiteboard is kept** when it can't be saved, and is there when you open it again. Closing the app's window with work not saved yet says so first.
-- **Studio's Locations** no longer lists the hidden Recovery disk or mounted installers.
-- **Usage says when your agents' usage couldn't be read**, with Try again, and no longer needs Node.js installed.
-- **Setup asks for your computer's password** in plainer words, and its calendar tab is named for the calendar.
-- **Quick Actions**: one picked in Finder just as Bridge AI sets them up again runs, and one that can't run tells you in a notification.
-- **Computer Use's button** says what a kept task will do, and the box says which mode it starts in.
-- **Pictures from the web in a meeting's summary**, or in an answer about your meetings, aren't loaded. Their words are there as a link, also in what you save, copy or export as Markdown.
-- **A deck a model writes** has no pictures from the web put in it, and keeps its code samples.
-- **Saved, exported and copied notes** keep every word of code, formulas and HTML. A diagram that could load something from the web is there as text.
-- **Screenshots in a saved note** open when the meeting's name has a # in it.
-- **Fixed**: an upload to a shared app that the app refused halfway could stop Bridge AI on the computer sharing it.
-- **A picture from the web that never finishes loading** is stopped, and a file with many slow ones doesn't hold up the next.
-- **On a phone, what you ask of a meeting's AI** goes only to the providers you allowed there.
-- **A whiteboard or meeting you delete** is off Home at once.
-- **Hand Off's button** comes on when the agent finishes, with its panel already open.
-- **Long computer names** end in "…" on Home and the Agents board.
-- **New Agent has the microphone and attachments** a chat has, on the phone and the computer. What you wrote, said or attached stays when you close it.
-- **Settings has a search** that knows everyday words, such as "dark mode" or "stop notifications", and opens the setting. ⌘K finds settings by the same words.
-- **An agent started from a meeting's action item** opens in the project's own space.
-- **Its own branch** is offered to an agent only where git can make one. In a repository with no commits yet, it says why not.
-- **Words you dictate** go to the end of a draft you haven't clicked in.
-- **About & Updates** says where your data is kept and how to delete it.
-- **Set up installs Grok Build**, xAI's own agent, in place of the community `@vibe-kit/grok-cli`. It starts with a model, effort, permission mode and first message; its conversations can be resumed or copied, and Chat and Find read them.
-- **Another maker's `grok`** is listed as Grok CLI with who makes it, and keeps working. xAI's can be set up beside it.
-- **Grok Build's questions as it starts** (signing in, trusting a folder) show under Needs You, with its answers as buttons.
-- **A file Grok Build changed** opens as a diff in Chat, and the model menu shows the model it's on, also after `/model` in its terminal.
-- **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
-- Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
-- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
-- **Fixed**: Talk's card could go on saying the Chief of Staff was working on it after the answer was in its chat, and a chat could show the list of agents sent with what you said. Talk now says when no answer is coming, or when the Chief of Staff needs one from you, with **Open its chat**.
-- **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
-- **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
-- **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
-- **Dictated words stay with their chat**: words said in one chat's message box went into another chat, or nowhere, when you had moved on before they were ready. They now go into the box they were said for, at its cursor, with a line saying so and Go to It. The cursor stays where you're typing.
-- **Dictating into something that has closed** (a search, a form): the words are shown to copy, and are in Dictations. They went into the message box on screen before.
-- **Closing or reloading the window** while words are being written out keeps them in Dictations.
-- **A pencil by an agent's name** in the sidebar and the Agents list marks a message you've started and not sent.
-
-### Security
-
-- **Computer Use**: `@screen` gives an agent the screen only from your own words. In the name of a file, an email or a meeting you add with @, in a comment that quotes an agent's change, in quotation marks, in a block of code, or in a program's message that you send again, it gives nothing. The message box says so.
-- **Computer Use**: "Using this screen for this task" goes from an agent's view as soon as the agent lets go of the screen.
-- **On a Mac**, another program can't have Bridge AI's own executable run its code, so it can't use Bridge AI's Accessibility or Input Monitoring that way. Each Mac build is checked for this, its fuses and its signature before it's released.
-- Bridge AI refuses a switch given with whitespace before it as it starts, like any other switch. On a Mac it ignores `SSLKEYLOGFILE`.
-- postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.
-
-## 3.30.0-beta.9
-
-With many agents open, the quiet ones move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
-
-### Changes
-
-- **Earlier, once there are many agents**: with more than 20 agents open on a computer, the quietest move under Earlier in their space until 15 are left in sight, in the sidebar, on the Agents board, on the phone and in Devices. One goes only after 7 days with nothing new, or when its pull request was merged. One that ended by asking you something or with an error, or that needs you in any other way, stays in sight however old it is. Nothing is stopped or deleted, and it comes back when something happens on it or you write to it. Choose 1, 3 or 7 days, or Never, in Settings › Agents & Models › Agents.
-- **Settle and Snooze** are in every agent's ⋯ menu. Snooze until later today, tomorrow, next week or a time you pick.
-- **Find a thread by what it was about**: type what you remember in ⌘K (Search on a phone) or History. It looks at names, spaces, folders, branches and what was said, in any order, in open and closed threads, on this computer and your linked ones. Each result says its computer and when it was last used, and a computer that couldn't be searched is named.
-- **More conversations are searched**: Claude Code, Codex, Gemini CLI, Cursor Agent, Copilot CLI, Qwen Code and Bridge AI's own chats, and Antigravity CLI's for agents open or closed in Bridge AI. Ones too long to read are counted as not read.
-- **History** lists your latest threads by date when nothing is typed.
-- **Chief of Staff finds threads** by what they were about, and messages or resumes one on its own computer.
-- **The sidebar shows how long ago** something last happened on each agent. An offline computer in Devices keeps its agents listed, with when it was last seen.
-- **Closing an agent** says whether its conversation is kept, and the note has Undo.
-- **Meetings has its own icon**, and so do starting a recording and asking out loud. The microphone means dictation.
-- **The phone's Agents**: a box to find an agent by name, New Agent beside the title, and Group and Sort under ⋯. In an agent, Files, Changes and Preview are under ⋯ by name, the buttons are larger, and its status is a word.
-- **Permission requests on a phone** show every answer at once.
-- **Codex's questions with no answers to pick from** have a text box in Chat, on a computer or phone. Codex's `/` menu has permissions, fork, usage and goal.
-- **Codex and Antigravity CLI are told** they run in Bridge AI and where the project's memory is. Codex isn't on Windows, or when you have your own `developer_instructions`; Antigravity CLI is from 1.5.32 on.
-- **`@screen` with Antigravity CLI** says that it can't be given the screen.
-- **An account for each space**: with more than one Claude Code or Codex account, a space's ⋯ menu has a line for each agent to choose the account for that space. New agents and terminals there start on it, and Auto, usage limits and Hand Off don't move it to another. An account picked for one agent still wins, also through its restarts. Agents already running keep theirs, with Restart to carry on the same conversation on the space's. If that account is removed or signed out, the space says so, and nothing there starts on another by itself. On the phone too.
-- **AI Assist uses the space's account too** for work that belongs to a space: Studio, whiteboards, a pull request's draft, Tools that write with a model, and `bridge ask`. What isn't about one space, such as meeting notes and summaries, uses your default account.
-- **When a sign-in ends**, Chat, the sidebar and Needs You say which account, once for all its agents, with Sign In. While the account's own check says it's signed out, your messages wait and go in after you sign in, or at Send now.
-- **New Agent** is a labeled button at the top of the sidebar, always in sight, and each space has its own beside its name. Both open ready to type in, and what you type or send before the rest has loaded is kept. New Space has its own row.
-- **When another model writes than the one asked for**, because that one couldn't, what it wrote says which and why.
-- **Project memory**: each project has a memory of small notes (decisions, rules, facts, open items, people, references) with a `MEMORY.md` index, in Bridge AI's data folder. Anything you didn't write yourself is a proposal until you keep it, from Bridge AI on the computer or a paired phone.
-- **Meetings propose to project memory**: a meeting tagged with a project proposes its decisions, and the action items that say who and when, to that project's memory, each citing the minute of the transcript; the meeting's page says what was proposed. Opening a cited minute shows that line of the transcript.
-- **Nightly tidy**: once a night Bridge AI proposes merging duplicate notes, retiring notes past their date and settling notes that contradict each other, as one card to keep or drop. Your own notes are never the ones changed.
-- **Notes reach the vault while Obsidian is closed**: with Bridge AI Sync on and Obsidian closed, Bridge AI writes new and changed notes into the vault at the plugin's paths, and the plugin takes them over when it opens, with no second copy.
-- **Back Up & Move carries project memory**: kept notes go with the rest, listed and checked before they're applied.
-- **Agents read project memory and propose to it**: Claude Code started in a project with kept notes is told where its `MEMORY.md` is and may read that project's notes. Any agent can propose a note with `memory propose`, find notes with `memory find` and see the index with `memory show`; a proposal from an agent is never a rule, never a fact about you, never a secret, and waits for you. Memory shows, for each project, what your agents already keep in its folder (`CLAUDE.md`, `AGENTS.md`, Kiro's steering, Claude Code's own memory), with Keep in project memory on each line.
-- **Helpers keep memory per role**: each of Chief of Staff's helpers starts with its role's memory and its project's, as information before its brief, and proposes to them with a key of its own that works only while it's at work. Chief of Staff proposes a rule only on a turn you sent it, and a change to its playbook on a turn no person sent is put back and waits for you as a change to keep or drop.
-- **Bots' memory in To Keep**: what a bot proposes to remember waits in Memory's To Keep too, and keeping it there is keeping it in Settings › Bots › Memory.
-- **About You for your agents**: with Share with your agents on (off unless you turn it on), your agents can read About You as it was when you turned sharing on, or as you last saved it. When Bridge AI's draft of it changes after that, the change waits in To Keep, and your agents get it only once you keep it.
-- **Let your agents use Obsidian**: once Bridge AI Sync has a vault, one click copies Obsidian's own agent skills, from Bridge AI, into Claude Code's and Codex's skills folders, showing what it writes first; Remove takes them away. Agents are told where the vault and each project's page are, to read, and to write there only when asked.
-- **Project memory in Memory**: Projects & Products lists each project with notes kept or waiting, and opens its notes by kind (Rules, Open Items, Decisions, Facts, People, References), each with its source to open (a meeting at the cited minute, a file, a web page), who it came from and when. Add a note, edit the notepad in place, and mark a note past its date or drop it, with Undo.
-- **To Keep**: everything proposed to memory waits in one list in Memory, by project and then by where it came from, with Keep, Edit then Keep, Drop, and Keep all for a group (with Undo for 10 seconds). Keeping, editing and dropping are taken only from Bridge AI's own window on the computer or a phone paired with it, never from a browser tab or a program with Bridge AI's key.
-- **Used N memories**: under an agent's or Chat's replies, a line says which project notes the conversation used, with Wrong and Past its date. A Chat started in a project's folder is given that project's kept notes as information.
-- **Memory on the phone**: To Keep as one card per proposal with Keep, Drop and Edit; a project's notes to read; Needs You shows one line, "Memory: N to keep".
-- **Insights has four tabs**: You, Agents, Meetings and Usage, on the computer and on the phone (More › Insights). Agents has the last 30 days and the write-up.
-- **Insights › You**: your time in Bridge AI by project, space, part and day; your agents' time beside it; what they did while you were away, with the longest stretch, how many at once and how long they waited for you; the hours on your linked computers; and what you did from this computer, your phone and another computer, with Computer Use's runs.
-- **Time Saved**: agents' hours and your time with them as measured, then one figure, an estimate, with each line it's made of. What an hour of an agent's work counts as (half an hour of yours, unless you change it), your typing speed and the minutes a meeting's notes save can be changed. With too little to go by, there's no figure.
-- **What You Can Do Better**: up to three suggestions from the week's numbers, each with one button that does it. Work on This shows a number when you began and each week since. Not Now puts a suggestion away for four weeks. Remember This proposes a project's to its memory, or adds a line to About You; the line is shown before you press it, and kept as shown.
-- **Over Time**: each week's totals are kept, and up to twelve weeks of a figure show side by side once there are three.
-- **Your Year**: Insights › You has a square for each day of the last year, darker for more, for your agents' hours, your own time, your meetings or your tokens, with active days, your streak and your busiest day.
-- **Usage and Insights open at once**: both show the numbers as they were last worked out, also after Bridge AI restarts, and say Updating… while newer ones are read. The reading runs in the background, in short bursts at low priority, and asks no model. Only the first reading ever is waited for, and Refresh. A day's tokens stay in Usage for a year after the agent clears that day's logs.
-- **Keep a Record of My Time**: your own time is a record on your computer, on unless you turn it off at the foot of Insights › You, where Delete This Record deletes it, every week kept and a write-up made with them. It's turned off from any page of Bridge AI on that computer or your phone. Turning it on, deleting it, Work on This and Remember This are taken from the app on that computer or a phone it keeps, and from the page where Bridge AI runs with no app. It has minutes and counts, never words, titles or file names, and isn't part of the usage stats. PRIVACY.md says what's kept and where.
-- **Usage's history is in Insights**: tokens, cost, activity, streaks and the split by model, project and account are Insights' Usage tab, and Today's Usage tab is gone. Stats, patterns and history on Today's Usage card and on the phone's Usage, and ⌘K's Usage stats and history, open it. What's left of each plan, resets and which account new agents start on stay where they were.
-- **Meeting Insights is in Insights**: it's Insights' Meetings tab. Meetings keeps People as a tab; its Insights tab is gone, and a Meetings window left at it opens at its list. ⌘K's Meeting Insights, Home's Meeting Insights tile, Meetings' note when it turns itself on (Show Insights) and `?insights=meetings` open Insights at Meetings. Its switch, and turning on by itself after 5 meetings, are as they were.
-- **Your Week counts meetings**: with Meeting Insights on, Your Week has the week's hours in meetings beside your agents', with what's left of your working week (the working days and hours of Find a Time, in Settings › Mail & Calendar). Monday's notification and Home's Insights tile say the hours in meetings too. Share Your Week can add them, your own time, your agents' time while you were away and the time saved, each once ticked, as a number: never a meeting's name, anyone in it or a space.
-- **What You Learned**: a part of Insights › You listing the week's decisions kept, open items closed and rules added in project memory, by project. Each opens its note in Memory. Only kept notes are listed, never proposals; a week with none says so in a line.
-- **Write insights reads your meetings and your weeks too**: with Meeting Insights on, the write-up is given your meeting time beside your sessions, and it's given last week and this one from Insights › You and what you're working on, all as numbers only, with no titles, names or transcripts; the page says so beside the button. A write-up a program asks for with the API key is made without your weeks.
-- **Propose to memory**: each Try next item of the write-up proposes itself, in one click, to the project it's about (or the one you pick) as an open item from Insights. It waits in To Keep, where only you keep it, from Bridge AI's window or a paired phone. Proposing is taken from Bridge AI's own page only.
-- **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
-- **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
-- **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
-- **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
-- **Fewer tokens for Bridge AI's own work**: meeting notes, titles, tidied dictation, drafts and the other short jobs given to Claude Code start it with no tools, MCP servers or skills, and with the job's instructions in place of its coding ones: about 2,000 characters sent for a small job, where it was 50,000. Chats, bots and `bridge ask` keep everything. With an Anthropic API key, each step of a chat or a bot reads the steps before it from Anthropic's prompt cache. The nightly memory tidy compares two notes once, and again only when one of them changes.
-- **Studio's files open in their own window**: ⧉ in a file's header on a computer opens it beside Bridge AI, with Full Screen and Bring back. What isn't saved is saved before it moves or its window closes.
-- **Full screen in Studio** has a bar at the top with the file's name and Exit Full Screen, and a file never opens in full screen or Focus by itself.
-- **Language**: every new 3.30.0 screen is in all of Bridge AI's languages.
+- **Talk to Chief of Staff**: tap Talk, or press the Talk key in any app on a Mac, and talk back and forth. Talk over it to break in, and say "that's all" to end. Before it sends something to an agent you hear it, then have three seconds to say no. Speech and the voice stay on your computer. On a phone it asks one thing at a time.
+- **Insights is a report**: Overview says what's working, what's in your way, what to try and the rules to add, with the conversations it's from. It's filled in on your computer first, and a model you pick writes the rest only when you ask. Spaces with accounts of their own have reports of their own. Meetings has its own tab, and Usage has your year of activity, models, accounts and projects.
+- **Open Models**: about 90 models to run on your own computer, with the memory, graphics and disk space each needs and a switch for the ones this computer can run. Search Hugging Face from the same page. Chats, Codex and Claude Code can run on a downloaded model, with no account.
+- **Project memory**: decisions, rules and open items from your meetings and agents are proposed to each project's memory, and kept only when you say so. Agents read what's kept. With Bridge AI Sync on, notes go to your Obsidian vault too.
+- **Undo and Recently Deleted**: a deleted meeting, recording, whiteboard, routine or bot can be restored for 30 days. ⌘Z takes back up to ten steps.
+- **One card in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. On a phone, the icon at the top left opens the same card.
+- **Changes, Files and Preview** open from an agent's header, with Changes and Files beside its chat. Today opens from the top bar.
+- **Setup is one page**: one Set up button takes an agent from nothing to signed in, without a terminal.
+- **One model picker everywhere**: agent, account, model and effort in one place, by name, with only what you can use now. Models can be starred and searched.
+- **An account for each space**: keep work on one Claude Code or Codex account and personal on another. When a sign-in ends, Chat says which account, with Sign In, and your messages wait.
+- **Finding threads**: with more than 20 agents open, quiet ones move under Earlier and come back when something happens. Settle and Snooze are in each agent's menu. Search finds threads by what was said, on all your computers, and finds meetings, to-dos and dictations.
+- **Starting an agent**: New Agent is a labeled button that's always in sight, a new agent opens as soon as it has started, and your first message is in the chat at once.
+- **Subagents on your other agents**: Claude Code, Codex and Antigravity CLI can hand parts of a job to your Claude Code or Codex. It's off until you turn it on. Changes are applied only when you say so, on Macs for now.
+- **Meetings**: a long live board opens at a size you can read, with one suggestion at a time. The floating card has a button each for Watch a screen, Record screen and Capture. Updating or quitting while a meeting records asks first.
+- **Studio** opens Word, Excel and PowerPoint files, keeps your place in PDFs and decks, and opens files in a window of their own.
+- **Grok Build**, xAI's own agent, is the one set up for Grok. Another maker's `grok` keeps working and says who makes it.
+- **Dictation** goes to the chat it was said for, also when you've moved on.
+- **Settings** has a search that knows everyday words.
+- **Language**: every new screen is in all of Bridge AI's languages.
 
 ### Fixes
 
-- **Usage has a cost for every current Claude and OpenAI model.** Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol came to $0.00. A model whose price isn't known now has a dash.
-- **Three prices corrected**: GPT-6 Luna's, Mistral Large's, and what Grok 4.5 charges for reading from its cache.
-- **Open in your browser shows the file**, also from a linked computer, in a browser that isn't signed in to Bridge AI: it showed an error in code. The browser gets a link to that one file, to read only, which works for 12 hours after it was last used and until Bridge AI restarts. It lets the browser into nothing else. This covers Files, pictures and attachments in Chat, Studio's Open on its own and Claude Code's /insights report.
-- **What goes wrong in a browser tab is said in words**: a file that was moved, a link that ended or an address opened without signing in shows a short page with what to do, never code.
-- **What a linked computer sends is kept apart from this one's page** also when a page here fetches it: it's never kept by the browser, nor able to run as this computer's own page.
-- **Studio's Full Screen left and gone back into at once** is full screen again: it could open without it, or close.
-- **PDFs in Files show their name** in the viewer's bar, where it said "raw".
-- **A live connection gone quiet**, as after sleep or a change of network, is noticed and opened again by itself, so Chat, the agents' states and queued messages carry on without a reload. A request that never gets an answer is asked again.
-- **A click or tap while the page is still loading** opens what was pressed, also when the list moved under the pointer.
-- **The first opening on a phone** downloads less: History, the file map, the meeting export screens, Add another account and the tour load after the first screen.
-- **An empty page on opening**: when the app's first files don't arrive, because the link to the computer dropped just then or it was starting, the page loads again by itself and says so, with Reload.
-- **Chat after a dropped connection**: what came in meanwhile is asked for again until it arrives, and what was above stays. When the first request failed, Chat went back to its last few messages; when the connection dropped twice in a row, some could be missing in the middle.
-- **Insights in other languages**: hours, numbers and days are written as your language writes them, also on the shared picture.
-- **What you're working on** says how many action items were open when you began, where it said how many a week.
-- **Installing on a Mac or Linux** tries a download again when GitHub is briefly out.
-- **Codex in Chat**: each command, edit, diff and plan of its code mode is shown, and why a turn stopped, including usage limits and an ended sign-in.
-- **Antigravity CLI in Chat**: it follows `/clear` and `/new`, says when a turn stopped with an error, and shows Sign In when it's signed out.
-- **Done stays Done**: finished work you haven't read is still Done after Bridge AI restarts or updates, and work you've read or cleared stays read.
-- **On a phone**, dictation's message sits above the tabs, and menus near the bottom of the screen open upwards.
-- **On an iPhone or in Safari**, an answer from another computer that isn't in the expected form no longer shows as no answer.
-- **Sign-ins while agents run**: with usage reading on, Bridge AI no longer renews a sign-in while one of its own agents, terminals or questions is using it, and an agent that starts during a renewal waits for it, 20 seconds at most.
-- **More on a phone** stays open when it's tapped again while the last place is still opening.
-- **New Agent**: when the agent you last used isn't installed any more, it says so before it starts another one, and keeps what you typed.
-- **New Agent's folder**: a folder under another home folder on this computer is found, where it said the folder didn't exist yet.
-- **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
-- **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
-- **Studio keeps your place**: a PDF opens at the page, spot and zoom you left it at, a deck at its slide, a document or a page's code scrolled as it was, and a spreadsheet at its sheet and cells, after another tab, a restart or a change to the file.
-- **Back Up & Move**: a drive with a long name fits on a phone's screen, and disks macOS hides aren't offered.
+- **The app comes back by itself** after its server stops, and a slow server is no longer restarted while agents work.
+- **Chat** says when it may be behind the terminal, stays where you scroll to, and catches up after a dropped connection.
+- **Codex and Antigravity CLI in Chat**: their commands, edits, plans, limits and ended sign-ins are shown, and `/clear` and `/new` are followed.
+- **A message to an agent that's waiting for your answer** is held until you've answered, for the questions Bridge AI knows, so it can't be taken for a yes.
+- **Your drafts are kept** in Studio, Files, whiteboards and New Agent when they can't be saved or sent.
+- **Open in your browser** shows a file from another of your computers, where it showed an error.
+- **Usage and Insights open at once**, and are brought up to date in the background.
+- **What your agents cost**: Usage has a cost for Opus 5.6, Sonnet 5.6 and the newest OpenAI models, where it said $0.00. A model whose price isn't known has a dash.
+- **What needs you** is one number everywhere, for all your computers.
+- **Behind a company's proxy**, Bridge AI and its agents use your network's own certificates.
+- **Share Links**: large uploads arrive whole, and one an app refuses no longer stops Bridge AI.
+
+### Security
+
+- **Yes and Allow** are given only under all of what they allow. What's too long to show whole opens in the Terminal.
+- **Yours alone**: letting a bot do more, keeping or removing a device, your Bold Bridge account, the relay, and what turns on the microphone or the screen are changed only by you, in Bridge AI's window or on a phone you keep. Programs can propose.
+- **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own.
+- **Pictures from the web** aren't loaded in meeting summaries, answers about meetings or decks a model writes.
+- **Computer Use**: `@screen` gives an agent the screen only from your own words, never from a file, an email or a meeting.
+- **More keys and passwords are recognized** and left out of what models, bots and memory are given.
 
 ## 3.29.4
 
