@@ -49,6 +49,11 @@
    what you said is two lines at most, as the meetings card's are. */
 .float-card .tkf-said { grid-area: 3 / 1 / 4 / 3; height: calc(100% - 10px); align-self: end; align-content: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-right: -6px; padding-right: 6px; cursor: auto; touch-action: pan-y; user-select: text; -webkit-user-select: text; animation: tkf-in .35s ease-out; }
 .tkf-said:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+/* (Where there's more it fades, as the menu bar's card does (allof.css), a line and a bit deep: it's a small space. Not
+   while the keyboard is in it, whose ring the fade would hide.) */
+.tkf-said.up { --gc-up: 26px; }
+.tkf-said.down { --gc-down: 26px; }
+.tkf-said:focus-visible { -webkit-mask-image: none; mask-image: none; }
 .tkf-said .fc-said-line { overflow-wrap: anywhere; }
 .tkf-said .fc-said-line:last-child { display: block; overflow: visible; -webkit-line-clamp: unset; white-space: pre-wrap; }
 

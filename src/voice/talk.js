@@ -199,7 +199,7 @@ let besideTo = null
 export const onBeside = (f) => { besideTo = f }
 let unseen = false
 // (What's about to go too: neither seen, nor stopped by saying so.)
-export function notSeen() { unseen = true; over = ''; dropFollow(); if (!starting && asksHere() && micState().mode === 'free') { dropMic(); cannot(t('It couldn\'t show that it was listening over your other apps, so it stopped.')) } if (conv) unsure(); pauses() }
+export function notSeen() { unseen = true; over = ''; dropFollow(); if (!starting && asksHere() && micState().mode === 'free' && !micState().target.onFree) { dropMic(); cannot(t('It couldn\'t show that it was listening over your other apps, so it stopped.')) } if (conv) unsure(); pauses() }
 // The screen locked, or the computer asleep: nothing on it can be seen, or pressed.
 let locked = false
 if (typeof window !== 'undefined') desktopApp()?.onScreenAway?.((x) => { locked = !!x?.away; if (locked) { dropFollow(); if (conv) unsure() } pauses() })
