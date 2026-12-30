@@ -40,6 +40,8 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const win = (ctx) => asWindow(ctx, kit.windowSecret)
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, HOME: kit.home, GIT_CONFIG_NOSYSTEM: '1' } }); return (r.stdout || '').trim() }
+// (The app's git, which it looks for in the system's folders: on a Mac with Homebrew's too, not the one this test runs.)
+const [gitMajor, gitMinor] = (String(spawnSync('git', ['--version'], { encoding: 'utf8', env: { PATH: [kit.bin, '/usr/bin', '/bin'].join(path.delimiter) } }).stdout).match(/(\d+)\.(\d+)/) || []).slice(1).map(Number), MERGES = gitMajor > 2 || (gitMajor === 2 && gitMinor >= 40)
 const tryApi = (p, body, method) => kit.api(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
 const tryApp = (p, body, method) => kit.app(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
 const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
@@ -539,7 +541,8 @@ try {
 
       // Ask first (as it is unless you say otherwise), a worker's new hook among the changes, no check.
       const id = await change(titleAt(w), promptAt(w))
-      if (w === 1440) fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nFIVE\n') // (changed in the folder meanwhile)
+      // (Changed in the folder meanwhile, where git can merge the two: from 2.40. macOS 15's own is 2.39, and there such a change is refused: multi-subagents.)
+      if (w === 1440 && MERGES) fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nFIVE\n')
       const seen = await mcp(O, 'get_subagent', { id })
       if (w === 1440) {
         const foreign = await mcp(paneId, 'get_subagent', { id })
@@ -561,7 +564,7 @@ try {
       ok(named.title?.startsWith(w === 320 ? 'Tidy up 320\u27e8U+202E\u27e9 ?ylppA' : `Tidy up ${w}`) && named.alone && named.isolated === 'isolate' && named.below && /Your agent calls it/.test(words) && !/[\u202a-\u202e]/.test(named.all) && (w !== 320 || all.includes('.github/\u27e8U+202E\u27e9lmy.eludehcs')), `${w} px: the agent's name for it is on a line of its own, as its words, and nothing turns the card's own around`, { ...named, all: undefined })
       if (w === 1440) {
         const both = card.locator('[data-caution="merged"]')
-        ok(/changed in your folder too since it started\. Applying keeps both changes:/.test(await both.innerText()) && /list\.txt/.test(await both.innerText()), 'a file changed in the folder too since: said before you answer', await card.innerText())
+        if (MERGES) ok(/changed in your folder too since it started\. Applying keeps both changes:/.test(await both.innerText()) && /list\.txt/.test(await both.innerText()), 'a file changed in the folder too since: said before you answer', await card.innerText())
         fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nfive\n')
       }
       ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, `${w} px: nothing off the side of the screen`)

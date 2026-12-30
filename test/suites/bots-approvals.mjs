@@ -269,8 +269,9 @@ try {
       const { id } = (await bin())[0], at = path.join(kit.data, '.trash', id)
       fs.chmodSync(at, 0o500)
       const said = [await forget(), await forget()]
+      const stays = fs.existsSync(at) // (some macOS won't move a folder that can't be written: still on the list, then)
       fs.chmodSync(fs.existsSync(at) ? at : `${at}.gone`, 0o700)
-      ok(said.every((x) => /^Not all of it: I couldn't delete 1 thing/.test(x || '')) && last().left === 1 && !(await bin()).length, 'taken off the list, with its file still here: she isn\'t told Done the second time either', [said, last()])
+      ok(said.every((x) => /^Not all of it: I couldn't delete 1 thing/.test(x || '')) && last().left === 1 && (await bin()).length === (stays ? 1 : 0), 'its file still here: she isn\'t told Done the second time either', [said, last(), stays, (await bin()).length])
     }
     const yes = await forget()
     ok(/^Done: .*\(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])

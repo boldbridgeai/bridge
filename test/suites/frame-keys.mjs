@@ -78,6 +78,14 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { width: 1500, before: (c) => c.addInitScript(hear) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await open(p, shop)
     const f = inFrame(p, 'aside.beside iframe.preview-frame'), box = boxOf(p, shop)
+    // (On a slow computer the page has taken the keyboard often enough to be closed by now, or is as it's clicked: opened again, as you would.)
+    const into = async () => {
+      for (let i = 0; ; i++) {
+        const again = p.locator('.page-stopped button')
+        if (await again.isVisible()) await again.click()
+        try { return await f.in.locator('#i').click({ timeout: 4000 }) } catch (e) { if (i > 3 || !(await again.isVisible())) throw e }
+      }
+    }
     const preview = p.locator('.beside-tabs [data-beside="preview"]')
     await preview.click(); await f.in.locator('#i').waitFor({ timeout: 20000 })
     ok(!(await box.isVisible()) && await p.locator('aside.beside.over').isVisible(), 'the agent\'s app has the chat\'s place, not beside it')
@@ -90,11 +98,11 @@ try {
     const address = p.locator('.preview-address input')
     await address.click(); ok(await tabInto(p, 'aside.beside iframe.preview-frame'), 'Tab goes from its address into it')
     const n = (await f.keys()).length; await p.keyboard.type('q'); await sleep(150); ok((await f.keys()).length === n + 1, 'and typing is the page\'s from there')
-    await address.fill('/?ms=250'); await address.press('Enter'); await sleep(800); await f.in.locator('#i').click(); await p.keyboard.type('zz'); await sleep(200)
+    await address.fill('/?ms=250'); await address.press('Enter'); await sleep(800); await into(); await p.keyboard.type('zz'); await sleep(200)
     await address.click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('/orders/new?town=oslo', { delay: 60 }); await sleep(300)
     ok(held(await address.inputValue(), '/orders/new?town=oslo', await f.keys()), 'an app that takes the keyboard doesn\'t get what\'s typed in the address', [await address.inputValue(), await f.keys()])
     // Back in the chat, with an app that never stops trying.
-    await address.fill('/?ms=5'); await address.press('Enter'); await sleep(800); await f.in.locator('#i').click(); await p.keyboard.type('zz')
+    await address.fill('/?ms=5'); await address.press('Enter'); await sleep(800); await into(); await p.keyboard.type('zz')
     await p.locator('.beside-back').click(); await box.click(); await p.keyboard.type(SAY, { delay: 60 }); await sleep(300)
     ok(await box.inputValue() === SAY && !(await f.at.count()), 'back in the chat, all you type is in the chat', await box.inputValue())
     ok(!errors.length, 'no page errors', errors.slice(0, 3)); await ctx.close()

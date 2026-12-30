@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.31.0
+## 3.31.1
 
 Talk with your Chief of Staff out loud, run open models on your own computer, get a written report on your work, keep what your projects decide, and undo what you delete.
 
