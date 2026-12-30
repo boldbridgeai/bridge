@@ -261,7 +261,8 @@ function proposalOf(rec, item) {
   return pm.fingerprintOf(n.title, n.body) === rec.was ? 'dropped' : 'changed'
 }
 
-export function list({ vault = null, folder = 'Bridge AI' } = {}) {
+// (folder: the vault's folder memory goes in, as the plugin's settings have it.)
+export function list({ vault = null, folder = 'Bridge AI/Memory' } = {}) {
   const b = build()
   const j = read()
   const now = new Date().toISOString()
@@ -280,11 +281,11 @@ export function list({ vault = null, folder = 'Bridge AI' } = {}) {
   save({ ...j, listed, gone })
   return { items, gone: Object.entries(gone).map(([key, at]) => ({ key, at })), base: items.length ? { name: 'Decisions', sub: 'Memory', rev: notesync.hashOf(BASE), text: BASE } : null, notice }
 }
-export const noticeText = (vault, folder = 'Bridge AI') => `Your memory is copied into ${vault ? `${vault}/` : ''}${folder || 'Bridge AI'}/Memory. If this vault syncs (iCloud, Obsidian Sync, git), the copy goes with it.`
+export const noticeText = (vault, folder = 'Bridge AI/Memory') => `Your memory is copied into ${vault ? `${vault}/` : ''}${folder || 'Bridge AI/Memory'}. If this vault syncs (iCloud, Obsidian Sync, git), the copy goes with it.`
 // For Settings: the notice, for a week after memory was first copied.
 export function notice(vault, folder) {
   const n = read().notice
-  return n && Date.now() - Date.parse(n.at) < 7 * DAY ? noticeText(n.vault || vault, n.folder || folder) : null
+  return n && Date.now() - Date.parse(n.at) < 7 * DAY ? noticeText(vault || n.vault, folder || n.folder) : null
 }
 
 // One note or page as Markdown: { sub, name, front, block }, links as tokens (resolve).
@@ -303,9 +304,9 @@ export const vaultSource = {
     if (cameBack(j, items)) save(j)
     return [...items.values()].filter((x) => !props[x.key]).map((x) => ({ key: x.key, rev: markOf(x, j) }))
   },
-  note: (it, { root = 'Bridge AI' } = {}) => {
+  note: (it, { layout = {} } = {}) => {
     const b = build()
-    const where = (k) => { const x = b.items.get(k); return x ? `${root}/${x.md.sub}/${x.md.name}.md` : null }
+    const where = (k) => { const x = b.items.get(k); return x ? notesync.notePath(layout, 'memory', x.md) : null }
     const n = note(it.key)
     return { sub: n.sub, name: n.name, front: n.front.map(([k, v]) => [k, resolve(v, where)]), block: resolve(n.block, where) }
   },

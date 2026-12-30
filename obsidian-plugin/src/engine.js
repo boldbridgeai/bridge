@@ -14,16 +14,20 @@
 // %% bridge-ai %% markers is replaced, what you write outside it is never touched, a ticked item
 // stays ticked, and a note whose Bridge AI part you changed is left as you made it, marked
 // bridge_update: waiting, until you take Bridge AI's version (take), which keeps yours as a copy
-// beside it first. A meeting deleted or merged away in Bridge AI leaves its notes, marked. Nothing
-// is ever deleted, and nothing goes back to Bridge AI.
+// beside it first. A meeting deleted or merged away in Bridge AI leaves its notes, marked. No note
+// is ever deleted, and only project memory goes back to Bridge AI (below).
+//
+// Where notes go is picked in the plugin's settings (shared/notesync.js notePath): a folder each for
+// meeting notes, transcripts, dictations and memory, and the subfolders and file names, here or as
+// Bridge AI has them. Picking others is for new notes: the ones here stay where they are (state.stay)
+// until you move them (moveNotes, the button in Settings).
 import * as notesync from '../../shared/notesync.js'
 
-export const DEFAULTS = { folder: 'Bridge AI', minutes: 5, onStart: true, onFocus: true, pictures: true, dictations: true, dataFolder: '' }
+export const { layoutOf, folderFor, notePath, vaultPath, onlyOurs } = notesync
+export const DEFAULTS = { ...notesync.LAYOUT, minutes: 5, onStart: true, onFocus: true, pictures: true, dictations: true, dataFolder: '' }
 
 const TOKEN = /\[\[bridge-ai:(note|transcript|meeting\/[\w-]+)\]\]( ?)/g
 const PICTURE = /!\[([^\]]*)\]\(<?bridge-ai:picture\/([^)>]+)>?\)/g
-const clean = (p) => String(p || '').split(/[\\/]+/).filter((x) => x && x !== '.' && x !== '..').join('/')
-const join = (...parts) => clean(parts.filter(Boolean).join('/'))
 // Links from the vault's root, as wikilinks: the same text whichever notes are in the vault, and
 // what Obsidian's properties take as links.
 const linkTo = (p) => `[[${String(p).replace(/\.md$/i, '')}]]`
@@ -41,6 +45,9 @@ export function keyOf(front) {
   if (front.meeting_id) return `meeting:${front.meeting_id}:${String(front.type) === 'transcript' ? 'transcript' : 'note'}`
   return null
 }
+const frontObj = (text) => { const { front } = notesync.split(text); return front == null ? null : Object.fromEntries(notesync.entries(front).filter(([k]) => k).map(([k]) => [k, notesync.valueOf(front, k)])) }
+// What kind of note it is, for the folder it goes in.
+const kindOf = (key) => (key.startsWith('dictations:') ? 'dictations' : key.startsWith('memory:') ? 'memory' : key.endsWith(':transcript') ? 'transcript' : 'note')
 // The properties a note needs to be found again, with Bridge AI's front matter off.
 const needed = (front, add) => {
   const have = new Set((front || []).map(([k]) => k))
@@ -48,35 +55,73 @@ const needed = (front, add) => {
 }
 
 // vault: list() [{ path, front }], read(path) text or null, write(path, text), exists(path),
-// rename(from, to), writeBinary(path, bytes), attachment(name, notePath) a path for a new picture,
+// rename(from, to, { quiet }) with the links to it kept (quiet: Bridge AI's own needn't be, a sync
+// writes them all again after), writeBinary(path, bytes), attachment(name, notePath) a path for a new picture,
 // busy(path) open where you're typing (left for the next sync).
 // client: list(), meeting(id), picture(id, file), day(date).
 // state: kept between syncs (data.json): seen (what was last written of each, by its mark), at (where
-// each note was put), pictures (where each picture was put), gone (deleted meetings already marked).
+// each note was put), pictures (where each picture was put), gone (deleted meetings already marked),
+// layout (the folders and names it last wrote with), stay (notes from before those were changed).
 // full: every meeting and day looked at again, whatever its mark says.
-export async function sync({ client, vault, state, settings = DEFAULTS, full = false }) {
+// move: the notes still where the plugin put them go where Settings says now (moveNotes).
+export async function sync({ client, vault, state, settings = DEFAULTS, full = false, move = false }) {
   const s = { ...DEFAULTS, ...settings }
-  state.seen ||= {}; state.at ||= {}; state.pictures ||= {}; state.gone ||= {}
-  const out = { wrote: 0, updated: 0, same: 0, held: [], marked: 0, later: 0, failed: [], dictations: null }
+  const layout = notesync.layoutOf(s)
+  state.seen ||= {}; state.at ||= {}; state.pictures ||= {}; state.gone ||= {}; state.stay ||= {}
+  const out = { wrote: 0, updated: 0, same: 0, moved: 0, held: [], marked: 0, later: 0, failed: [], dictations: null }
+  // Other folders or names picked since the last sync: the notes of that kind here stay where they
+  // are. Other notes wanted (what): every meeting is looked at again.
+  const picked = { what: layout.what }
+  for (const kind of ['note', 'transcript']) picked[kind] = JSON.stringify([notesync.folderFor(layout, kind), layout.own && [layout[`${kind}Sub`], layout[`${kind}Name`]]])
+  for (const kind of ['dictations', 'memory']) picked[kind] = notesync.folderFor(layout, kind)
+  if (state.layout) {
+    for (const k of Object.keys(state.at)) if (state.layout[kindOf(k)] !== picked[kindOf(k)]) state.stay[k] = true
+    if (state.layout.what !== picked.what) full = true
+  }
+  state.layout = picked
   const list = await client.list()
   const index = new Map()
   for (const n of await vault.list()) { const k = keyOf(n.front); if (k && !index.has(k)) index.set(k, n.path) }
   // What Bridge AI wrote into this vault while Obsidian was closed (adopt: { key, path, rev, seen }):
   // taken as the plugin's own, where it is, not written again. One not where it was said to be (moved
   // since, or gone) is left to be found by its properties, as any note is, so none is written twice.
+  // (An older Bridge AI writes them in the plugin's one folder, under its own names: looked at again
+  // below, so a new one goes where Settings says.)
   out.adopted = 0
-  for (const a of Array.isArray(list.adopt) ? list.adopt : []) {
-    if (!a || typeof a.key !== 'string' || typeof a.path !== 'string' || index.get(a.key) !== a.path) continue
-    state.at[a.key] = a.path
-    if (typeof a.seen === 'string' && typeof a.rev === 'string') state.seen[a.seen] = a.rev
+  const fresh = new Set()
+  const plain = JSON.stringify(layout) === JSON.stringify(notesync.layoutOf({ folder: layout.folder }))
+  const adopt = (a) => {
+    if (!a || typeof a.key !== 'string' || typeof a.path !== 'string' || index.get(a.key) !== a.path) return
+    // (New, in a folder of the plugin's: its own now. One you'd moved is updated where you put it.)
+    if (!state.at[a.key] && [layout.folder, notesync.folderFor(layout, kindOf(a.key))].some((d) => a.path.startsWith(`${d}/`))) { state.at[a.key] = a.path; if (!plain) fresh.add(a.key) }
+    if (typeof a.rev === 'string' && !fresh.has(a.key)) { if (typeof a.seen === 'string') state.seen[a.seen] = a.rev; else if (a.key.startsWith('memory:')) state.seen[a.key] = a.rev }
     out.adopted++
+  }
+  for (const a of Array.isArray(list.adopt) ? list.adopt : []) adopt(a)
+
+  // Obsidian keeps the links to a note it moves: it changes them in the other notes, Bridge AI's
+  // among them. So before the first move of a sync, which notes are as Bridge AI left them, and after
+  // it those are still taken for that, not for notes you changed.
+  let left = null
+  const moving = async () => {
+    if (left) return
+    left = new Set()
+    for (const [k, p] of index) { const t = await vault.read(p); if (t != null && notesync.asWritten(t)) left.add(k) }
+  }
+  const relink = async () => {
+    for (const k of left || []) {
+      const p = index.get(k)
+      const t = p ? await vault.read(p) : null
+      const now = t != null && notesync.relinked(t)
+      if (now && now !== t) await vault.write(p, now)
+    }
   }
 
   // A note, settled and written: new, updated, the same, or held (you changed Bridge AI's part).
   const put = async (key, file, next) => {
     if (vault.busy?.(file)) { out.later++; return 'later' }
     const cur = await vault.read(file)
-    const r = notesync.settle(cur, next, { marked: true })
+    const r = notesync.settle(cur != null && left?.has(key) ? notesync.relinked(cur) : cur, next, { marked: true })
     if (r.state === 'held') { out.held.push(file); if (r.text !== cur) await vault.write(file, r.text); return 'held' }
     if (r.text !== cur) await vault.write(file, r.text)
     if (r.state === 'new') out.wrote++; else if (r.state === 'updated') out.updated++; else out.same++
@@ -84,20 +129,35 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
     return r.state
   }
   // Where a note goes: where it is, or where it's said to go; moved with the meeting's new name or
-  // date when it's still where the plugin put it, in the folder picked now (and nothing's in the
-  // way). state.at: where the plugin put each note, so one you moved stays where you put it, and one
-  // in a folder picked before stays there.
-  const root = `${join(s.folder)}/`
+  // date when it's still where the plugin put it, in the folder picked now. state.at: where the
+  // plugin put each note, so one you moved stays where you put it; one from before the folders or
+  // names were changed stays too, until you move them all. A name that's taken (another meeting's, or
+  // a file of yours) is never written over: a new note gets the next one free.
+  const claimed = new Map()
+  const taken = (key) => async (p) => {
+    const by = claimed.get(p.toLowerCase())
+    if (by) return by !== key
+    if (!(await vault.exists(p))) return false
+    const f = frontObj((await vault.read(p)) ?? '')
+    return !f || keyOf(f) !== key
+  }
+  const claim = (key, p) => { claimed.set(p.toLowerCase(), key); return p }
   const placeOf = async (key, want) => {
     const have = index.get(key)
-    if (!have) { state.at[key] = want; return want }
-    if (have !== want && state.at[key] === have && have.startsWith(root) && !(await vault.exists(want))) {
-      await vault.rename(have, want)
-      index.set(key, want)
-      state.at[key] = want
-      return want
-    }
-    return have
+    if (!have) { delete state.stay[key]; state.at[key] = await notesync.freePath(want, taken(key)); return claim(key, state.at[key]) }
+    if (have === want) { delete state.stay[key]; return claim(key, have) }
+    const mine = state.at[key] === have && (move || (!state.stay[key] && (fresh.has(key) || have.startsWith(`${notesync.folderFor(layout, kindOf(key))}/`))))
+    if (!mine) return claim(key, have)
+    const to = move || fresh.has(key) ? await notesync.freePath(want, taken(key)) : (await taken(key)(want)) ? have : want
+    delete state.stay[key]
+    if (to === have) return claim(key, have)
+    await moving()
+    await vault.rename(have, to, { quiet: move })
+    index.set(key, to)
+    state.at[key] = to
+    out.moved++
+    ;(out.from ||= new Set()).add(have.split('/').slice(0, -1).join('/'))
+    return claim(key, to)
   }
 
   for (const m of list.meetings || []) {
@@ -106,14 +166,14 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
     if (!full && state.seen[seenKey] === m.rev && (index.has(`meeting:${m.id}:note`) || index.has(`meeting:${m.id}:transcript`))) continue
     try {
       const md = await client.meeting(m.id)
-      if (!md.notes?.length) { state.seen[seenKey] = m.rev; continue }
+      const notes = notesync.wanted(md.notes || [], layout)
+      if (!notes.length) { state.seen[seenKey] = m.rev; continue }
       const where = {}
-      for (const n of md.notes) {
-        const key = `meeting:${m.id}:${n.type}`
-        where[n.type] = await placeOf(key, `${join(s.folder, n.sub, n.name)}.md`)
-      }
+      // (One not wanted any more, still here: moved with the rest, not written.)
+      if (move) for (const n of md.notes) if (!notes.includes(n) && index.has(`meeting:${m.id}:${n.type}`)) await placeOf(`meeting:${m.id}:${n.type}`, notesync.notePath({ ...layout, what: 'both' }, n.type, { title: md.title ?? m.title, startedAt: m.startedAt, sub: n.sub, name: n.name }))
+      for (const n of notes) where[n.type] = await placeOf(`meeting:${m.id}:${n.type}`, notesync.notePath(layout, n.type, { title: md.title ?? m.title, startedAt: m.startedAt, sub: n.sub, name: n.name }))
       let later = false
-      for (const n of md.notes) {
+      for (const n of notes) {
         const key = `meeting:${m.id}:${n.type}`
         const file = where[n.type]
         const linked = (text) => String(text).replace(TOKEN, (all, k, sp) => {
@@ -168,7 +228,7 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
       if (!full && state.seen[key] === d.rev && index.has(key)) continue
       try {
         const note = await client.day(d.date)
-        const file = await placeOf(key, `${join(s.folder, note.sub, note.name)}.md`)
+        const file = await placeOf(key, notesync.notePath(layout, 'dictations', note))
         const r = await put(key, file, { front: needed(note.front, [['type', ' dictations'], ['date', ` ${d.date}`], ['source', ' bridge-ai']]), block: note.block })
         if (r !== 'later') state.seen[key] = d.rev
       } catch (e) { out.failed.push({ id: key, title: `Dictations, ${d.date}`, why: e.message }) }
@@ -183,14 +243,28 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
     }
   }
 
+  // (Links Obsidian changed so far, before memory's notes are looked at for changes of yours.)
+  await relink()
   // Project memory (Memory in your vault), after the meetings: their action items may be ticked.
-  try { await memoryPass({ client, vault, state, s, out, index, placeOf, put, full }) } catch (e) { out.failed.push({ id: 'memory', title: 'Project memory', why: e.message }) }
+  try { await memoryPass({ client, vault, state, layout, out, index, placeOf, put, full, move, adopt }) } catch (e) { out.failed.push({ id: 'memory', title: 'Project memory', why: e.message }) }
+  await relink()
   return out
+}
+
+// Move the notes already here to the folders and names picked in Settings (its button): each one
+// still where the plugin put it, links to it kept. One you moved yourself stays where you put it.
+// Then a sync, so every link in them is right, and the folders left empty go (vault.tidy).
+export async function moveNotes(args) {
+  const a = await sync({ ...args, full: true, move: true })
+  if (a.from && args.vault.tidy) await args.vault.tidy([...a.from])
+  const b = await sync({ ...args, full: true })
+  const again = new Set(b.failed.map((f) => f.id))
+  return { ...b, failed: [...b.failed, ...a.failed.filter((f) => !again.has(f.id))], wrote: a.wrote + b.wrote, updated: Math.max(a.updated, b.updated), moved: a.moved + b.moved, marked: a.marked + b.marked, memory: b.memory && a.memory ? { ...b.memory, wrote: a.memory.wrote + b.memory.wrote, proposed: a.memory.proposed + b.memory.proposed, ticked: a.memory.ticked + b.memory.ticked, refused: [...a.memory.refused, ...b.memory.refused], notice: a.memory.notice || b.memory.notice } : b.memory }
 }
 
 // ---------- Project memory (BR-304) ----------
 // Bridge AI's kept notes, each project's page, People, Organizations and Decisions.base, under
-// <folder>/Memory, written and moved as meeting notes are. Your changes come back, once each:
+// the Memory folder, written and moved as meeting notes are. Your changes come back, once each:
 //   - Bridge AI's part of a note changed: posted as a proposal, the note marked bridge_update:
 //     proposed (not posted again) and left as you made it. Kept in Bridge AI, it settles as Bridge
 //     AI's again; dropped, it's marked waiting, as a meeting note you changed is (Take Bridge AI's
@@ -209,23 +283,20 @@ const tickedIn = (text) => {
   return out
 }
 const frontOf = (text) => { const { front } = notesync.split(text); return front == null ? null : front }
-async function memoryPass({ client, vault, state, s, out, index, placeOf, put, full }) {
+async function memoryPass({ client, vault, state, layout, out, index, placeOf, put, full, move, adopt }) {
   out.memory = null
   if (!client.memory) return
   const ml = await client.memory()
   if (!ml || ml.off) { out.memory = ml?.off ? { off: true } : null; return }
   state.mem ||= {}
   state.mem.ticks ||= {}
-  const m = { wrote: 0, proposed: 0, ticked: 0, refused: [], notice: ml.notice || null }
+  const memoryIn = notesync.folderFor(layout, 'memory')
+  // (Bridge AI names the folder it knows of: an older one, always Memory in the plugin's.)
+  const m = { wrote: 0, proposed: 0, ticked: 0, refused: [], notice: ml.notice ? String(ml.notice).replace(`${layout.folder}/Memory`, () => memoryIn) : null }
   out.memory = m
-  for (const a of Array.isArray(ml.adopt) ? ml.adopt : []) {
-    if (!a || typeof a.key !== 'string' || typeof a.path !== 'string' || index.get(a.key) !== a.path) continue
-    state.at[a.key] = a.path
-    if (typeof a.rev === 'string') state.seen[a.seen || a.key] = a.rev
-    out.adopted++
-  }
+  for (const a of Array.isArray(ml.adopt) ? ml.adopt : []) adopt(a)
   const items = (ml.items || []).filter((x) => x && typeof x.key === 'string' && typeof x.rev === 'string')
-  const want = (x) => `${join(s.folder, x.sub, x.name)}.md`
+  const want = (x) => notesync.notePath(layout, 'memory', x)
   const where = (k) => index.get(k) || (items.find((x) => x.key === k) ? want(items.find((x) => x.key === k)) : null)
   const linked = (text) => String(text ?? '').replace(MEMTOKEN, (all, k, label) => { const p = where(k); return p ? `[[${p.replace(/\.md$/i, '')}${label ? `|${label}` : ''}]]` : label || '' })
 
@@ -323,7 +394,12 @@ async function memoryPass({ client, vault, state, s, out, index, placeOf, put, f
 
   // Decisions.base: written when it isn't there, and kept up to date while it's as written.
   if (ml.base && typeof ml.base.text === 'string') {
-    const file = `${join(s.folder, ml.base.sub || 'Memory', ml.base.name || 'Decisions')}.base`
+    // (Where it was put, till you move the notes; there's none of yours to keep in it.)
+    const to = `${notesync.vaultPath(memoryIn, ml.base.name || 'Decisions')}.base`
+    let file = state.at['memory:decisions'] || `${notesync.vaultPath(layout.folder, 'Memory', ml.base.name || 'Decisions')}.base`
+    if (file !== to && (await vault.read(file)) == null) file = to
+    if (file !== to && move && !(await vault.exists(to))) { await vault.rename(file, to); (out.from ||= new Set()).add(file.split('/').slice(0, -1).join('/')); file = to }
+    state.at['memory:decisions'] = file
     const cur = await vault.read(file)
     const mine = cur != null && notesync.hashOf(cur) !== state.seen['memory:decisions']
     if (cur == null || (!mine && cur !== ml.base.text)) { await vault.write(file, ml.base.text); m.wrote++ }
