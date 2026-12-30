@@ -30,7 +30,8 @@
 // While Obsidian is closed (BR-309): with Bridge AI Sync on and no word from the plugin for 15
 // minutes, Bridge AI writes new and changed meeting notes, dictation days (when the plugin has them)
 // and what other parts add (addVaultSource: memory notes) into the vault folder the plugin last
-// reported, at the paths the plugin would use, settled as it settles them (shared/notesync.js), so
+// reported, at the paths the plugin would use (the folders and names picked in its settings come with
+// its status), settled as it settles them (shared/notesync.js), so
 // the vault and whatever syncs it (iCloud, Obsidian Sync, git) has them before Obsidian opens. Each is
 // kept in obsidian-sync-adopt.json ({ key, path, rev }); the plugin's next GET /api/sync/meetings
 // gets them as `adopt` and takes them as its own (its state, not written again), and its next status
@@ -86,6 +87,8 @@ export function report(body = {}, { folder } = {}) {
     at: new Date().toISOString(), ok: body.ok === true, error: body.ok === true ? null : str(body.error, 300) || 'It didn\'t say why.',
     wrote: num(body.wrote), updated: num(body.updated), held: num(body.held), marked: num(body.marked),
     vault: str(body.vault, 1000), folder: str(body.folder, 300), version: str(body.version, 20),
+    // (Where its settings put each kind of note, from 0.3.0: cleaned, always inside the vault.)
+    layout: body.layout && typeof body.layout === 'object' ? notesync.layoutOf(body.layout) : null,
   }
   try { writeFileAtomic(STATUS, JSON.stringify(r), { mode: 0o600 }) } catch { /* shown as it was */ }
   heard()
@@ -112,7 +115,7 @@ export function view({ folder } = {}) {
   const c = closedNow()
   const a = readAdopt()
   const s = status()
-  return { on: on(), dictations: withDictations(), memory: withMemory(), memoryNotice: withMemory() ? memVault.notice(s?.vault, s?.folder) : null, ready: on() && !!readFile(), file: FILE, last: s, sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null, vault: linked() }
+  return { on: on(), dictations: withDictations(), memory: withMemory(), memoryNotice: withMemory() ? memVault.notice(s?.vault, memoryFolder(s)) : null, ready: on() && !!readFile(), file: FILE, last: s, sameVault: folder ? notesSynced(folder) : null, closed: c ? { writing: true, vault: c.vault, at: a.at || null, wrote: a.wrote || 0, error: a.error || null } : null, vault: linked() }
 }
 
 // ---------- While Obsidian is closed (BR-309) ----------
@@ -134,8 +137,12 @@ export function closedNow() {
   if (!s?.vault) return null
   const last = Math.max(Date.parse(s.at) || 0, heardAt)
   if (Date.now() - last < QUIET_MS()) return null
-  return { vault: s.vault, folder: s.folder || 'Bridge AI' }
+  return { vault: s.vault, layout: layoutNow(s) }
 }
+// Where the plugin puts each kind of note: as its settings said last, or (an older one) all of it in
+// its one folder.
+export const layoutNow = (s = status()) => notesync.layoutOf(s?.layout || { folder: s?.folder || 'Bridge AI' })
+export const memoryFolder = (s = status()) => notesync.folderFor(layoutNow(s), 'memory')
 // What Bridge AI wrote since the plugin last took them: the list the plugin gets (adoptList), and
 // what its status clears (those it was given).
 let givenAt = 0
@@ -149,7 +156,6 @@ function adopted() {
 // Where things are, as the plugin's engine has it (obsidian-plugin/src/engine.js): vault paths with /,
 // no . or .. parts.
 const cleanRel = (p) => String(p || '').split(/[\\/]+/).filter((x) => x && x !== '.' && x !== '..').join('/')
-const joinRel = (...parts) => cleanRel(parts.filter(Boolean).join('/'))
 const TOKEN = /\[\[bridge-ai:(note|transcript|meeting\/[\w-]+)\]\]( ?)/g
 const PICTURE = /!\[([^\]]*)\]\(<?bridge-ai:picture\/([^)>]+)>?\)/g
 const linkTo = (p) => `[[${String(p).replace(/\.md$/i, '')}]]`
@@ -255,7 +261,14 @@ async function writeNow() {
       out.adopt++
     }
   }
-  const root = cleanRel(c.folder)
+  // A new note's path: the one the plugin would give it, or the next one free (another meeting's note,
+  // or a file of yours, is there already).
+  const at = c.layout
+  const newAt = async (key, kind, x) => notesync.freePath(notesync.notePath(at, kind, x), async (p) => {
+    for (const [k, rel] of index) if (rel.toLowerCase() === p.toLowerCase()) return k !== key
+    const file = fileIn(vault, p)
+    return !!file && fs.existsSync(file)
+  })
   let error = null
   try {
     // Meetings: as the engine writes them, pictures left for the plugin (it fetches them once open,
@@ -266,10 +279,15 @@ async function writeNow() {
       if (a.seen[seenKey] === m.rev && (index.has(`${seenKey}:note`) || index.has(`${seenKey}:transcript`))) continue
       let md
       try { md = await sources.meetings.note(m.id) } catch { continue }
-      if (!md?.notes?.length) { a.seen[seenKey] = m.rev; continue }
+      const notes = notesync.wanted(md?.notes || [], at)
+      if (!notes.length) { a.seen[seenKey] = m.rev; continue }
       const where = {}
-      for (const n of md.notes) where[n.type] = index.get(`${seenKey}:${n.type}`) || `${joinRel(root, n.sub, n.name)}.md`
-      for (const n of md.notes) {
+      for (const n of notes) {
+        const k = `${seenKey}:${n.type}`
+        where[n.type] = index.get(k) || await newAt(k, n.type, { title: md.title ?? m.title, startedAt: m.startedAt, sub: n.sub, name: n.name })
+        index.set(k, where[n.type])
+      }
+      for (const n of notes) {
         const key = `${seenKey}:${n.type}`
         const linked = (text) => String(text).replace(TOKEN, (all, k, sp) => { const to = k === 'note' || k === 'transcript' ? where[k] : index.get(`meeting:${k.slice(8)}:note`); return to ? `${linkTo(to)}${sp}` : '' })
         const pics = PICTURE.test(n.block)
@@ -286,7 +304,7 @@ async function writeNow() {
         const key = `dictations:${d.date}`
         if (a.seen[key] === d.rev && index.has(key)) continue
         const note = await sources.dictations.day(d.date)
-        put(key, index.get(key) || `${joinRel(root, note.sub, note.name)}.md`, { front: needed(note.front, [['type', ' dictations'], ['date', ` ${d.date}`], ['source', ' bridge-ai']]), block: note.block }, { rev: d.rev, seen: key })
+        put(key, index.get(key) || await newAt(key, 'dictations', note), { front: needed(note.front, [['type', ' dictations'], ['date', ` ${d.date}`], ['source', ' bridge-ai']]), block: note.block }, { rev: d.rev, seen: key })
         a.seen[key] = d.rev
       }
     }
@@ -295,9 +313,9 @@ async function writeNow() {
       try {
         for (const it of items) {
           if (a.seen[it.key] === it.rev && index.has(it.key)) continue
-          const note = await src.note(it, { root })
+          const note = await src.note(it, { layout: at })
           if (!note) continue
-          put(it.key, index.get(it.key) || `${joinRel(root, note.sub, note.name)}.md`, { front: note.front, block: note.block }, { rev: it.rev, seen: it.seen || it.key })
+          put(it.key, index.get(it.key) || await newAt(it.key, 'memory', note), { front: note.front, block: note.block }, { rev: it.rev, seen: it.seen || it.key })
           a.seen[it.key] = it.rev
         }
       } catch (e) { error = `${name}: ${String(e.message).slice(0, 200)}` }
@@ -333,7 +351,7 @@ export function memoryRoutes(app, wrap) {
   app.get('/api/sync/memory', wrap(() => {
     if (!withMemory()) return { version: 1, off: true, items: [], gone: [], adopt: [] }
     const s = status()
-    return { version: 1, ...memVault.list({ vault: s?.vault || null, folder: s?.folder || 'Bridge AI' }), tickable: memVault.tickable(), adopt: adoptList().filter((a) => String(a.key).startsWith('memory:')) }
+    return { version: 1, ...memVault.list({ vault: s?.vault || null, folder: memoryFolder(s) }), tickable: memVault.tickable(), adopt: adoptList().filter((a) => String(a.key).startsWith('memory:')) }
   }))
   const one = (key) => { if (!withMemory()) throw memoryOff(); return memVault.note(key) }
   app.get('/api/sync/memory/people/:term', wrap((req) => one(`memory:people:${req.params.term}`)))

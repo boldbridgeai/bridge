@@ -107,6 +107,6 @@ if (args.includes('--dry-run')) { console.log('Dry run: nothing pushed.'); proce
 git('tag', '-a', tag, '-m', `Bridge AI ${version}`, main)
 git('push', 'origin', tag)
 const repo = git('remote', 'get-url', 'origin').replace(/\.git$/, '').replace(/^git@github\.com:/, 'https://github.com/')
-// A tag GitHub's own token pushes starts no workflow: release-start.yml starts them itself.
-if (ci) console.log(`Pushed ${tag}. Pushed with GitHub's own token, it starts nothing by itself: release-start.yml starts the Release workflow and the Docker image at it next.`)
-else console.log(`Pushed ${tag}. GitHub is building macOS, Windows and Linux now, and the Android app (about 15 minutes):\n  ${repo}/actions\nThe ${beta ? 'pre-release' : 'release'} appears at ${repo}/releases when all three desktop builds pass.`)
+// A tag GitHub's own token pushes starts no workflow: release-start.yml starts it itself.
+if (ci) console.log(`Pushed ${tag}. Pushed with GitHub's own token, it starts nothing by itself: release-start.yml starts the Release workflow at it next, and the Docker image follows once the release is out.`)
+else console.log(`Pushed ${tag}. GitHub is building macOS, Windows and Linux now, and the Android app (about 15 minutes):\n  ${repo}/actions\nThe ${beta ? 'pre-release' : 'release'} appears at ${repo}/releases when its tests and all three desktop builds pass, and its Docker image 10 to 15 minutes after that.`)
