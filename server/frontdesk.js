@@ -819,7 +819,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   function forgotten(st, e) {
     const f = st.forgot.get(String(e.person?.id))
     // (agreed: more of it, once you'd looked at what may have been theirs. They aren't told again: quiet.)
-    if (f && e.agreed) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: e.waits || [], owes: false })
+    if (f && e.agreed) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: e.waits || [], owes: !!e.more })
     else if (f) Object.assign(f, { open: false, waits: e.waits || [], says: e.says || null, done: e.at, quiet: false, owes: false })
     for (const conv of e.convs || []) {
       const c = st.convs.get(conv)

@@ -4,6 +4,7 @@ import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { OpenInAppButton } from '../OpenInApp.jsx'
 import { t } from '../../i18n/index.js'
+import { SettleAll, askedToGo } from '../bots/SettleAll.jsx'
 import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff, useDone } from './notes.jsx'
 
 // To Keep (BR-299, BR-301): everything proposed to memory and waiting for you, by project or helper
@@ -11,7 +12,8 @@ import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff,
 // agent's or a helper's proposals, the nightly tidy's, your vault's edits, a bot's memory and the
 // Chief's playbook changes. Each says what it is, where from and why, what looks wrong about it in
 // words, and Keep, Edit (then Keep) or Drop; a group of two or more from one place has Keep all, with
-// Undo for 10 seconds. On a phone each is a card across the screen with its project and source on top
+// Undo for 10 seconds; what a bot remembers that waits because someone asked to be forgotten has Keep All
+// and Delete All (bots/SettleAll.jsx), in a group for whoever asked. On a phone each is a card across the screen with its project and source on top
 // and large buttons. Kept, a note goes into the project's MEMORY.md at once; nothing counts until it's
 // kept. keep: where this screen keeps from ('computer' | 'phone'), or null (a browser tab, which
 // can only look: it says where to keep). A scope may say more for itself (may: the Chief's playbook and
@@ -42,9 +44,10 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
     setDone({ text: t('Kept: {title}', { title: x.title || '' }) })
   })
   const dropOne = (s, x) => act(async () => {
-    await api(`/memory/review/${encodeURIComponent(s.scope)}/${encodeURIComponent(x.id)}/drop`, { method: 'POST', body: {} })
+    const r = await api(`/memory/review/${encodeURIComponent(s.scope)}/${encodeURIComponent(x.id)}/drop`, { method: 'POST', body: {} })
     setGone((g) => ({ ...g, [`${s.scope}/${x.id}`]: true }))
-    setDone({ text: t('Dropped: {title}. It won\'t be proposed again.', { title: x.title || '' }) })
+    setDone({ text: r.kept ? t('Deleted: {title}. It\'s in Recently Deleted.', { title: x.title || '' }) : t('Dropped: {title}. It won\'t be proposed again.', { title: x.title || '' }) })
+    if (r.kept) refetch('/trash')
   })
   const keepAll = (s, g) => act(async () => {
     const r = await api('/memory/review/keep-group', { method: 'POST', body: { scope: s.scope, source: g.source, ids: g.items.map((x) => x.id) } })
@@ -109,7 +112,8 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
             {groups.map((g) => (
               <div key={g.source} className="mk-group" data-group={g.source}>
                 <div className="mk-group-head">
-                  <span className="mk-group-name">{g.label}<span className="muted">: {g.items.length}</span></span>
+                  <span className="mk-group-name">{g.asked ? askedToGo(g.asked.names) : g.label}<span className="muted">: {g.items.length}</span></span>
+                  {can && g.asked && g.items.length >= 2 && <SettleAll bot={{ id: s.scope.slice(2), name: s.name }} items={g.items} asked={g.asked.ids} names={g.asked.names} changed={() => { setActed(true); after() }} />}
                   {can && !WHOLE.includes(s.kind) && g.items.length >= 2 && <button type="button" className="btn small" onClick={() => keepAll(s, g)}><Icon name="check" size={12} /> {t('Keep all {n}', { n: g.items.length })}</button>}
                 </div>
                 {isMany(s, g.items) && (

@@ -10,6 +10,7 @@ import AiAssist from '../AiAssist.jsx'
 import { AccessLine, MemoryAccess, FullAccessNote } from '../bots/Access.jsx'
 import { accessSaid, guardWhy, guessSaid } from '../bots/access.js'
 import { AnswerIn, ThreadReplies } from '../bots/Conversations.jsx'
+import { SettleAll, askedToGo } from '../bots/SettleAll.jsx'
 import BotFiles, { MadeFiles } from '../bots/BotFiles.jsx'
 import { useSettings } from './General.jsx'
 import { openBots, openConnection } from '../bots/bots.js'
@@ -2093,7 +2094,7 @@ export function TryResult({ d, q, onGone }) {
 const SOURCE = () => ({ remember: t('from one of its answers'), edit: t('from your edit to a draft'), asked: t('someone asked it to remember'), owner: t('added by you'), import: t('imported'), program: t('added by a program on this computer, or from a browser tab') })
 // (Where a place's own learning came from: a direct message with someone, or a private channel.)
 const fromPlace = (it) => (it.place?.kind === 'dm' ? t('Direct messages with {name}', { name: it.place.name || t('someone') }) : `#${it.ofName || it.of}`)
-const namesIn = (l) => (l?.length > 1 ? t('{list} and {last}', { list: l.slice(0, -1).join(', '), last: l.at(-1) }) : l?.[0] || t('Someone'))
+const aboutOf = (it) => (it.private ? fromPlace(it) : it.kind === 'channel' ? `#${it.ofName || it.of}` : it.kind === 'person' ? it.ofName || it.of : null)
 function MemItem({ it, bot, onSave, onDelete, onKeep, onWiden, about = null }) {
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -2113,9 +2114,7 @@ function MemItem({ it, bot, onSave, onDelete, onKeep, onWiden, about = null }) {
           <div className="sb-mem-text">
             <span className="small">{about && <b>{about}: </b>}{it.text}</span>
             <span className="muted small">{[SOURCE()[it.source] || it.source, it.by && it.source !== 'owner' ? it.by : null, it.at ? ago(it.at) : null].filter(Boolean).join(' · ')}</span>
-            {it.doubt && <span className="small sb-mem-only">{it.state === 'proposed'
-              ? t('{names} asked {bot} to forget them. This may be about them, or repeat what they said, so {bot} doesn\'t use it until you\'ve looked: keep it only if it isn\'t.', { bot, names: namesIn(it.askedBy) })
-              : t('{names} asked {bot} to forget them. This may be about them, or repeat what they said: keep it only if it isn\'t.', { bot, names: namesIn(it.askedBy) })}</span>}
+            {it.doubt && it.state === 'kept' && <span className="small sb-mem-only">{t('Yours, so {bot} uses it unless you delete it.', { bot })}</span>}
             {it.private && <span className="small sb-mem-only">{it.place?.kind === 'dm' ? t('From a direct message with {name}: used only there until you use it everywhere.', { name: it.place.name || t('someone') }) : t('From {channel}, a private channel: used only there until you use it everywhere.', { channel: `#${it.ofName || it.of}` })}</span>}
           </div>
         )}
@@ -2159,7 +2158,10 @@ function Memory({ d, save, reload }) {
   const keep = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { keep: true } }))
   const widen = (it) => () => done(() => api(`/bots/${d.id}/memory/${encodeURIComponent(it.id)}`, { method: 'PATCH', body: { widen: true } }))
   // (One that may be about someone since forgotten waits for you too, though it's kept: yours.)
-  const proposed = items.filter((i) => i.state === 'proposed' || i.doubt)
+  const proposed = items.filter((i) => i.state === 'proposed' && !i.doubt)
+  // Those that do, in a group for whoever asked, to keep or delete at once.
+  const asked = new Map()
+  for (const i of items.filter((y) => y.doubt)) { const k = [...i.doubt].sort().join(' '); if (!asked.has(k)) asked.set(k, []); asked.get(k).push(i) }
   const kept = items.filter((i) => i.state !== 'proposed' && !i.doubt)
   // Kept items in groups: about it in general, about each channel, about each person.
   const groups = []
@@ -2202,13 +2204,23 @@ function Memory({ d, save, reload }) {
       {mode === 'off' && <p className="muted small">{t('Off: it learns nothing new, and is given nothing it kept before.')}</p>}
       {error && <p className="error-text small">{error}</p>}
       {!x && !error && <div className="skeleton-rows"><div /><div /></div>}
+      {[...asked].map(([key, list]) => (
+        <div key={key} className="sb-mem-group" data-asked={key}>
+          <div className="sb-mem-asked">
+            <p className="small sb-sub"><b>{askedToGo(list[0].askedBy)}</b><span className="muted">: {list.length}</span></p>
+            {list.length > 1 && <SettleAll bot={d} items={list.map((it) => ({ id: it.id, yours: it.state === 'kept' }))} asked={key.split(' ')} names={list[0].askedBy} changed={async () => { await load(); reload() }} />}
+          </div>
+          <p className="muted small">{list.some((it) => it.state === 'proposed')
+            ? t('This may be about them, or repeat what they said, so {bot} doesn\'t use what it noted itself until you\'ve looked. Keep only what isn\'t about them.', { bot: d.name })
+            : t('This may be about them, or repeat what they said. Keep only what isn\'t about them.')}</p>
+          <ul className="sb-mem">{list.map((it) => <MemItem key={it.id} it={it} bot={d.name} about={aboutOf(it)} onSave={edit(it)} onDelete={drop(it)} onKeep={keep(it)} />)}</ul>
+        </div>
+      ))}
       {proposed.length > 0 && (
         <>
           <p className="small sb-sub"><b>{t('Waiting for you')}</b></p>
           <ul className="sb-mem">
-            {proposed.map((it) => (
-              <MemItem key={it.id} it={it} bot={d.name} about={it.private ? fromPlace(it) : it.kind === 'channel' ? `#${it.ofName || it.of}` : it.kind === 'person' ? it.ofName || it.of : null} onSave={edit(it)} onDelete={drop(it)} onKeep={keep(it)} />
-            ))}
+            {proposed.map((it) => <MemItem key={it.id} it={it} bot={d.name} about={aboutOf(it)} onSave={edit(it)} onDelete={drop(it)} onKeep={keep(it)} />)}
           </ul>
         </>
       )}

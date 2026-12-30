@@ -7,7 +7,7 @@
 // on the list, a task from a version before, and Bridge AI killed or restarted in between.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, phoneFaults, shot, TEST } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, phoneFaults, shot, asPerson, TEST } from '../lib/harness.mjs'
 import { botKit, openBot, openBots, M } from '../lib/bots.mjs'
 import { makeTermChat } from '../../server/termchat.js'
 
@@ -138,25 +138,57 @@ try {
   await until(async () => (await mine())?.state === 'kept' && (await its())?.state === 'kept', 8000)
   const asks = await forgetMe()
   ok(!/^Done/.test(asks) && /1 thing I noted may be about you, or repeat what you said: I've stopped using it, and asked Tester to look and to delete it if it is\. 1 thing Tester wrote for me may be about you, or repeat what you said: I've asked them to look\./.test(asks) && (await mine())?.state === 'kept' && (await its())?.state === 'proposed', 'the note is set aside, your answer stays in use, and Dana is told you\'re asked to look at both', [asks, await mine(), await its()])
+  // (One waiting for someone else too, or not what the page showed, isn't settled with them; nor by a program.)
+  const waiting = async () => (await mem()).filter((y) => y.doubt)
+  const settle = (act, ids, asked = ['U0DANA']) => app('/bots/b1/memory/settle', { act, ids, asked }).then((r) => r, (e) => e.message)
+  const both = (await waiting()).map((y) => y.id)
+  const no = [await settle('delete', both, []), await settle('delete', both, ['U0SAM']), await api('/bots/b1/memory/settle', { act: 'delete', ids: both, asked: ['U0DANA'] }).then(() => 'let', (e) => e.message)]
+  ok((await waiting()).length === 2 && no.slice(0, 2).every((x) => /None of those are waiting/.test(x)) && /^Only you can/.test(no[2]), 'settled only for who the page says asked, and only by you', no)
   for (const [phone, mode] of [[false, 'light'], [true, 'light'], [true, 'dark'], [false, 'dark']]) {
     const { b } = await browser()
+    const at = `${phone ? 'phone' : 'computer'}, ${mode}`
+    const name = `${phone ? '-phone' : ''}-${mode}`
     try {
       const { p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
       await openBot(p, { name: 'Helpdesk', tab: 'memory' })
       const [row, note] = ['Who signs refunds', /^Saltmarsh refunds/].map((x) => p.locator('[data-setting="slack-memory"] li', { hasText: x }))
       await row.waitFor({ timeout: 10000 })
-      ok(/\S+ asked Helpdesk to forget them\. This may be about them, or repeat what they said: keep it only if it isn't\./.test(await row.innerText()) && !/Someone asked/.test(await row.innerText()) && await row.getByRole('button', { name: 'Keep' }).isVisible(), `on its page (${phone ? 'phone' : 'computer'}, ${mode}): your answer waits for you, and says who asked`, await row.innerText())
-      ok(/so Helpdesk doesn't use it until you've looked: keep it only if it isn't\./.test(await note.innerText()), 'and its note says it isn\'t used until then', await note.innerText())
-      if (phone) { const faults = await phoneFaults(p, '.bp.phone .bp-main'); ok(!faults.length, 'on a phone it fits', faults) }
-      await row.scrollIntoViewIfNeeded()
-      await shot(p, `bots-forget-look${phone ? '-phone' : ''}-${mode}`)
-      if (!phone && mode === 'dark') {
+      const group = p.locator('[data-setting="slack-memory"] [data-asked]')
+      const said = await group.innerText()
+      ok(await group.count() === 1 && /^\S+ asked to be forgotten: 2\b/.test(said) && !/Someone/.test(said) && /This may be about them, or repeat what they said, so Helpdesk doesn't use what it noted itself until you've looked\./.test(said) && await row.getByRole('button', { name: 'Keep' }).isVisible(), `on its page (${at}): what waits, under who asked, with why`, said)
+      ok(/Yours, so Helpdesk uses it unless you delete it\./.test(await row.innerText()) && !/Yours, so/.test(await note.innerText()), 'your own words say they\'re in use meanwhile', [await row.innerText(), await note.innerText()])
+      const all = group.getByRole('button', { name: 'Delete All' })
+      const [k, x] = [await group.getByRole('button', { name: 'Keep All' }).boundingBox(), await all.boundingBox()]
+      ok(k && x && Math.abs(k.y - x.y) < 3 && x.x > k.x, 'Keep All and Delete All, beside each other', [k, x])
+      if (phone) { const faults = await phoneFaults(p, '.bp.phone .bp-main'); ok(!Object.keys(faults).length, 'on a phone it fits', faults) }
+      await group.scrollIntoViewIfNeeded()
+      await shot(p, `bots-forget-look${name}`)
+      await all.click()
+      const sure = p.locator('.mt-dialog')
+      const asks = await sure.innerText()
+      ok(/^Delete all 2\?/.test(asks) && /1 that Helpdesk noted is deleted for good\./.test(asks) && /1 that you wrote waits in Recently Deleted, where you can restore it\./.test(asks), 'Delete All asks first, and says what can come back', asks)
+      if (phone) { const faults = await phoneFaults(p, '.mt-dialog'); ok(!Object.keys(faults).length, 'on a phone the question fits', faults) }
+      await shot(p, `bots-forget-look-sure${name}`)
+      if (phone || mode === 'light') {
+        await sure.getByRole('button', { name: 'Cancel' }).click()
+        ok(!(await sure.count()) && (await waiting()).length === 2, 'Cancel: both still wait')
+      } else {
+        await sure.getByRole('button', { name: 'Delete All' }).click()
+        ok(await until(async () => !(await mine()) && !(await its()), 8000), 'Delete All: both are gone', await waiting())
+        const saidSo = p.locator('.undo-note', { hasText: 'Deleted 2. Undo brings back the 1 you wrote.' })
+        ok(await saidSo.waitFor({ timeout: 8000 }).then(() => true, () => false), 'and it says which can come back', await p.locator('.undo-note').innerText().catch(() => null))
+        const lines = () => fs.readdirSync(path.join(D, 'bots', 'b1', 'trace')).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(D, 'bots', 'b1', 'trace', f), 'utf8').split('\n')).filter((l) => /"type":"memory\./.test(l) && /"text":"Saltmarsh refunds/.test(l))
+        ok(await until(() => !lines().length, 15000, 250), 'so are its words where the record says it was noted', lines())
+        await saidSo.getByRole('button', { name: 'Undo' }).click()
+        await row.waitFor({ timeout: 8000 }).catch(() => {})
+        ok((await mine())?.doubt && !(await its()) && !(await group.getByRole('button', { name: 'Keep All' }).count()), 'Undo: yours is back, and still waits; alone, it has only its own Keep', await mem())
+        // (Dropped in To Keep, it goes where it goes from here.)
+        const r = await asPerson(kit)(`/memory/review/b.b1/${(await mine()).id}/drop`, {})
+        ok(r.kept && !(await mine()), 'dropped in To Keep, it waits in Recently Deleted too', r)
+        await app('/trash/restore', { ids: [r.kept] })
+        await row.waitFor({ timeout: 10000 })
         await row.getByRole('button', { name: 'Keep' }).click()
         ok(!!(await until(async () => { const y = await mine(); return y && !y.doubt && y.state === 'kept' }, 8000)), 'Keep: it\'s yours, and isn\'t asked again')
-        await note.getByRole('button', { name: 'Discard' }).click()
-        ok(!(await its()) || !!(await until(async () => !(await its()), 8000)), 'Discard: the note is gone')
-        const lines = () => fs.readdirSync(path.join(D, 'bots', 'b1', 'trace')).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(D, 'bots', 'b1', 'trace', f), 'utf8').split('\n')).filter((l) => /"type":"memory\./.test(l) && /"text":"Saltmarsh refunds/.test(l))
-        ok(await until(() => !lines().length, 15000, 250), 'and so are its words where the record says it was noted', lines())
         await p.locator('.bp .sb-tabs [data-tab="activity"]').click()
         await p.locator('.bp summary', { hasText: 'Changes to it' }).click({ timeout: 10000 })
         const line = p.locator('.bp', { hasText: '2 more may be about them: look at them in Memory' })
@@ -167,7 +199,33 @@ try {
     } finally { await b.close() }
   }
   ok(/^Done: /.test(await forgetMe()), 'asked again: Done')
+  // Two more, looked at in Memory's To Keep.
   await app('/bots/b1/settings', { auto: true })
+  const r3 = await slack.ask({ user: 'U0DANA', text: 'The Saltmarsh invoice is late' })
+  for (const x of ['Saltmarsh invoices go to Priya', 'Saltmarsh pays in March']) await ask('U0SAM', `${M} Noted? [answer Noted.] [remember ${x}]`, { thread: r3.ts })
+  await until(async () => (await mem()).filter((y) => /^Saltmarsh (invoices|pays)/.test(y.text)).length === 2, 8000)
+  const third = await forgetMe()
+  ok((await waiting()).length === 2 && !/^Done/.test(third), 'two more wait', [third, await mem()])
+  for (const [phone, mode] of [[false, 'dark'], [true, 'dark'], [false, 'light'], [true, 'light']]) {
+    const { b } = await browser()
+    const at = `${phone ? 'phone' : 'computer'}, ${mode}`
+    try {
+      const { p, errors } = await page(b, `${kit.url}/?keep=1`, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      const group = p.locator('.mk-view .mk-group', { hasText: 'asked to be forgotten' })
+      await group.waitFor({ timeout: 20000 })
+      ok(/^\S+ asked to be forgotten: 2\b/.test(await group.innerText()) && await group.getByRole('button', { name: 'Delete All' }).isVisible(), `in To Keep (${at}): the same, under who asked`, await group.innerText())
+      if (phone) { const faults = await phoneFaults(p, '.mk-view'); ok(!Object.keys(faults).length, 'on a phone it fits', faults) }
+      await group.scrollIntoViewIfNeeded()
+      await shot(p, `bots-forget-tokeep${phone ? '-phone' : ''}-${mode}`)
+      if (phone && mode === 'light') {
+        await group.getByRole('button', { name: 'Keep All' }).click()
+        ok(await until(async () => !(await waiting()).length, 8000) && (await mem()).filter((y) => /^Saltmarsh (invoices|pays)/.test(y.text) && y.state === 'kept').length === 2, 'Keep All: both are kept, and in use', await mem())
+        ok(await group.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), 'and off the list')
+      }
+      ok(!errors.length, 'no error on the page', errors)
+    } finally { await b.close() }
+  }
+  ok(/^Done: /.test(await forgetMe()), 'and once you\'ve kept them: Done')
 
   // ---------- The bot deleted, then its activity history ----------
   const s3 = await ask('U0SAM', `${M} And Buttercup? [answer Under Snapdragon.]`)
@@ -236,7 +294,7 @@ try {
     ok(/keep their own logs of those conversations/.test(await sure.innerText()), 'a bot deleted with its history: what stays is said there too', await sure.innerText())
     await sure.scrollIntoViewIfNeeded()
     const faults = await phoneFaults(p, '.sb-sure')
-    ok(!faults.length, 'on a phone it fits', faults)
+    ok(!Object.keys(faults).length, 'on a phone it fits', faults)
     await shot(p, 'bots-forget-phone')
     if (unix) fs.chmodSync(cache, 0o500)
     await sure.locator('button', { hasText: 'Delete Front Desk' }).click()

@@ -1249,10 +1249,10 @@ projMemory.addReviewSource('playbook', {
 
 // ---------- Bots' memory in To Keep ----------
 let botsAdded = false
-export function useBots({ bots, memory, on, you, may }) {
+export function useBots({ bots, memory, on, you, drop, may }) {
   if (botsAdded) return
   botsAdded = true
-  projMemory.addReviewSource('bot', { ...reviewAdapter({ bots, memory, on, you }), ...(may ? { may } : {}) })
+  projMemory.addReviewSource('bot', { ...reviewAdapter({ bots, memory, on, you, drop }), ...(may ? { may } : {}) })
 }
 
 // ---------- Let your agents use Obsidian (BR-305) ----------

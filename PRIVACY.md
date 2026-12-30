@@ -511,8 +511,8 @@ agent's terminal, what it was asked and said, its line among the closed agents).
 copies of other people's conversations whose agent had read what they said, or was given what it had
 learned from them, go too. What it noted for someone else isn't deleted by a guess: a note made in an
 answer that had read what they said or was given something from them, or with their name in it, is set aside
-and given to no agent until you've looked at it in Settings › Bots › Memory (what you wrote yourself stays in
-use meanwhile). They're told how many, never what, and hear "Done" only when nothing waits for you. What
+and given to no agent until you've looked at it in Settings › Bots › Memory or in To Keep, one by one or all of one person's at
+once (what you wrote yourself stays in use meanwhile). They're told how many, never what, and hear "Done" only when nothing waits for you. What
 somebody else said too stays, as theirs. Once you delete one that waits, or change it, its lines in the
 record and the copies of answers it was given to go as well. Your corrections of what it had
 answered them wait in Recently Deleted for 30 days, without what they had asked, and so does anything you

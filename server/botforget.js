@@ -422,8 +422,15 @@ export function makeForget(d) {
       finish(id, pid)
     }
   }
+  // (Many deleted at once are gone through once: what's deleted before it starts is all seen to, and
+  // what's deleted meanwhile is still to do (more), if Bridge AI stops before it.)
+  const due = new Set()
   function finish(id, pid) {
+    const one = `${id}/${pid}`
+    if (due.has(one)) return
+    due.add(one)
     const p = (line.get(id) || Promise.resolve()).then(async () => {
+      due.delete(one)
       const b = bots.get(id)
       const f = b?.st.forgot.get(pid)
       if (!f || f.open) return
@@ -433,7 +440,7 @@ export function makeForget(d) {
       const qs = qsOf(id).filter((q) => given.has(q.id) || sidsOf(q).some((s) => sids.has(s)))
       const busy = qs.filter(underWay)
       const went = await clean(id, pid, qs.filter((q) => !busy.includes(q)), sids, busy, { why: '!forget me', by: f.by })
-      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, agreed: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: [...new Set(qs.map((x) => x.conv))], waits: [...new Set([...f.waits, ...busy.map((q) => q.id)])] })
+      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, agreed: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: [...new Set(qs.map((x) => x.conv))], waits: [...new Set([...f.waits, ...busy.map((q) => q.id)])], ...(due.has(one) ? { more: true } : {}) })
       d.changed()
     }).catch((e) => console.log(`What was agreed to be someone's couldn't all be deleted (${e.code || e.message})`))
     line.set(id, p)

@@ -10369,7 +10369,7 @@ const desk = makeFrontDesk({
 })
 // Each bot's proposed memory in Memory's To Keep too, kept there as Settings › Bots › Memory keeps it
 // (botmemory.js reviewAdapter, through agentmemory.js).
-agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner', may: (req) => !!personHere(req) })
+agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner', drop: async (b, id, from) => withUndo(await dropBotMemory(b, id, from)), may: (req) => !!personHere(req) })
 tidy = makeTidy({
   rt, fleet: fleetView, locate: (a) => locate(a.kind, a.sessionId, a.cwd),
   onPane, typeIn: (paneId, text, agent) => typeIn(rt, paneId, text, agent), draftIn,
@@ -12028,16 +12028,42 @@ app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
 // (One you kept is deleted by you; one only proposed, by anyone.)
 app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
-  const all = desk.memory.list(b.id)
-  const item = all.find((x) => x.id === req.params.mid)
-  if (item?.state !== 'kept') { desk.memory.remove(b.id, req.params.mid, { device: deviceOfReq(req) }); return { ok: true } }
-  botsSaid(req, `delete what ${b.name} remembers`)
-  return withUndo({ ok: true, kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), device: deviceOfReq(req) }) })
+  if (desk.memory.list(b.id).find((x) => x.id === req.params.mid)?.state === 'kept') botsSaid(req, `delete what ${b.name} remembers`)
+  return withUndo({ ok: true, ...(await dropBotMemory(b, req.params.mid, { device: deviceOfReq(req) })) })
 }))
+// Those waiting for you because someone asked to be forgotten, at once: each kept, or deleted as one is
+// above. Only the ones the page showed (ids), while they wait for no one but those it named (asked).
+app.post('/api/bots/:id/memory/settle', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  const { act, ids, asked } = req.body || {}
+  if (!['keep', 'delete'].includes(act) || !Array.isArray(ids) || !Array.isArray(asked)) throw Object.assign(new Error('Say which to keep or delete, and who asked'), { status: 400 })
+  botsSaid(req, `keep or delete what ${b.name} remembers`)
+  const from = { device: deviceOfReq(req) }
+  const done = [], kept = [], failed = []
+  for (const id of new Set(ids.map(String))) {
+    const x = desk.memory.list(b.id).find((y) => y.id === id)
+    if (!x?.doubt?.every((p) => asked.includes(p))) continue
+    try {
+      const r = act === 'keep' ? void desk.memory.keep(b.id, id, from) : withUndo(await dropBotMemory(b, id, from))
+      if (r?.kept) kept.push(r)
+      done.push(id)
+    } catch (e) { failed.push({ id, error: e.message }) }
+  }
+  if (!done.length) throw Object.assign(new Error(failed[0]?.error || 'None of those are waiting any more'), { status: failed.length ? 500 : 409 })
+  return { done, kept, failed }
+}))
+// One of what a bot remembers, deleted: one only proposed is gone, one you kept waits in Recently Deleted
+// (kept: its id there).
+async function dropBotMemory(b, id, from = {}) {
+  const all = desk.memory.list(b.id)
+  const item = all.find((x) => x.id === id)
+  if (item?.state !== 'kept') { desk.memory.remove(b.id, id, from); return {} }
+  return { kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), ...from }) }
+}
 // (One kept: to Recently Deleted, and back in that bot's memory. copy: what's left of one that goes from
 // there by itself, botforget.js.)
 const keepBotMemory = trash.records('botmemory', {
-  out: ({ bot, item, device, copy }) => { if (!copy && botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
+  out: ({ bot, item, device, by, via, copy }) => { if (!copy && botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device, by, via }) },
   back: ({ bot, item, n }, e, dir, who = { by: 'Bridge AI' }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n, who); return { bot } },
   view: (e) => ({ of: e.data.of }),
 })

@@ -116,6 +116,15 @@ try {
     got(t, list, 2, SAM, 'Who does what?')
     for (const x of ['Refund approval: Priya', 'Office holiday support: Omar', 'Release friday']) noted(list, t, 2, SAM, x)
   }
+  // A busy bot: many notes from answers there, some given to answers since.
+  const many = bot('Desk many', { memory: 'auto', auto: false })
+  {
+    const t = traceOf(many)
+    got(t, many, 1, DANA, 'We picked Figwort for the northern move')
+    got(t, many, 2, SAM, 'What is it called?')
+    const made = Array.from({ length: 120 }, (_, i) => noted(many, t, 2, SAM, `Figwort fact ${i}`).id)
+    for (let i = 0; i < 20; i++) { const c = `C0LAUNCH:7${i}.0`; got(t, many, 10 + i, OMAR, 'And now?', { conv: c }); answered(many, t, 10 + i, c, [made[i]], `Figwort fact ${i}`) }
+  }
   // Something Dana taught it, given to an answer to Sam in another thread, which made a note of its own.
   const given = bot('Desk given', { memory: 'auto', auto: false })
   {
@@ -361,6 +370,17 @@ try {
     const two = await say(again, DANA, '!forget me')
     ok(waits(one) && had.filter((f) => f.includes(again)).length >= 3 && gone && /^Done: /.test(two) && posted.length === told + 1, 'its lines in the record and the copy of the answer it was given to go as you delete it; asked again, Done is true', [one, had, filesWith('Larkspur'), two])
     ok(traceOf(again).verify?.().ok !== false && events(again).some((e) => e.type === 'forgotten' && e.agreed), 'and the record says so, and holds')
+  })
+  await part('Many at once', async () => {
+    const one = await say(many, DANA, '!forget me')
+    const all = kept(many).filter((x) => x.doubt)
+    const t0 = Date.now()
+    for (const x of all) d.memory.remove(many, x.id, { by: 'Tester' })
+    const took = Date.now() - t0
+    const gone = await until(() => !filesWith('Figwort').some((f) => f.includes(many)), 8000, 50)
+    const passes = events(many).filter((e) => e.type === 'forgotten' && e.agreed)
+    ok(all.length === 120 && /120 things I noted may be about you/.test(one) && gone && passes.length <= 2 && !passes.at(-1).more && took < 5000, 'a hundred and twenty deleted one after the other: their words go from the record in a pass or two, not one for each', [one, all.length, took, passes.length, filesWith('Figwort')])
+    ok(/^Done: /.test(await say(many, DANA, '!forget me')) && traceOf(many).verify?.().ok !== false, 'and then it\'s Done, and the record holds')
   })
   await part('You look, and change it', async () => {
     const id = ids.short

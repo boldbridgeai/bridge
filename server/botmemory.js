@@ -211,10 +211,14 @@ export async function forgetDeleted(bot, person, { agreed = [], may = () => fals
 // settled), so keeping in To Keep is keeping in Settings › Bots › Memory. A private place's item
 // keeps its rules: kept, it's still used only there, and letting it be used everywhere (widen) stays
 // in Settings › Bots › Memory. Bots neither read nor propose to project or role memory in 3.30.0.
+// Those waiting because someone asked to be forgotten are a group of their own for whoever asked (asked),
+// to settle at once (index.js memory/settle); yours: your own words, in use meanwhile.
 // bots(): the live bots ({ id, name }); memory: frontdesk.js's memory ({ list, keep, edit, remove });
+// drop(bot, id, from): one deleted as in Settings › Bots › Memory (index.js dropBotMemory);
 // on(): Bots is on; you(): your name, said as who kept it.
-export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the owner' }) {
-  const names = (b, x) => { const l = memory.whoAsked?.(b.id, x) || []; return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'someone' }
+export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the owner', drop = null }) {
+  const askers = (b, x) => memory.whoAsked?.(b.id, x) || []
+  const names = (b, x) => { const l = askers(b, x); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'someone' }
   const idOf = (scope) => { const m = /^b\.([\w-]{1,80})$/.exec(String(scope || '')); return m ? m[1] : null }
   const botOf = (scope) => { const id = idOf(scope); const b = id && bots().find((x) => x.id === id); if (!b) throw Object.assign(new Error('No such bot'), { status: 404 }); return b }
   const placeOf = (x) => (x.private ? `Used only in ${x.place?.kind === 'dm' ? 'a direct message' : `#${x.place?.name || x.ofName || 'a channel'}`}` : x.kind === 'person' ? `About ${x.ofName || 'someone'}` : x.kind === 'channel' ? `For #${x.ofName || x.of}` : null)
@@ -225,6 +229,7 @@ export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the 
     created: x.at, source: `bot:${b.id}:${x.from?.conv || 'memory'}`.slice(0, 200), flags: [], private: !!x.private, where: placeOf(x),
     why: x.doubt ? `${names(b, x)} asked ${b.name} to forget them, and it may be about them, or repeat what they said` : x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : x.source === 'program' ? 'a program on this computer added it' : null,
     scopeName: b.name, sourceLabel: 'Bot memory', group: 'bot',
+    ...(x.doubt ? { asked: { ids: [...x.doubt].sort(), names: askers(b, x) }, yours: x.state === 'kept' } : {}),
   })
   return {
     list() {
@@ -246,9 +251,12 @@ export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the 
       const x = memory.edit(b.id, id, text, { by: you(), via: viaOf(from) })
       return { note: { ...item(b, x), state: x.state } }
     },
-    drop(scope, id, { from } = {}) {
+    // (One you'd kept waits in Recently Deleted, as it does from there.)
+    async drop(scope, id, { from } = {}) {
       const b = botOf(scope)
-      memory.remove(b.id, id, { by: you(), via: viaOf(from) })
+      const o = { by: you(), via: viaOf(from) }
+      if (drop && (memory.list(b.id) || []).find((x) => x.id === String(id))?.state === 'kept') return { dropped: true, ...(await drop(b, String(id), o)) }
+      memory.remove(b.id, id, o)
       return { dropped: true }
     },
   }

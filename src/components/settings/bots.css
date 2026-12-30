@@ -196,6 +196,10 @@
 .sb-mem-item > .sb-add { flex: 1 1 100%; }
 .sb-mem-acts { margin: 0; }
 .sb-mem-group { display: grid; gap: 6px; }
+.sb-mem-group > p { margin: 0; }
+/* What waits because someone asked to be forgotten: who, and Keep All and Delete All beside each other. */
+.sb-mem-asked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+.sb-mem-asked > p { flex: 1 1 200px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .sb-mem-mode { align-items: center; }
 
 /* What an answer brings: its change and its files; links in its record. */
