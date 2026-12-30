@@ -7,6 +7,7 @@ import { moreOf, recordOf } from './more.js'
 import { useNeedsYou } from '../components/NeedsYou.jsx'
 import { usageOf } from '../components/StatusMenu.jsx'
 import { asItem } from '../../shared/focus.js'
+import { useFleet } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import './window.css'
 
@@ -63,7 +64,9 @@ function Live({ open }) {
   const [jobs] = useLive('/tools/jobs', 3000)
   const [quota] = useLive('/quota', 60_000)
   const [pass] = useLive('/passit', 0)
-  const ny = useNeedsYou({ fleet: null, open: true })
+  // (The live feed, while it's open: what's answered here or on another of your computers goes at once.)
+  const { fleet } = useFleet()
+  const ny = useNeedsYou({ fleet, open: true })
   const [note, setNote] = useState(null) // { text, act }
   const say = useCallback((n) => setNote(n && { ...n, close: () => setNote(null) }), [])
   // (One that wasn't taken, said by the app once the card has closed.)

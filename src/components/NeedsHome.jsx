@@ -139,6 +139,10 @@ function shownHome() {
 }
 // fn: what's gone ({ key: when }) to what's gone now, as a state setter takes it.
 export function setHomeGone(fn) { home.gone = fn(home.gone); told() }
+// Told that what needs you changed, here or on another of your computers (api.js feed): one look for
+// every view, and the window's title and the Dock's number with it, hidden or not.
+let soon = null
+const lookSoon = (load) => { if (!soon) soon = setTimeout(() => { soon = null; load() }, 50) }
 export function useHome(on = true, every = 5000) {
   const data = useSyncExternalStore(subscribe, shownHome)
   const error = useSyncExternalStore(subscribe, homeError)
@@ -162,7 +166,11 @@ export function useHome(on = true, every = 5000) {
     const id = setInterval(() => { if (!document.hidden) load() }, every)
     // Settings saved (setup's answer among them, which picks a new install's tiles): at once.
     window.addEventListener('bridge-settings', load)
-    return () => { clearInterval(id); window.removeEventListener('bridge-settings', load) }
+    const changed = (e) => { if (e.detail === 'machines' || e.detail === 'needs') lookSoon(load) }
+    const vis = () => { if (!document.hidden) lookSoon(load) }
+    window.addEventListener('bridge-changed', changed)
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(id); window.removeEventListener('bridge-settings', load); window.removeEventListener('bridge-changed', changed); document.removeEventListener('visibilitychange', vis) }
   }, [load, on, every])
   return { data, error, refresh: load }
 }

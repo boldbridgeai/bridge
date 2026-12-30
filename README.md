@@ -565,7 +565,7 @@ Only devices signed in to your Tailscale account can reach Bridge AI, and only a
 
 Either way, choose what you're notified about in Settings › Notifications: an agent needs you, an agent finished, and usage running low (5 to 25% left). Notifications are encrypted end to end to your phone. iPhone needs iOS 16.4 or later for notifications.
 
-- **What it's asking**: a "needs you" notification shows the agent's question or permission request, and tapping it opens that agent at its question.
+- **What it's asking**: a "needs you" notification shows the agent's question or permission request, and tapping it opens that agent at its question. Once it's answered, the desktop app takes its notification away; on a phone it goes when you next open Bridge AI there.
 - **Answer buttons**: on Android and in Chrome on a computer (not iPhone), a yes or no question, or one with two short choices, gets buttons that answer it without opening the app. Each works once, for 10 minutes, and only if the agent is still asking that same question; otherwise Bridge AI opens. Turn them off in Settings › Notifications.
 - **Quiet while you're at the computer**: while Bridge AI is in front on your computer, or you typed or clicked in it in the last 2 minutes, your phone isn't notified (the computer's own notifications still are). **Notify my phone even when I'm at the computer** changes that.
 - **Mute an agent**: ⋯ › **Mute notifications** in its header or the sidebar, until you unmute it.

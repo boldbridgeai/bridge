@@ -18,7 +18,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST, openNeeds, press } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST, ROOT, openNeeds, press } from '../lib/harness.mjs'
 
 const { ok, done } = checks('needs-you')
 
@@ -328,6 +328,30 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   notify.useRuntime(null)
 }
 
+// ---------- the desktop app's notification, once it's answered (no server) ----------
+// desktop/main.js, with stand-ins for Electron's notifications and the server's question.
+{
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  const code = main.slice(main.indexOf('const seen = new Map() // paneId'), main.indexOf('async function watchFleet()'))
+  const log = []
+  let slow = 1
+  class Note { constructor(o) { this.o = o; this.h = {} } on(k, f) { this.h[k] = f } show() { log.push(`show ${this.o.title}`) } close() { log.push(`close ${this.o.title}`); this.h.close?.() } }
+  const env = { Notification: Note, fetch: async (u) => { await new Promise((r) => setTimeout(r, slow)); return { json: async () => (/question$/.test(u) ? { text: 'Proceed?' } : {}) } }, rootImport: async () => ({ agentName: (a) => a.title }), path, URL_BASE: 'http://x', win: null, tellMain: async () => {}, menuBar: null }
+  const onFleet = new Function(...Object.keys(env), `${code}\nreturn onFleet`)(...Object.values(env))
+  const at = async (status, seq, wait = 40, session = 's') => { onFleet({ session, agents: status ? [{ paneId: 'p1', status, seq, title: 'Release', workspace: 'shop' }] : [] }); await new Promise((r) => setTimeout(r, wait)); return log.splice(0).join() }
+  await at('working', 1)
+  const asked = await at('blocked', 2), answered = await at('working', 3)
+  slow = 60
+  await at('blocked', 4, 5)
+  const late = await at('working', 5, 200)
+  slow = 1
+  const done = [await at('done', 6), await at('done', 6)]
+  await at('blocked', 7)
+  const other = await at(null, 0, 40, 't')
+  ok(asked === 'show Release needs you' && answered === 'close Release needs you' && late === '', "answered, wherever, the desktop app's notification that it needs you goes, and one answered while its question was read is never shown", { asked, answered, late })
+  ok(done.join() === 'show Finished,' && other === '', 'one that it finished stays, and so does one of another herdr session, not in view', { done, other })
+}
+
 // ---------- a cloud agent's Allow and its plan (no server) ----------
 // Allowed only with all of what it would do on show, and only that: by the call's own id, or the plan's,
 // looked at again with its provider right before. Stand-ins for Claude's and Jules' own APIs.
@@ -468,6 +492,38 @@ try {
   ok(!fresh.items.some((i) => i.paneId === migrate.paneId && i.type === 'permission'), 'and asking Studio for Desk\'s news again shows it answered at once', fresh.items.map((i) => `${i.device} ${i.type} ${i.paneId}`))
   ok(fresh.fresh === true && (await a.api('/needs-you')).fresh === undefined, "and says it's heard from Desk since", fresh.fresh)
 
+  // ---------- told at once ----------
+  // With no window open anywhere: what starts and stops waiting on Desk is known on Studio in moments, not at
+  // its next look (every 15 s), answered in the agent's own terminal there too; and the desktop app on
+  // Studio is told, for its icon.
+  {
+    const stop = new AbortController()
+    let told = 0
+    fetch(`${a.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.31.2' }, signal: stop.signal }).then(async (res) => { const dec = new TextDecoder(); for await (const c of res.body) if (/^event: needs$/m.test(dec.decode(c, { stream: true }))) told = Date.now() }).catch(() => {})
+    const known = async (pane) => (await a.api('/machines')).machines.find((m) => m.id === desk.id)?.needs?.some((i) => i.paneId === pane && i.type === 'permission')
+    const took = []
+    for (const what of ['npm run first', 'npm run second', 'npm run third']) {
+      const x = await launch(c, 'told', `ask ${what}`, what)
+      await itemFor(c, x.paneId, (i) => i.qid)
+      const t0 = Date.now()
+      await until(() => known(x.paneId), 20000, 50)
+      const t1 = Date.now()
+      await new Promise((r) => setTimeout(r, 1500))
+      const t2 = Date.now()
+      told = 0
+      await c.api(`/panes/${encodeURIComponent(x.paneId)}/keys`, { keys: ['3'] })
+      await until(async () => !(await known(x.paneId)), 20000, 50)
+      took.push([t1 - t0, Date.now() - t2, !!(await until(() => told, 3000, 50))])
+      const tab = (await c.api('/fleet')).tabs.find((t) => t.panes.some((p) => p.paneId === x.paneId))?.tabId
+      if (tab) await c.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
+    }
+    stop.abort()
+    ok(took.every(([on, off]) => on < 6000 && off < 6000), 'a question on Desk, and its answer in its own terminal there, reach Studio in moments with no window open', took)
+    ok(took.every(([, , t]) => t), "and Studio's desktop app is told each time, for its icon", took)
+    const no = await fetch(`${a.url}/api/machines/waits`)
+    ok(no.status === 403, 'only another of your computers may wait for that word', no.status)
+    await until(async () => !(await a.api(`/needs-you?fresh=${desk.id}`)).items.some((i) => i.agent?.project === 'told'), 10000, 300)
+  }
 
   // ---------- in the app ----------
   const four = await launch(c, 'web', 'ask npm run build', 'Build site')
@@ -549,6 +605,14 @@ try {
     const sent = [], looks = []
     const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
+      // This device's notifications from before: one still waiting, one that's answered, one just now (newer than
+      // the list may be), and one that something finished.
+      await cx.addInitScript(() => {
+        const at = Date.now() - 60_000
+        window.__closed = []
+        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes, pushManager: { getSubscription: async () => null } }), register: async () => {}, addEventListener: () => {}, ready: new Promise(() => {}) } })
+      })
       await cx.route(/\/api\/needs-you(\?|$)/, (r) => (looks.push(new URL(r.request().url()).search), down ? r.fulfill({ status: 502, json: { error: 'Not answering' } }) : r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] } })))
       await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: reply() }) })
     } })
@@ -558,6 +622,7 @@ try {
     await pn.locator('.ny-item').nth(5).waitFor({ timeout: 20000 })
     await v.p.waitForTimeout(700)
     const task = (n) => pn.locator('.ny-item', { hasText: `Task ${n}` })
+    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other`, await v.p.evaluate(() => window.__closed))
     const acts = async (n) => (await task(n).locator('.ny-acts button').allInnerTexts()).map((x) => x.trim()).filter(Boolean)
     const btn = (n, name) => task(n).locator('.ny-acts button', { hasText: name })
     ok(!(await btn(1, /^Yes$/).isDisabled()), `${on}: a short command, all on show: its Yes can be pressed`, await acts(1))
@@ -576,12 +641,12 @@ try {
     ok(!!(await until(async () => !(await btn(2, /^Yes$/).isDisabled()) && !(await batch.locator('button.primary').isDisabled()), 5000, 100)), `${on}: read to its end, both can be pressed`)
     await batch.locator('.ghost-btn').click()
     // Something new above moves the rows: a click at once is nobody's.
+    await task(1).evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await v.p.waitForTimeout(700)
     items = [one(0, { about: 'npm ci', whole: 'npm ci', answers: yes, since: new Date().toISOString() }), ...all]
     const moved = await v.p.evaluate(async () => {
       const find = () => [...document.querySelectorAll('.ny-panel .ny-item')].find((x) => /Task 1/.test(x.innerText))
       const y = () => find().querySelector('.ny-acts .btn').getBoundingClientRect().top
-      find().scrollIntoView({ block: 'center' })
-      await new Promise((go) => setTimeout(go, 700))
       const was = y()
       // (Looked at again each second: a look already on its way can have the list from before.)
       const again = () => { window.dispatchEvent(new Event('visibilitychange')); document.dispatchEvent(new Event('visibilitychange')) }
@@ -926,7 +991,7 @@ try {
   const failed = (await a.api('/needs-you')).items.filter((i) => i.type === 'failed').length
   const s2 = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
     await noServiceWorker(cx)
-    await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId ? { ...i, since: fourDays, active: fourDays } : i)) }))
+    await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId && !i.machine ? { ...i, since: fourDays, active: fourDays } : i)) }))
   } })
   const chip2 = s2.p.locator('.top-right .needs-chip')
   const counted = async () => ({ all: num(await chip2.innerText().catch(() => '')), title: await s2.p.title() })

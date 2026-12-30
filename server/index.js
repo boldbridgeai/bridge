@@ -2037,6 +2037,9 @@ function signPhoneOf(req) {
 // (windowFeeds: those of them that proved they're the app's (signWindow). What's kept waits for one of
 // those, five minutes at most: a program can say it's the app too, and would only hear it as well.)
 const appFeeds = new Set()
+// Your other computers waiting to hear that what waits on you here changed (/api/machines/waits), and what was last said.
+const waitsHeld = new Set()
+const waitsSaid = { key: null, at: 0, soon: null }
 const windowFeeds = new Set()
 const toApp = [] // { line, at }
 const tellApp = (event, data) => {
@@ -4374,7 +4377,7 @@ async function lookAtFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled || waitsHeld.size) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
@@ -4383,6 +4386,7 @@ async function lookAtFleet() {
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
+        sayWaits(f)
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
         watchNeeds(f.agents)
@@ -4405,6 +4409,7 @@ async function lookAtFleet() {
         }
       }
     } catch { /* runtime briefly unavailable */ }
+    if (!nudging) nudge() // (with no page open, the desktop app's icon is told here)
   }
   const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
   fleetSlow = !quick
@@ -4416,6 +4421,7 @@ const pushFleet = async () => {
     const f = await fleetView()
     if (gen !== fleetGen) return // a newer push follows
     lastFleetKey = ''; lastFleet = f
+    sayWaits(f)
     sendFleet(clients, f)
   } catch { /* next poll */ }
 }
@@ -4424,17 +4430,24 @@ pollFleet()
 // (api.js feed): your devices (each one's state and what its agents are doing, one asking to link,
 // one that just paired) and what waits on you here besides your agents, which the fleet says (an
 // app's ask, a bot's answer to send, a device to let in). Looked at here every 1.5 s while one is
-// open: what it costs is a look at what this computer has in hand, not a request over the link.
+// open: what it costs is a look at what this computer has in hand, not a request over the link. The
+// desktop app's own feed hears of what needs you alone (event: needs), for its icon.
 const nudged = { machines: '', needs: '' }
+let toldIcon = ''
 const nudgeId = (x) => x?.id ?? JSON.stringify(x)?.slice(0, 200)
 function nudge() {
   const to = [...clients].filter((c) => c.fleetDeltas)
-  if (!to.length) return
+  if (!to.length && !appFeeds.size) return
   const keys = {}
   try {
     keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
+  if (appFeeds.size && keys.needs) {
+    const k = JSON.stringify([keys.needs, machines.list().filter((m) => m.state === 'linked').map((m) => [m.id, m.online, m.needs, (m.home || []).filter((i) => i?.group === 'needs').map((i) => i.id)])])
+    if (toldIcon && k !== toldIcon) for (const c of appFeeds) c.write('event: needs\ndata: {}\n\n')
+    toldIcon = k
+  }
   for (const [what, k] of Object.entries(keys)) {
     if (k === nudged[what]) continue
     const first = !nudged[what]
@@ -7343,6 +7356,31 @@ app.post('/api/machines/:id/check', wrap((req) => { notByMachine(req); return ma
 // keepOut, or letIn with a guardrail set here: the asking computer's devices this one keeps out, or
 // the only ones it lets in, as they come through it (remote.js viaList); it hides what it shows of
 // this one from the rest.
+// Told at once, by one request each of your other computers holds open (machines.js listen): a line the
+// moment what waits on you here changes, so it asks for the summary then, not at its next look. At most
+// one a second; between them a dot now and then, so nothing on the way takes it for a dead one.
+const WAITS_ALIVE = 60_000
+app.get('/api/machines/waits', (req, res) => {
+  if (!computerItself(req)) return res.status(403).json({ error: 'For another of your computers' })
+  res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' })
+  res.flushHeaders()
+  const alive = setInterval(() => res.write('.\n'), WAITS_ALIVE)
+  waitsHeld.add(res)
+  wakeFleet()
+  req.on('close', () => { clearInterval(alive); waitsHeld.delete(res) })
+})
+// f: the fleet as just looked at; none: something else of it changed (an answer to a question whose agent
+// asks the next one in the same wait, one cleared). Home's list, kept a few seconds, is read again too.
+function sayWaits(f = null) {
+  if (f) {
+    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, a.status, a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
+    if (key === waitsSaid.key) return
+    waitsSaid.key = key
+  }
+  try { waiting.forget(); homeList.forget() } catch { /* starting: nothing kept yet */ }
+  if (!waitsHeld.size || waitsSaid.soon) return
+  waitsSaid.soon = setTimeout(() => { waitsSaid.soon = null; waitsSaid.at = Date.now(); for (const res of waitsHeld) res.write('changed\n') }, Math.max(0, waitsSaid.at + 1000 - Date.now()))
+}
 app.get('/api/machines/summary', wrap(async (req) => ({ ...(await machines.summary({ home: req.query.home === '1' })), ...remote.viaList(req.headers['x-bridge-relay']) })))
 // Another computer introducing a third (intro) does so only once you've kept it here (Keep, where
 // the app said it paired): until then it reaches this computer, and no other through it. Through
@@ -7988,6 +8026,7 @@ machines.whenNeedsElsewhere((m, items) => {
   }
 })
 machines.askHome(() => featureOn('home'))
+machines.whenHeard(() => nudge()) // (at once, not at the next tick)
 // The agent map: every computer's agents, this one's from here and the others' from what each last
 // said (asked again while you're looking), and a computer that's offline with what it said last.
 app.get('/api/agent-map', wrap(async (req) => {
@@ -8054,6 +8093,7 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   // (An answer to an agent's permission or question: while an agent has this screen, someone here's.)
   agentHold(req)
   const r = await waiting.answer(req.body || {})
+  sayWaits() // (taken or not, what it asks now is read again)
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
@@ -8062,6 +8102,7 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
 app.post('/api/needs-you/clear', wrap(async (req) => {
   const id = String(req.body?.id || '')
   const back = waiting.clear(id)
+  sayWaits()
   let unread = () => {}
   const at = id.lastIndexOf('@')
   if (at > 0 && !id.startsWith('signin:')) {
@@ -8072,7 +8113,7 @@ app.post('/api/needs-you/clear', wrap(async (req) => {
       pushFleet()
     }
   }
-  return undoable({ ok: true }, async () => { await unread(); back(); pushFleet() })
+  return undoable({ ok: true }, async () => { await unread(); back(); sayWaits(); pushFleet() })
 }))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------

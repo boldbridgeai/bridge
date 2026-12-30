@@ -21,12 +21,12 @@ import { t } from '../i18n/index.js'
 // Closed by a tap outside it, Esc, its button again, and whatever is opened from it.
 const event = (name, detail = {}) => window.dispatchEvent(new CustomEvent(name, { detail }))
 
-export default function Phone({ m, elapsed, onClose, quota = null, primary = 'claude', onNeeds, onAgents }) {
+export default function Phone({ m, elapsed, onClose, fleet = null, quota = null, primary = 'claude', onNeeds, onAgents }) {
   const [calls, askCalls, lostCalls] = useLive('/calls', 4000)
   const [map] = useLive('/agent-map', 4000)
   const [jobs] = useLive('/tools/jobs', 4000)
   const conf = usePoll('/config', 10 * 60 * 1000).data
-  const ny = useNeedsYou({ fleet: null, open: true })
+  const ny = useNeedsYou({ fleet, open: true })
   const [note, setNote] = useState(null)
   const say = (n) => setNote(n && { ...n, close: () => setNote(null) })
   // (One that wasn't taken, said once the card has closed: not one that wasn't asked any more.)

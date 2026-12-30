@@ -322,6 +322,8 @@ class Link {
       for (const w of this.waiters.splice(0)) w.ok()
       // Its agents, straight away: the sidebar and the top bar show them as soon as it's online.
       // (Kept here while it was offline: it meets the others now.)
+      // (And told from now on as what waits on you there changes: listen, first, so nothing's missed between.)
+      listen(this.m)
       if (first) onLinked(this.m)
       else refresh(this.m).catch(() => {})
       confirm(this.m).catch(() => {})
@@ -432,6 +434,7 @@ class Link {
   }
 
   drop(msg) {
+    if (this.session) setTimeout(() => onHeard(this.m), 0) // (what waits there isn't counted while it's away)
     this.session = null
     this.waiting = null
     clearTimeout(this.helloTimer)
@@ -1001,7 +1004,7 @@ async function refreshNow(m, asked = Date.now()) {
     if (e.said === 'notLetIn') { shut.add(m.id); keep(m.id, null) }
     throw e
   }
-  shut.delete(m.id)
+  if (shut.delete(m.id)) listen(m)
   if (m.waitIn) { const via = m.waitIn; delete m.waitIn; save(); onLinked(m, via) }
   if ((kept.get(m.id)?.asked || 0) > asked) return // a later one came first
   const before = kept.get(m.id)
@@ -1009,6 +1012,7 @@ async function refreshNow(m, asked = Date.now()) {
   if (s.name && s.name !== m.name) { m.name = String(s.name).slice(0, 60); save() }
   if (s.os !== m.os || s.version !== m.version) { m.os = s.os; m.version = s.version; save() }
   reachOf(m).catch(() => {})
+  onHeard(m)
   // What newly waits on you there (a question, a permission), for this computer's phones (index.js).
   // Not on its first word since this computer started (what waited then isn't news), nor while you're
   // at it (it says so), nor an agent you muted there.
@@ -1020,6 +1024,33 @@ async function refreshNow(m, asked = Date.now()) {
 }
 let onNeedsElsewhere = () => {}
 export const whenNeedsElsewhere = (fn) => { onNeedsElsewhere = fn }
+// Each time a computer has said how it is, or its link goes: what shows it here is told (index.js nudge).
+let onHeard = () => {}
+export const whenHeard = (fn) => { onHeard = fn }
+// Told at once: one request to each linked computer, held open while they're connected, on which it says the
+// moment what waits on you there changes (index.js /api/machines/waits). It says only that; the summary,
+// asked for then rather than at the next look, says what. One from before this has no such route (404),
+// or doesn't let this computer in: it's asked every 15 s, as ever, and this again as it next connects.
+const LISTEN_AGAIN = 5000
+function listen(m, again = false) {
+  const l = links.get(m.id)
+  if (!l?.session || l.listening || m.state !== 'linked') return
+  const session = l.session
+  const it = {}
+  let status = null
+  const over = (more) => {
+    if (l.listening !== it) return
+    l.listening = null
+    if (more) setTimeout(() => { if (l.session === session) listen(m, true) }, LISTEN_AGAIN).unref?.()
+  }
+  l.listening = it
+  l.request({ m: 'GET', u: '/api/machines/waits', h: [['x-bridge-machine', relay.thisName()], [ITSELF, '1']] }, {
+    onHead: (x) => { status = x?.s; if (again && status === 200) refresh(m, Date.now()).catch(() => {}) },
+    onChunk: (c) => { if (status === 200 && c.includes('changed')) refresh(m, Date.now()).catch(() => {}) },
+    onEnd: () => over(status === 200),
+    onError: () => over(true),
+  }).started.catch(() => over(true))
+}
 // Whether that device reaches this one too. This one reaches it, but its link to this one isn't
 // connected here (relay.js: it isn't among the devices connected now, or isn't paired here at all),
 // and hasn't been for REACH_MS (a restart or a relay that dropped is over in a moment): it's asked what
