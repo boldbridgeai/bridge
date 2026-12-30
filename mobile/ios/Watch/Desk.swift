@@ -72,7 +72,7 @@ final class Desk: ObservableObject {
     // What was answered, or nil (answerProblem says why).
     func answer(_ n: WristTold.Need, _ a: WristTold.Answer) async -> String? {
         answerProblem = nil
-        guard a.no || await wearer("Answer \(a.title)") else { answerProblem = Self.passcode; return nil }
+        if !a.no, !(await wearer("Answer \(a.title)")) { answerProblem = Self.passcode; return nil }
         do {
             let t = try await Phone.shared.ask(WristAsk(what: .answer, relay: computer?.relay, id: n.id, qid: n.qid, n: a.n))
             if let e = t.error { await lookNow(); answerProblem = e; return nil }

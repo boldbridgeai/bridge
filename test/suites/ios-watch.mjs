@@ -36,7 +36,7 @@ const asked = [...desk.matchAll(/at\("(GET|POST)", "([^"]+)"/g)].map((m) => `${m
 ok([...new Set(asked)].sort().join() === ['GET /api/agent-map', 'GET /api/needs-you', 'GET /api/talk', 'POST /api/talk', 'POST /api/talk/sends/…', 'POST /api/transcribe', 'POST …/api/needs-you/answer'].sort().join() && !/ask\.(path|url|method)/.test(desk), 'the iPhone does a fixed list of things for it, at addresses the Watch never names', asked)
 const page = code(IOS, 'Watch', 'WatchApp.swift')
 const its = code(IOS, 'Watch', 'Desk.swift')
-ok(/n\.qid != qid/.test(page) && /guard a\.no \|\| await wearer/.test(its) && /what == "now" \|\| what == "said", !\(await wearer/.test(its) && /deviceOwnerAuthenticationWithWristDetection/.test(its), 'a page stays on the question it was opened at, and a Yes or a send needs the watch to know it\'s you')
+ok(/n\.qid != qid/.test(page) && /if !a\.no, !\(await wearer/.test(its) && /what == "now" \|\| what == "said", !\(await wearer/.test(its) && /deviceOwnerAuthenticationWithWristDetection/.test(its), 'a page stays on the question it was opened at, and a Yes or a send needs the watch to know it\'s you')
 ok(!/speechRecognizer|SFSpeech|DictationTranscriber|presentTextInput/i.test(watch), 'what you say is never turned into words by the watch or a cloud: only on your computer')
 
 const swiftc = IS_MAC ? spawnSync('xcrun', ['--find', 'swiftc'], { encoding: 'utf8' }) : null
