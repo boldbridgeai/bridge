@@ -16,6 +16,8 @@
 //     when the program ends while it's asked; a host from before (no start time of its own in
 //     host.json), and one that can't listen again: stopped, its agents' terminals with it, rather than
 //     left running where nothing can reach them, and said so;
+//   an Enter on a screen that was looked at: pressed only while the agent has printed nothing since, also
+//     what's still on its way here, and what an agent does right after the server picks it up again;
 //   what the server tells a socket that isn't the host: nothing a new host's own doesn't prove it's
 //     the host first (no token, no agent's environment), no pid of its choosing signalled (another
 //     protocol's "host" naming one, or -1) nor taken for an agent's; another data folder's host.json
@@ -208,6 +210,42 @@ try {
   link = await host.open()
   ok(link?.pid === first.pid && !!link && await tell(link, 'a1', 'Wednesday'), 'its folder taken too: made again, and the same host and agent reached', { was: first.pid, now: link?.pid })
   ok(modeOf(dir) === 0o700 && fs.lstatSync(dir).uid === process.getuid(), 'the folder made again only you can open (0700)', modeOf(dir).toString(8))
+
+  // ---------- An Enter only on what was looked at ----------
+  {
+    // An agent that asks when it's told to (a file), and keeps what it's sent. This process does nothing
+    // for a moment then, as a busy computer's server does: what the agent drew hasn't come here yet.
+    const now = path.join(BASE, 'ask-now'), keys = path.join(BASE, 'keys')
+    fs.writeFileSync(keys, '')
+    const js = `const fs=require('fs');process.stdin.setRawMode(true);process.stdin.on('data',(d)=>fs.appendFileSync(${JSON.stringify(keys)},d));process.stdout.write('ready');setInterval(()=>{if(fs.existsSync(${JSON.stringify(now)})){fs.rmSync(${JSON.stringify(now)});process.stdout.write('Delete it? > Yes')}},5)`
+    const took = () => fs.readFileSync(keys, 'utf8')
+    const askNow = () => { fs.writeFileSync(now, ''); for (const at = Date.now(); Date.now() - at < 500;) { /* busy */ } }
+    const listen = (t) => { const o = { s: '' }; t.onData((d) => { o.s += d }); return o }
+    let t = await link.spawn('a2', { ...AGENT, file: process.execPath, args: ['-e', js] })
+    let out = listen(t)
+    await until(() => out.s.includes('ready'), 10000, 50)
+    const before = t.got
+    askNow()
+    const unseen = out.s, went = await t.press?.('\r', before)
+    await sleep(300)
+    ok(!unseen.includes('Delete') && !fs.existsSync(now) && went === false && took() === '' && out.s.includes('Delete it?'), 'an Enter on a screen the agent has drawn a question on since isn\'t pressed, though none of that had come yet', { unseen, went, took: took(), out: out.s })
+    const again = await t.press?.('\r', t.got)
+    await until(() => took(), 3000, 50)
+    ok(again === true && took() === '\r', 'on what it shows now, it is, once', { again, took: took() })
+    link.detach(true)
+    await sleep(300)
+    link = await host.open()
+    t = (await link.attach('a2')).term
+    out = listen(t)
+    askNow()
+    const late = await t.press?.('\r', 0)
+    await sleep(300)
+    const then = await t.press?.('\r', t.got)
+    await until(() => took().length > 1, 3000, 50)
+    ok(late === false && then === true && took() === '\r\r', 'the same for an agent started before Bridge AI was, from the moment it\'s picked up', { late, then, took: took() })
+    link.info.press = false
+    ok(await t.press?.('\r', t.got) === null && took() === '\r\r', 'and a host from an older version says it can\'t tell: nothing is pressed by it', took())
+  }
   await quit(link)
   ok(!fs.existsSync(sock) && !info(), 'quit: the host gone, its socket and host.json with it')
 
