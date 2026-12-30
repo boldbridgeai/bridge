@@ -121,18 +121,24 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             let once: (Result<String, Error>) -> Void = { r in if !done { done = true; c.resume(with: r) } }
             asked.append(once)
             UIApplication.shared.registerForRemoteNotifications()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { once(.failure(Said("Apple didn't answer. Check the iPhone's connection, then try again."))) }
+            let standIn = Self.standIn
+            DispatchQueue.main.asyncAfter(deadline: .now() + (standIn == nil ? 20 : 3)) { once(standIn.map { .success($0) } ?? .failure(Said("Apple didn't answer. Check the iPhone's connection, then try again."))) }
         }
         token = t
         return t
     }
 
+    // A Simulator build with no signing gets no token, or no answer: a made-up one, with -push only.
+    private static var standIn: String? {
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.string(forKey: "push") != nil { return String(repeating: "5e", count: 32) }
+        #endif
+        return nil
+    }
+
     func registered(_ result: Result<Data, Error>) {
         var r = result.map { $0.map { String(format: "%02x", $0) }.joined() }
-        #if DEBUG && targetEnvironment(simulator)
-        // A Simulator build with no signing gets no token: a made-up one, with -push only.
-        if case .failure = r, UserDefaults.standard.string(forKey: "push") != nil { r = .success(String(repeating: "5e", count: 32)) }
-        #endif
+        if case .failure = r, let s = Self.standIn { r = .success(s) }
         if case .failure = r { r = .failure(Said("Apple didn't give this iPhone an address for notifications. Try again in a few minutes.")) }
         let waiting = asked
         asked = []
