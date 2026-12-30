@@ -236,6 +236,8 @@ export async function forgetBot({ bot, person = null, also = new Set(), may = ne
   return { gone: mine.length + n - here(), left: here(), wait: load().items.filter(waits).length, bin: bin.length, yours: load().items.filter((x) => fromBot(x) && x.yours && x.by.bot === bot && also.has(x.id)).length }
 }
 
+// What someone calls things, whichever bot they said it to, by id.
+export const idsOf = (person) => new Set([...load().items, ...trash.waiting('pointer').map((e) => e.data.item)].filter((x) => fromBot(x) && !x.yours && String(x.person?.id ?? '') === String(person)).map((x) => x.id))
 // Of some of theirs, those that are neither here nor in Recently Deleted any more.
 export const missing = (ids) => { const l = new Set([...load().items, ...trash.waiting('pointer').map((e) => e.data.item)].map((x) => x.id)); return [...ids].filter((x) => !l.has(x)) }
 

@@ -1,6 +1,6 @@
 // Whose a command is, and whose the words are that !forget me deletes (server/frontdesk.js, botforget.js,
 // botmemory.js, connhub.js namedAt), at the desk itself: in a folder of the test's own, with a stand-in
-// channel, and no agent, no Slack and no browser.
+// channel, and no agent, no Slack and no browser (a stand-in for a model, where what it's given is looked at).
 //   A command only counts as somebody says it to the bot themselves: not in what a Chief asks it, in what
 //   a bot hands on, in a scheduled post's words, in a test, nor as an app posts it in their name; nor does
 //   "approve 1". Whoever waits hears why. By name, it's the bot whose name is written, and a command.
@@ -10,10 +10,16 @@
 //   and once you delete it, its other copies go too. What somebody else said as well stays, as theirs.
 //   Your corrections of what it answered them wait in Recently Deleted, without what they had asked.
 //   A command handed on to a bot that's answering somebody else leaves that answer alone.
+//   What it had answered from their words is given to no agent again; what an answer said again of theirs
+//   goes with it, and what was noted from something noted of theirs waits for you too, whatever's deleted
+//   meanwhile. The bots it passed some of it on to are named. A name counts only whole, and only when it
+//   is one, and what they're told doesn't say whether there was any. A record of twenty thousand questions
+//   holds nothing else up, and they can't ask again meanwhile.
 //   What a scheduled post had read goes too; one from before that didn't say whose is said, never "Done".
 //   Stopped just as it was over, before they were told: they're told as Bridge AI starts again.
 import fs from 'node:fs'
 import path from 'node:path'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { checks, sleep, until, OUT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('bots-forget-whose')
@@ -39,6 +45,14 @@ const P = { id: 'C0LAUNCH', kind: 'channel', name: 'launch', private: false }
 const posted = []
 const helpers = new Map() // the agents "at work"
 const delegate = new Proxy({ list: () => {}, get: (x) => helpers.get(x) || null, launched: async () => {}, scrub: () => [], drop: async () => {}, shut: () => {}, tabOf: (h) => h.title, sessionsOf: () => [], add: () => { throw new Error('no agent here') } }, { get: (t, k) => t[k] ?? (() => null) })
+// Where a model answers: what it was given each time (briefs), what it says to it, and what's been said in
+// the channel, as the platform has it.
+const briefs = [], room = []
+let says = () => 'Fine.'
+const talks = (id) => ({ ...channel(id),
+  post: async (reply, text) => { const ts = (Date.now() / 1000).toFixed(6); posted.push({ bot: id, text }); room.push({ ts, thread: reply.thread || null, you: true, person: { id: 'UBOT', name: 'Bot' }, text }); return { ts } },
+  context: async (q) => { const th = q.thread || q.thread_ts || null; return { kind: th ? 'thread' : 'channel', messages: room.filter((x) => (th ? x.thread === th || x.ts === th : !x.thread) && x.ts !== q.ts).slice(-20).map((x) => ({ ts: x.ts, person: x.person, text: x.text, ...(x.you ? { you: true } : {}) })), pins: [] } },
+})
 const channel = (id) => ({ id, state: () => ({ state: 'connected', team: { id: 'T1' } }), connected: () => true, start() {}, stop() {}, react: async () => {}, status: async () => {}, post: async (reply, text) => { posted.push({ bot: id, text }); return { ts: String(Date.now() / 1000) } }, whisper: async () => {}, context: async () => ({ kind: 'thread', messages: [], pins: [] }) })
 const dirOf = (id) => path.join(store.DIR, id)
 const traceOf = (id) => makeTrace(dirOf(id), () => ({ bot: id, owner: 'Tester' }))
@@ -58,6 +72,18 @@ const say = async (id, who, text, more = {}) => {
   await d.hear(id, { ts, channel: P.id, thread: null, mention: true, dm: false, typed: true, from: who, text, place: P, at: new Date().toISOString(), late: false, reply: { channel: P.id, thread: ts }, platform: 'slack', ...more })
   await until(() => posted.length > had, 1500, 20)
   return posted.slice(had).map((x) => x.text).join('\n')
+}
+// A new one a model answers for, and somebody asking it (or only saying something there: mention: false).
+const talking = (name) => { const id = bot(name, { memory: 'auto', auto: true, answerers: ['model:test:one'] }); d.add(id, talks(id)); room.length = 0; briefs.length = 0; return id }
+const asks = async (id, who, text, { thread = null, mention = true } = {}) => {
+  await sleep(3)
+  const had = posted.length
+  const ts = (Date.now() / 1000).toFixed(6)
+  room.push({ ts, thread, person: who, text })
+  d.hear(id, { ts, channel: P.id, thread, mention, dm: false, typed: true, from: who, text, place: P, at: new Date().toISOString(), reply: { channel: P.id, thread: thread || ts }, platform: 'slack' })
+  if (mention) await until(() => posted.length > had, 8000, 20)
+  await sleep(150) // (what it notes from its answer, just after)
+  return { ts, said: posted.slice(had).map((x) => x.text).join('\n') }
 }
 const part = async (title, fn) => { try { await fn() } catch (e) { ok(false, `${title}: ran to its end`, String(e.stack || e).slice(0, 900)) } }
 
@@ -237,12 +263,36 @@ try {
     if (id === told) t.append('sent', { ...at(id, 1), kind: 'command', how: 'told', text: 'Done: I\'ve deleted what I remembered about you.', posted: '5.0' })
   }
 
-  d = makeFrontDesk({ delegate, fleet: async () => ({ agents: [] }), resolve: async (p) => p, installed: async () => [], you: () => 'Tester', keepMemory: async (id, item, at_) => { if (full) throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); return keepBotMemory(item.text, { bot: id, of: store.get(id)?.name, item, n: at_, copy: true }) } })
+  // Dana's, begun and over, and one you had deleted meanwhile still to see to, when Bridge AI stopped.
+  const owed = bot('Desk owed', { memory: 'auto', auto: false })
+  {
+    const t = traceOf(owed)
+    got(t, owed, 1, DANA, 'We picked Larkspur for the northern move')
+    got(t, owed, 2, SAM, 'What do people call it?')
+    const { id } = noted(owed, t, 2, SAM, 'One move this year is called Bellwether')
+    got(t, owed, 3, DANA, '!forget me', { how: 'command' })
+    t.append('forget.started', { ...at(owed, 3), person: DANA, by: 'Dana', items: [] })
+    makeMemory(dirOf(owed)).remove(id)
+    t.append('forget.agreed', { person: DANA, memory: id })
+    t.append('forgotten', { person: DANA, says: 'I\'ve deleted what I remembered about you.', memory: 0, context: 0, pointers: 0, events: 1, transcripts: 0, by: 'Dana', convs: ['C0LAUNCH:1.0'], more: true })
+    t.append('sent', { ...at(owed, 3), kind: 'command', how: 'told', text: 'I\'ve deleted what I remembered about you.', posted: '5.0' })
+  }
+  // A save of its memory, cut off part way.
+  const half = path.join(dirOf(told), 'memory.json.4242-abc123.tmp')
+  fs.writeFileSync(half, '{"next":2,"items":[{"text":"Dana is off in Ju')
+
+  d = makeFrontDesk({ models: async () => [{ id: 'test:one', label: 'Test One', via: 'key' }], reply: async (_, messages) => { briefs.push(messages[0].text); return { text: says(messages[0].text) } }, delegate, fleet: async () => ({ agents: [] }), resolve: async (p) => p, installed: async () => [], you: () => 'Tester', keepMemory: async (id, item, at_) => { if (full) throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); return keepBotMemory(item.text, { bot: id, of: store.get(id)?.name, item, n: at_, copy: true }) } })
   for (const b of store.list()) d.add(b.id, channel(b.id))
   const types = (id, from = 0) => events(id).slice(from).map((e) => e.type)
 
   await part('Stopped before they were told', async () => {
     ok(await until(() => posted.some((x) => x.bot === cut), 5000, 50) && /^Done: /.test(posted.find((x) => x.bot === cut).text) && !posted.some((x) => x.bot === told), 'forgotten, then Bridge AI stopped before they were told: told as it starts, once', posted)
+  })
+
+  await part('Stopped with one you had deleted still to see to', async () => {
+    const gone = await until(() => !filesWith('Bellwether').length, 8000, 50)
+    ok(gone && events(owed).filter((e) => e.type === 'forgotten').length === 2 && !posted.some((x) => x.bot === owed), 'you deleted one while Dana\'s was going on, then Bridge AI stopped: its words go from the record as it starts, and nobody\'s told again', [filesWith('Bellwether'), events(owed).map((e) => e.type)])
+    ok(!fs.existsSync(half), 'a save of its memory cut off part way: not left there', fs.readdirSync(dirOf(told)))
   })
 
   // ---------- Whose command it is ----------
@@ -309,6 +359,7 @@ try {
       const said = await say(id, DANA, '!forget me')
       r[k] = { was, said, now: kept(id)[0] || null, e: events(id).filter((e) => e.type === 'forgotten')[0] }
     }
+    ok(Object.values(r).every((x) => /If anything else I remember has your name in it, I've asked Tester to look at it\./.test(x.said)), 'which each is told', Object.values(r).map((x) => x.said))
     const looks = (x) => x.was === 1 && aside(x.now, DANA) && x.e.doubts === 1 && waits(x.said)
     const stays = (x) => x.was === 1 && x.now?.state === 'kept' && !x.now.doubt && !x.e.doubts && /^Done: /.test(x.said)
     ok(looks(r.paraphrase) && looks(r.otherwise), 'a note made for Sam after Dana had spoken there, in other words or with none of theirs: set aside, and never Done', [r.paraphrase, r.otherwise])
@@ -316,7 +367,7 @@ try {
     ok(looks(r.elsewhere), 'with words somebody has said elsewhere too: set aside', r.elsewhere)
     ok(looks(r.files), 'one that may be from your files, though Dana had asked about it: not deleted, set aside', r.files)
     ok(looks(r.greek) && looks(r.script), 'in Greek, and in a script without spaces: not deleted, set aside', [r.greek, r.script])
-    ok(looks(r.named), 'made where Dana never spoke, with their name in it: set aside', r.named)
+    ok(r.named.was === 1 && aside(r.named.now, DANA) && r.named.e.doubts === 1 && /^Done: /.test(r.named.said) && /If anything else I remember has your name in it, I've asked Tester to look at it\./.test(r.named.said), 'made where Dana never spoke, with their name in it: set aside, and Dana\'s told you\'ll look, whether there was any or not', r.named)
     ok(r.correction.now?.state === 'kept' && r.correction.now.doubt?.includes(DANA.id) && /1 thing Tester wrote for me may be about you, or repeat what you said: I've asked them to look\./.test(r.correction.said) && !/^Done/.test(r.correction.said), 'your correction of an answer to Sam there: stays in use, and is yours to look at', r.correction)
     ok(stays(r.first) && stays(r.apart) && stays(r.mine), 'made before Dana had said a word, or where Dana never spoke: it stays, whatever words it shares, and it\'s Done', [r.first, r.apart, r.mine])
     const id = ids.files
@@ -449,6 +500,162 @@ try {
     ok(/“…”, the answer is: “At 9, and at 10 on Sundays\.”/.test(x?.text) && x.doubt?.includes(DANA.id) && !x.from && !filesWith('Snapdragon').length && !/^Done/.test(said), 'Recently Deleted can\'t take it: it stays in its memory, without what Dana asked, for you to look at', [said, x, filesWith('Snapdragon')])
   })
 
+  // ---------- What its answers say again ----------
+  const LAUNCH = 'the launch waits for the Larkspur surgery'
+  // (What the next one asking is given of it.)
+  const givenOf = async (id, word) => { briefs.length = 0; says = () => 'Fine.'; await asks(id, EVE, 'Is the launch on time?'); return briefs.length === 1 && briefs[0].includes(word) }
+  const texts = (id) => kept(id).map((x) => [x.state, x.text, x.doubt || null])
+  await part('Said again by an answer', async () => {
+    const id = talking('Desk repeats')
+    await asks(id, DANA, `remember that ${LAUNCH}`)
+    says = (b) => (b.includes('Larkspur') ? `It's on hold.\nREMEMBER about this channel: ${LAUNCH}` : 'I don\'t know.')
+    await asks(id, OMAR, 'Is the launch on time?')
+    const was = kept(id)
+    const { said } = await asks(id, DANA, '!forget me')
+    ok(was.length === 1 && was[0].also?.[0]?.from?.person?.id === OMAR.id && !kept(id).length && /\(1 thing\)/.test(said) && /^Done: /.test(said) && !/stays?, as theirs/.test(said) && !(await givenOf(id, 'Larkspur')), 'what Dana taught it, that an answer to Omar given it has said again: it\'s Dana\'s, and goes; the next one asking isn\'t given it', [was, texts(id), said])
+    await asks(id, DANA, `remember that ${LAUNCH}`)
+    await asks(id, SAM, `remember that ${LAUNCH}`)
+    const two = (await asks(id, DANA, '!forget me')).said
+    ok(kept(id).length === 1 && kept(id)[0].state === 'kept' && !kept(id)[0].doubt && /1 thing I also know from somebody else stays, as theirs\./.test(two), 'and once Sam has said it in so many words, it stays, as Sam\'s', [texts(id), two])
+  })
+  // Sam asks where Dana had spoken, and it notes that; Omar's answer elsewhere is given the note, and makes
+  // one of its own.
+  const passes = async (name) => {
+    const id = talking(name)
+    const t = await asks(id, SAM, 'Can the launch go ahead?', { mention: false })
+    await asks(id, DANA, 'I have surgery on 12 June, so no Larkspur launch then', { thread: t.ts, mention: false })
+    says = (b) => (b.includes('surgery') ? 'No.\nREMEMBER about this channel: No Larkspur launch around 12 June, for a surgery' : 'I don\'t know.')
+    await asks(id, SAM, 'So what about the launch?', { thread: t.ts })
+    says = (b) => (b.includes('surgery') ? 'It slips.\nREMEMBER about this channel: The banner waits until after the 12 June surgery' : 'I don\'t know.')
+    await asks(id, OMAR, 'When do we need the banner?')
+    return { id, thread: t.ts }
+  }
+  await part('Noted from a note', async () => {
+    for (const del of [false, true]) {
+      const { id } = await passes(`Desk notes ${del}`)
+      const was = kept(id)
+      if (del) d.memory.remove(id, was[0].id, { by: 'Tester' })
+      const { said } = await asks(id, DANA, '!forget me')
+      ok(was.length === 2 && was.every((x) => x.state === 'kept') && kept(id).length === (del ? 1 : 2) && kept(id).every((x) => aside(x, DANA)) && !/^Done/.test(said) && !(await givenOf(id, 'surgery')), del ? 'and with the first deleted by you before: the second still waits' : 'one noted where Dana had spoken, and one noted from that, elsewhere for Omar: both set aside, never Done, and the next one asking is given neither', [was.length, texts(id), said, briefs])
+    }
+  })
+  await part('Its own old answers', async () => {
+    const id = talking('Desk answers')
+    const t = await asks(id, SAM, 'Can the launch go ahead?', { mention: false })
+    await asks(id, DANA, 'I have surgery on 12 June, so no Larkspur launch then', { thread: t.ts, mention: false })
+    says = (b) => (b.includes('surgery') ? 'No: Dana has surgery on 12 June.' : 'I don\'t know.')
+    const one = (await asks(id, SAM, 'So what about the launch?', { thread: t.ts })).said
+    await asks(id, SAM, 'Where are the forms?') // (at the top of the channel, given the answer before)
+    const had = briefs.at(-1).includes('surgery')
+    const { said } = await asks(id, DANA, '!forget me')
+    briefs.length = 0
+    says = () => 'Fine.'
+    await asks(id, SAM, 'And the banner?', { thread: t.ts })
+    await asks(id, SAM, 'Is the launch on time?')
+    await asks(id, SAM, 'Anything new on that?', { thread: t.ts })
+    ok(/Dana has surgery/.test(one) && had && /^Done: /.test(said) && briefs.length === 3 && !briefs.some((b) => /surgery|Larkspur/.test(b)) && /So what about the launch\?/.test(briefs[0]), 'after Done, its own answers that have Dana\'s words are given to no agent: not in that thread, nor in Sam\'s earlier conversations, nor as its own posts; Sam\'s questions there are', [one, had, said, briefs.map((b) => b.split('\n').filter((l) => /surgery|Larkspur|launch\?/.test(l)))])
+    ok(events(id).some((e) => e.type === 'sent' && /Dana has surgery/.test(e.text || '')) && /That we talked stays in my record, with my answers/.test(said), 'they stay in its record, as Dana is told', said)
+  })
+  await part('Passed on to another bot', async () => {
+    const [a, b] = [bot('Chief two', { memory: 'auto' }), bot('Files two', { memory: 'auto' })]
+    const [t, u] = [traceOf(a), traceOf(b)]
+    got(t, a, 1, DANA, `remember that ${LAUNCH}`)
+    const { id } = noted(a, t, 1, DANA, LAUNCH, 'C0LAUNCH:1.0', 'asked')
+    got(t, a, 2, SAM, 'Can we print the banners?', { conv: 'C0LAUNCH:2.0' })
+    t.append('run.started', { ...at(a, 2, 'C0LAUNCH:2.0'), helper: 'h2', agent: 'claude', memory: [id], with: [], pane: 'w1:p2', term: 'builtin' })
+    const question = 'When are banners printed if the launch waits for the Larkspur surgery?'
+    t.append('consult.asked', { ...at(a, 2, 'C0LAUNCH:2.0'), to: { id: b, name: 'Files two' }, question })
+    got(u, b, 1, SAM, question, { conv: 'C0LAUNCH:3.0', consult: { by: a, name: 'Chief two', q: `${a}-q2`, conv: 'C0LAUNCH:2.0', people: [SAM] } })
+    noted(b, u, 1, SAM, 'Banners wait: the launch is after the Larkspur surgery', 'C0LAUNCH:3.0')
+    for (const x of [a, b]) d.add(x, channel(x))
+    const one = await say(a, DANA, '!forget me')
+    ok(/Files two may have some of what you said too, in its own record\. Say !forget me to it yourself\./.test(one) && !filesWith('Larkspur').some((f) => f.includes(`${a}${path.sep}`)), 'a Chief that asked another bot from what Dana taught it, for Sam: that bot is named', [one, filesWith('Larkspur')])
+    const two = await say(b, DANA, '!forget me')
+    ok(aside(kept(b)[0], DANA) && waits(two), 'and there, what it noted from that is set aside, never Done', [two, kept(b)])
+  })
+  await part('Given an answer from before the record begins', async () => {
+    const id = bot('Desk before', { memory: 'auto', retention: '90d', auto: false })
+    let t = traceOf(id)
+    got(t, id, 1, DANA, 'Figwort is the code name')
+    got(t, id, 2, SAM, 'What is it?')
+    const dir = path.join(dirOf(id), 'trace')
+    fs.renameSync(path.join(dir, fs.readdirSync(dir).find((x) => x.endsWith('.jsonl'))), path.join(dir, '2020-01.jsonl'))
+    t = traceOf(id)
+    got(t, id, 3, SAM, 'And now?', { conv: 'C0LAUNCH:3.0' })
+    t.append('run.started', { ...at(id, 3, 'C0LAUNCH:3.0'), helper: 'h3', agent: 'claude', memory: [], with: [], pane: 'w1:p3', term: 'builtin', earlier: { turns: 0, person: 1, of: [`${id}-q2`] } })
+    noted(id, t, 3, SAM, 'It is called Figwort', 'C0LAUNCH:3.0')
+    d.add(id, channel(id))
+    d.prune?.(id)
+    const said = await say(id, DANA, '!forget me')
+    ok(!/^Done/.test(said) && /1 thing I remember is from before my record begins, so I can't tell/.test(said), 'noted from an answer given one that isn\'t in the record any more: nobody can tell, so it\'s said, never Done', [said, kept(id)])
+  })
+
+  // ---------- What they're called ----------
+  await part('A name anybody can choose', async () => {
+    const id = bot('Desk names two', { memory: 'auto', auto: false })
+    d.add(id, channel(id))
+    const facts = ['Refunds over 500 dollars need Priya', 'The office will close on 24 December', 'The price list is in the Sales folder', 'Mark invoices as paid in the ledger', 'The bank closes at 4', 'An acquisition closes in May']
+    for (const x of facts) await say(id, SAM, `remember that ${x}`)
+    const r = {}
+    for (const [i, name] of ['Will Turner', 'Mark Price', 'Alex Chen (they/them)', 'Dana, back on 24 December', 'Dana from Support', 'office price support refunds acquisition bank invoices', 'Refunds', 'Acquisition', 'Zinnia Quill'].entries()) r[name] = await say(id, { id: `U0ANY${i}00`, name }, '!forget me')
+    const all = kept(id)
+    ok(all.length === facts.length && all.every((x) => x.state === 'kept' && !x.doubt), 'somebody called an everyday word, or a list of them, puts nothing out of use', all.map((x) => [x.state, x.text]))
+    ok(['office price support refunds acquisition bank invoices', 'Refunds', 'Acquisition'].every((k) => !/^Done/.test(r[k]) && /I can't look for your name in the rest of what I remember, as what you're called here could be any word: ask Tester to look\./.test(r[k])), 'and is told it can\'t look for that, never Done', r)
+    await say(id, SAM, 'remember that Zinnia Quill signs the leases')
+    const with_ = await say(id, { id: 'U0ANY900', name: 'Zinnia Quill' }, '!forget me')
+    ok(kept(id).filter((x) => x.doubt).map((x) => x.text).join() === 'Zinnia Quill signs the leases' && with_ === r['Zinnia Quill'], 'a whole name: the one that has it waits, and what they\'re told is the same as when there was none', [with_, r['Zinnia Quill']])
+    await say(id, SAM, 'remember that U0ANY200 has the spare keys')
+    const byId = await say(id, { id: 'U0ANY200', name: 'Refunds' }, '!forget me')
+    ok(kept(id).find((x) => /spare keys/.test(x.text))?.doubt?.join() === 'U0ANY200' && waits(byId), 'their id on the platform always counts, whatever they\'re called', [byId, texts(id)])
+  })
+  await part('The command with a full stop', async () => {
+    const id = bot('Desk stops', { memory: 'auto', auto: false })
+    d.add(id, channel(id))
+    const r = []
+    for (const x of ['!forget me.', '!forget me!', '！forget me']) r.push(await say(id, SAM, x))
+    ok(r.every((x) => /^Done: /.test(x)) && events(id).filter((e) => e.type === 'forgotten').length === 3, '"!forget me." and its like are the command too', r)
+  })
+
+  // ---------- A long record ----------
+  await part('Twenty thousand questions', async () => {
+    const N = 20000
+    const id = bot('Desk long', { memory: 'auto', auto: false })
+    const t = traceOf(id)
+    got(t, id, 1, DANA, 'We picked Marigold for the northern move')
+    const file = path.join(dirOf(id), 'trace', fs.readdirSync(path.join(dirOf(id), 'trace')).find((x) => x.endsWith('.jsonl')))
+    const first = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1))
+    // (Straight into its file, as a version before wrote it: an answer given earlier ones doesn't say which.)
+    const base = { v: first.v, bot: id, owner: 'Tester' }
+    const out = []
+    const put = (type, x) => out.push(JSON.stringify({ ...base, at: new Date(Date.now() - 3600e3 + out.length).toISOString(), type, ...x, prev: `x${out.length}` }))
+    for (let i = 2; i <= N; i++) {
+      const x = { q: `${id}-q${i}`, conv: `C0LAUNCH:${i}.0`, channel: P.id }
+      put('received', { ...x, ts: `${i}.0`, thread_ts: `${i}.0`, person: { id: `U0P${i % 50}`, name: `P${i % 50}` }, place: P, how: 'mention', text: `Question ${i} about the shop, its opening hours and where the forms are`, asked: new Date().toISOString(), reply: { channel: P.id, thread: `${i}.0` }, platform: 'slack' })
+      put('run.started', { ...x, helper: `h${i}`, agent: 'model', model: 'x', memory: [], with: [], ...(i > 52 ? { earlier: { turns: 0, person: 1 } } : {}) })
+      put('run.finished', { ...x, helper: `h${i}`, end: 'finished', agent: 'model' })
+      put('sent', { ...x, kind: 'answer', how: 'auto', text: `Answer ${i}: open from 9 to 5, forms in Sales.`, posted: `${i}.5` })
+    }
+    fs.appendFileSync(file, `${out.join('\n')}\n`)
+    d.add(id, channel(id))
+    const had = posted.length
+    const m = (ts) => ({ ts, channel: P.id, thread: null, mention: true, dm: false, typed: true, from: DANA, text: '!forget me', place: P, at: new Date().toISOString(), reply: { channel: P.id, thread: ts }, platform: 'slack' })
+    d.hear(id, m('999998.0'))
+    const held = monitorEventLoopDelay({ resolution: 5 })
+    await sleep(0)
+    held.enable()
+    const t0 = Date.now()
+    d.hear(id, m('999999.0'))
+    d.hear(id, m('999999.5'))
+    await until(() => posted.slice(had).some((x) => /^Done: |^I've deleted/.test(x.text)), 60000, 20)
+    const took = Date.now() - t0
+    held.disable()
+    await sleep(300)
+    const l = posted.slice(had).map((x) => x.text)
+    ok(l.filter((x) => /^Done: /.test(x)).length === 1 && l.filter((x) => /^I'm still deleting what you said before/.test(x)).length === 2 && l.length === 3, 'asked three times at once: done once, and the others are told it\'s going on', l)
+    // (The time itself is for a computer with nothing else to do; here, that it isn't one long stretch.)
+    ok(took < 30000 && held.max / 1e6 < 500 && !/Marigold/.test(JSON.stringify(events(id).slice(0, 2))), 'and nothing else waits for it: no stretch of it is a long one', { took, longest: Math.round(held.max / 1e6) })
+  })
+
   // ---------- What a scheduled post had read ----------
   await part('Scheduled posts', async () => {
     const left = (k) => filesWith(`Wintergreen ${k}`)
@@ -460,7 +667,7 @@ try {
     const others = await say(posts.others, DANA, '!forget me')
     ok(left('others').length === 1 && /^Done: /.test(others), 'and one that had read only Sam\'s stays', others)
   })
-  ok([chief, mk, own, noRoom, list, given, passed, names, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
+  ok([chief, mk, own, owed, noRoom, list, given, passed, names, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
 } catch (e) { ok(false, 'ran to its end', String(e.stack || e).slice(0, 900)) }
 await sleep(100)
 process.exit(done().fail ? 1 : 0)

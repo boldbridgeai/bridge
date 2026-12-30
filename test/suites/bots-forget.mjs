@@ -143,6 +143,10 @@ try {
   const settle = (act, ids, asked = ['U0DANA']) => app('/bots/b1/memory/settle', { act, ids, asked }).then((r) => r, (e) => e.message)
   const both = (await waiting()).map((y) => y.id)
   const no = [await settle('delete', both, []), await settle('delete', both, ['U0SAM']), await api('/bots/b1/memory/settle', { act: 'delete', ids: both, asked: ['U0DANA'] }).then(() => 'let', (e) => e.message)]
+  // (Nor is one of them deleted by itself by a program.)
+  const one = (await its()).id
+  no.push(await api(`/bots/b1/memory/${one}`, null, 'DELETE').then(() => 'let', (e) => e.message))
+  ok(/^Only you can delete what Helpdesk remembers/.test(no[3]) && (await its())?.id === one, 'nor is one deleted by a program', no[3])
   ok((await waiting()).length === 2 && no.slice(0, 2).every((x) => /None of those are waiting/.test(x)) && /^Only you can/.test(no[2]), 'settled only for who the page says asked, and only by you', no)
   for (const [phone, mode] of [[false, 'light'], [true, 'light'], [true, 'dark'], [false, 'dark']]) {
     const { b } = await browser()
@@ -226,6 +230,24 @@ try {
     } finally { await b.close() }
   }
   ok(/^Done: /.test(await forgetMe()), 'and once you\'ve kept them: Done')
+
+  // ---------- Five hundred at once ----------
+  // (As if so many had been noted: put in its memory while Bridge AI is stopped.)
+  await kit.restart(() => {
+    const at_ = path.join(D, 'bots', 'b1', 'memory.json')
+    const m = JSON.parse(fs.readFileSync(at_, 'utf8'))
+    const x = m.items.find((y) => /^Saltmarsh invoices/.test(y.text))
+    for (let i = 0; i < 500; i++) m.items.push({ ...x, id: `m${m.next++}`, text: `Samphire fact ${i}`, state: 'proposed', doubt: ['U0DANA'], looked: undefined })
+    fs.writeFileSync(at_, JSON.stringify(m))
+  })
+  await connected()
+  const lots = (await waiting()).map((y) => y.id)
+  let over = false, answered = 0, longest = 0
+  const settled = app('/bots/b1/memory/settle', { act: 'delete', ids: lots, asked: ['U0DANA'] }).finally(() => { over = true })
+  while (!over) { const t = Date.now(); await api(`/bots/${F}/memory`); if (!over) answered++; longest = Math.max(longest, Date.now() - t) }
+  const r500 = await settled
+  ok(lots.length === 500 && r500.done?.length === 500 && !(await waiting()).length && answered >= 5, 'five hundred deleted at once: Bridge AI goes on answering meanwhile', { lots: lots.length, done: r500.done?.length, answered, longest })
+  ok(!(await none(['Samphire'], 15000)), 'and their words are in no file', await none(['Samphire'], 500))
 
   // ---------- The bot deleted, then its activity history ----------
   const s3 = await ask('U0SAM', `${M} And Buttercup? [answer Under Snapdragon.]`)

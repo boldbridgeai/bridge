@@ -1,0 +1,270 @@
+// Whose what a bot has is (botforget.js, where the rule is): its record read through in order, for one
+// person, to tell what's theirs, what may be and what isn't. It's told by who said what and what each
+// answer's agent was given, never by what words two things share.
+//
+// An answer is clean of someone while nothing its agent was given was theirs, or may be. Each way there is
+// for that to happen is followed (take, below):
+//   - what's said in its conversation, in the question, joined to it, read around it or in a scheduled
+//     post's channel;
+//   - what a Chief passed on with a question, and what a bot it asked answered: by that bot's own record;
+//   - what it remembered, and what somebody calls something (pointers);
+//   - its own earlier answers: the conversation's, its session's, the asker's (their running context), and
+//     its own posts that it read there.
+// One that isn't clean is so for sure (SURE: given something of theirs) or may be (MAY: given something
+// that may be). What its agent wrote then isn't clean either, and so on from there.
+//
+// Read a little at a time (trace.js walk), as a record can be years long; what's added meanwhile, and until
+// it's shut, is taken in as it comes (hear).
+import * as pointers from './pointers.js'
+import { finder } from './botnames.js'
+import { idsOf, tellers, wrote } from './botmemory.js'
+import { laterTs } from './connector.js'
+import { easing } from './trace.js'
+
+const SURE = 2
+const MAY = 1
+const UNTOLD = -1 // can't be told: what it was given isn't in the record any more
+const MADE = ['memory.proposed', 'memory.again'] // something remembered, or known already and said again
+const READS = new Set(['received', 'context', 'run.started', 'run.read', 'run.finished', 'draft', 'sent', 'handed', 'consult.asked', 'consult.answered', 'pointer.learned', 'pointer.refused', ...MADE])
+const ENDS = new Set(['sent', 'stopped', 'discarded', 'handed', 'consult.answered'])
+const OWN = ['asked', 'owner', 'program'] // said in so many words ("remember that…"), or put there by you
+export const squash = (s) => String(s || '').normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
+// A Chief's note to a bot it hands a question to, at the end of that question's words there (handTo in
+// frontdesk.js), and those words without it.
+export const noteStart = (name) => `(${name} handed this to you: `
+export const withoutNote = (text, name) => { const s = String(text || ''); const i = name ? s.lastIndexOf(noteStart(name)) : -1; return i < 0 ? s : s.slice(0, i).trimEnd() }
+
+// gone(st, pid, when): whether what someone said then was before they were forgotten.
+export function makeWhose({ bots, gone }) {
+  const readers = new Set() // those going on now
+  const hear = (id, e) => { for (const r of readers) if (r.id === id) r.hear(e) }
+
+  // One bot's record, for one person. f: { at, ts (when they asked), items (what it remembered from them, by
+  // id), edits (until when, one you've changed since) }. passed: what went from bot to bot, and how clean:
+  // shared by the readers of them all.
+  function reader(id, pid, f, passed) {
+    const b = bots.get(id)
+    const st = b.st
+    const looked = new Set(b.memory.list().filter((x) => x.looked?.includes(pid)).map((x) => x.id)) // (you've looked at it, for them)
+    const called = pointers.idsOf(pid) // (what they call things, whichever bot they said it to)
+    const items = new Set(f.items)
+    const edits = new Map(f.edits)
+    const out = {
+      id, items, edits,
+      asked: new Set(), joined: new Set(), // the questions they asked, and those of others they joined
+      read: new Set(), // those whose agent was given what they'd said, or what it remembered from them
+      given: new Set(), // of those, the ones given something it remembered
+      levels: new Map(), // each question whose answer isn't clean, and session: SURE or MAY
+      points: new Set(), maybePoints: new Set(), // what they call something, by id, and what may be theirs
+      names: new Set([f.name].filter(Boolean)), files: new Set(), // what they've been called, and the names of their files
+      cuts: new Map(), // what else has their words, by the event's place in the chain: what it passed on
+      with: new Map(), // the bots it passed some of that on to, or had it from -> when it last did
+    }
+    const notes = new Map() // something remembered -> { about, theirs, else, may } (who said it, so far)
+    const said = new Map() // `${note}|${question}` -> how clean the answer it's from was (UNTOLD: can't be told)
+    const askers = new Map() // a question -> who asked it
+    const unclean = new Map() // who asked one that isn't clean -> how
+    const untold = new Set()
+    const convs = new Map()
+    const sids = new Map() // a question -> the sessions it's been a turn of
+    const posts = new Map() // a scheduled post it ran -> whether it says whose messages it read
+    const own = new Map() // what it posted, by channel: [ts, question], in order
+    const at = new Map() // the same, by channel and ts
+    const consults = new Map() // a question a Chief asked it -> that Chief's own
+    const asking = new Set() // a Chief's questions that have asked another bot
+    const ended = new Set() // those that are over
+    const asks = new Map() // what it looked up in passed, and how clean it was then
+    const level = (k) => out.levels.get(k) || 0
+    const up = (k, l) => { if (l > level(k)) out.levels.set(k, l) }
+    const pass = (k, l) => { if (l > (passed.get(k)?.l || 0)) passed.set(k, { l, bot: id }) }
+    const passedOn = (k, when) => { const l = passed.get(k)?.l || 0; asks.set(k, Math.max(l, asks.get(k) || 0)); if (l) out.with.set(passed.get(k).bot, when); return l }
+    const noteOf = (x) => { if (!notes.has(x)) notes.set(x, {}); return notes.get(x) }
+    const levelOfNote = (x, when) => {
+      if (looked.has(x)) return 0
+      if (items.has(x) || when <= edits.get(x)) return SURE
+      const n = notes.get(x)
+      return !n ? 0 : n.about ? SURE : n.else ? 0 : n.theirs ? SURE : n.may ? MAY : 0
+    }
+    // (A part of a long post that the record doesn't have goes by the one before it.)
+    const levelOfPost = (channel, ts) => {
+      const q = at.get(`${channel}:${ts}`)
+      if (q) return level(q)
+      const l = own.get(channel) || []
+      for (let i = l.length - 1; i >= Math.max(0, l.length - 200); i--) if (!laterTs(l[i][0], ts)) return level(l[i][1])
+      return 0
+    }
+    const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(st.questions.get(e.q)?.heardAt) <= f.at)
+
+    function take(e) {
+      // (Forgotten once already: from there on it's given nothing of what wasn't clean till then, but where
+      // an answer was still going.)
+      if (e.type === 'forgotten' && e.person?.id === pid && e.heard && !e.agreed && !e.rest) {
+        const on = [...out.levels.keys()].filter((q) => askers.has(q) && !ended.has(q)).flatMap((q) => [q, ...(sids.get(q) || [])]).map((k) => [k, level(k)])
+        for (const c of convs.values()) c.heard = 0
+        out.levels.clear()
+        unclean.clear()
+        for (const [k, l] of on) if (l) up(k, l)
+      }
+      const about = MADE.includes(e.type) && e.item?.kind === 'person' && e.item.of === pid
+      if (about) noteOf(e.item.id).about = true // (one you added yourself is in no conversation)
+      if (!e.conv) { if (MADE.includes(e.type) && e.item && e.item.source === 'owner') noteOf(e.item.id).else = true; return }
+      if (!convs.has(e.conv)) convs.set(e.conv, { heard: 0, theirs: [], others: [] })
+      const c = convs.get(e.conv)
+      const theirs = (text) => { c.heard = SURE; c.theirs.push(` ${squash(text)} `) }
+      const other = (text) => { c.others.push(` ${squash(text)} `) }
+      if (e.type === 'received') {
+        if (!e.joined) askers.set(e.q, e.person?.id)
+        if (e.consult?.q) consults.set(e.q, String(e.consult.q))
+        const chief = e.consult || e.handed
+        const key = e.consult ? `asked:${e.consult.q}` : e.handed ? `handed:${e.channel}:${e.ts}` : null
+        const l = key ? passedOn(key, e.at) : 0
+        if (chief?.by && !(bots.get(chief.by) && (!e.consult || bots.get(chief.by).st.questions.has(e.consult.q)))) untold.add(e.q)
+        if (e.person?.id === pid) {
+          if (before(e)) {
+            (e.joined ? out.joined : out.asked).add(e.q)
+            if (e.person.name) out.names.add(e.person.name)
+            for (const x of [...(e.files || []).map((y) => y?.name), ...(e.notRead || [])]) if (x) out.files.add(x)
+            theirs(e.text)
+          }
+        } else if (l === SURE || chief?.people?.some((p) => p?.id === pid)) {
+          const rest = e.consult ? null : withoutNote(e.text, e.handed.name)
+          out.read.add(e.q)
+          other(rest)
+          theirs(String(e.text || '').slice(rest?.length || 0))
+          if (rest !== e.text) out.cuts.set(e.prev, [['text', rest]])
+        } else other(e.text)
+        c.heard = Math.max(c.heard, l)
+      }
+      for (const m of [...(e.messages || []), ...(e.pins || [])]) {
+        if (m?.you) up(e.q, levelOfPost(e.channel, m.ts))
+        else if (m?.person?.id === pid) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) other(m.text)
+      }
+      if (e.type === 'context' && e.people) posts.set(e.q, true)
+      if (e.type === 'context' && e.people?.includes(pid) && before(e)) { c.heard = SURE; out.read.add(e.q) }
+      if (e.type === 'run.started') {
+        if (e.sid && !sids.get(e.q)?.includes(e.sid)) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
+        for (const x of e.memory || []) { const l = levelOfNote(x, e.at); up(e.q, l); if (l === SURE) { out.read.add(e.q); out.given.add(e.q) } }
+        for (const x of e.pointers || []) { const l = called.has(x) || out.points.has(x) ? SURE : out.maybePoints.has(x) ? MAY : 0; up(e.q, l); if (l === SURE) out.read.add(e.q) }
+        // (Its earlier answers: which ones; or in a version before, that didn't say, any it may have been.)
+        if (e.earlier?.of) for (const q of e.earlier.of) { up(e.q, level(q)); if (!askers.has(q) || untold.has(q)) untold.add(e.q) }
+        else if (e.earlier) up(e.q, unclean.get(askers.get(e.q)) || 0)
+        if (asking.has(e.q)) up(e.q, passedOn(`answered:${e.q}`, e.at))
+        // (A scheduled post: whose messages it read, none of their words.)
+        if (st.questions.get(e.q)?.how === 'scheduled') posts.set(e.q, posts.get(e.q) || false)
+      }
+      const mine = [e.q, ...(sids.get(e.q) || [])]
+      const l = Math.max(c.heard, out.read.has(e.q) ? SURE : 0, ...mine.map(level))
+      if (l && e.q && READS.has(e.type)) {
+        for (const x of mine) up(x, l)
+        c.heard = Math.max(c.heard, l)
+        const who = askers.get(e.q)
+        if (who) unclean.set(who, Math.max(l, unclean.get(who) || 0))
+      }
+      if (ENDS.has(e.type) && (e.type !== 'sent' || e.kind === 'answer')) ended.add(e.q)
+      else if (e.type === 'run.started') ended.delete(e.q)
+      if (e.type === 'sent' && e.posted) {
+        at.set(`${e.channel}:${e.posted}`, e.q)
+        if (!own.has(e.channel)) own.set(e.channel, [])
+        own.get(e.channel).push([e.posted, e.q])
+      }
+      if (e.type === 'consult.asked') asking.add(e.q)
+      if ((e.type === 'handed' || e.type === 'consult.asked') && l && !e.refused) {
+        if (l === SURE) out.cuts.set(e.prev, ['note', 'question'])
+        if (e.to?.id) out.with.set(e.to.id, e.at)
+        pass(e.type === 'handed' ? `handed:${e.channel}:${e.ts}` : `asked:${e.q}`, l)
+      }
+      if (e.type === 'consult.answered' && l && consults.has(e.q)) pass(`answered:${consults.get(e.q)}`, l)
+      if (MADE.includes(e.type) && e.item && !about) {
+        const n = noteOf(e.item.id)
+        const who = askers.get(e.q)
+        const k = `${e.item.id}|${e.q}`
+        if (who === pid) { if (out.asked.has(e.q)) n.theirs = true } else if (OWN.includes(e.item.source)) { if (!gone(st, who, e.at)) n.else = true } else if (l) { n.may = true; said.set(k, l) } else if (untold.has(e.q) || posts.get(e.q) === false) said.set(k, UNTOLD)
+        else { if (!gone(st, who, e.at)) n.else = true; said.set(k, 0) }
+      }
+      if (e.type === 'pointer.learned' || e.type === 'pointer.refused') {
+        const w = ` ${squash(e.words)} `
+        const by = (x) => w.trim() && x.some((y) => y.includes(w))
+        if (out.asked.has(e.q) || e.blanked?.words || f.points?.includes(e.pointer) || (by(c.theirs) && !by(c.others))) { out.cuts.set(e.prev, ['words']); if (e.pointer) out.points.add(e.pointer) } else if (l && e.pointer && !by(c.others)) out.maybePoints.add(e.pointer)
+      }
+    }
+
+    // ---------- Something it remembers ----------
+    // Who it's from, by the rule: 'theirs'; 'else', somebody else's whatever they said; 'may', it may be
+    // theirs; or 'untold', nobody can tell.
+    const from = (x) => {
+      if (x.kind === 'person' && x.of === pid) return 'theirs'
+      const l = tellers(x).map((y) => {
+        if (String(y.from?.person?.id ?? '') === pid) return 'theirs'
+        if (OWN.includes(y.source)) return 'else'
+        // (Your correction of an answer to one of those forgotten, whose question went with them.)
+        if (y.source === 'edit' && !y.from?.q) return x.doubt?.includes(pid) ? 'may' : 'else'
+        const s = y.from?.q ? said.get(`${x.id}|${y.from.q}`) : UNTOLD
+        return s === undefined || s === UNTOLD ? 'untold' : s ? 'may' : 'else'
+      })
+      return ['else', 'theirs', 'may', 'untold'].find((k) => l.includes(k))
+    }
+    // (One by id, as the record has it.)
+    out.theirs = (x, when) => { const n = notes.get(x); return items.has(x) || when <= edits.get(x) || !!n?.about || !!(n?.theirs && !n.else) }
+    // (Your own words, said by somebody else's question too, are never deleted by themselves.)
+    out.goes = (x) => from(x) === 'theirs' && !(wrote(x) && tellers(x).length > 1)
+    let named = null
+    const names = () => { if (named?.n !== out.names.size) named = { n: out.names.size, f: finder(out.names, pid) }; return named.f }
+    out.named = () => names().any
+    // One to set aside for you: by the rule, or with their id on the platform (sure); or with their name.
+    out.sure = (x) => (from(x) !== 'else' && from(x) !== 'untold') || names().idIn(x.text)
+    out.may = (x) => out.sure(x) || names().nameIn(x.text)
+    out.untold = (x) => from(x) === 'untold' && !names().idIn(x.text)
+    out.level = level
+    // Whether there's a scheduled post from a version before, that didn't say whose messages it read.
+    out.posts = () => [...posts.values()].includes(false)
+    // The questions whose answers aren't clean.
+    out.heard = () => [...out.levels.keys()].filter((k) => askers.has(k))
+
+    let queue = null
+    out.hear = (e) => { if (queue) queue.push(e); else take(e) }
+    out.run = async () => { queue = []; await b.trace.walk(take); for (const e of queue) take(e); queue = null }
+    // (Another bot's record has said since that something it went by wasn't clean.)
+    out.stale = () => [...asks].some(([k, l]) => (passed.get(k)?.l || 0) > l)
+    return out
+  }
+
+  // The bots a bot's questions went to and came from, and theirs, by what the desk knows.
+  async function linked(id) {
+    const after = easing()
+    const next = new Map()
+    const link = (a, b) => { if (!a || !b || a === b) return; for (const [x, y] of [[a, b], [b, a]]) next.set(x, (next.get(x) || new Set()).add(y)) }
+    for (const [x, b] of bots) {
+      for (const q of b.st.questions.values()) {
+        link(x, q.consult?.by || q.handedBy)
+        link(x, q.handed?.id || q.consulting?.to?.id)
+        const p = after()
+        if (p) await p
+      }
+    }
+    const all = new Set([id])
+    for (const x of all) for (const y of next.get(x) || []) if (bots.has(y)) all.add(y)
+    return [...all].reverse()
+  }
+
+  // What's someone's in a bot's record, and in those of the bots it passes questions to and from. It goes
+  // on hearing what's added until it's shut.
+  async function read(id, pid, f) {
+    const passed = new Map()
+    const all = new Map()
+    const go = async (x) => {
+      readers.delete(all.get(x))
+      const its = x === id ? f : bots.get(x).st.forgot.get(pid)
+      const r = reader(x, pid, x === id ? f : { ...its, at: f.at, ts: f.ts, name: f.name, items: [...(its?.items || []), ...idsOf(x, bots.get(x).memory, pid)], edits: its?.edits }, passed)
+      all.set(x, r)
+      readers.add(r)
+      await r.run()
+    }
+    const shut = () => { for (const r of all.values()) readers.delete(r) }
+    try {
+      for (const x of await linked(id)) if (bots.has(x)) await go(x)
+      for (let l; (l = [...all.values()].filter((r) => r.stale())).length;) for (const r of l) if (bots.has(r.id)) await go(r.id); else r.stale = () => false
+    } catch (e) { shut(); throw e }
+    return Object.assign(all.get(id), { shut })
+  }
+  return { read, hear }
+}

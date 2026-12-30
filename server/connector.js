@@ -94,9 +94,11 @@ export function makeConnector(c, cb, o = {}) {
   return r.make(c, cb, o)
 }
 // What a bot does when it's told to (frontdesk.js runCommand), after its name: !status. commandIn: the one
-// a message is, whole, and nothing else in it, or null.
+// a message is, whole, and nothing else in it, or null. (A full stop after one, or the wide ! of some
+// keyboards, doesn't make it something else.)
 export const COMMANDS = ['help', 'status', 'mute', 'unmute', 'stop', 'new', 'what do you know about me', 'forget me']
-export const orderIn = (text) => /^\s*!\s*([a-z][a-z ?']*)\s*$/i.exec(String(text || ''))?.[1]?.toLowerCase().replace(/\s+/g, ' ').replace(/[?']/g, '').trim() || null
+const order = (text) => /^\s*!\s*([a-z][a-z ?']*)\s*$/i.exec(text)?.[1]?.toLowerCase().replace(/\s+/g, ' ').replace(/[?']/g, '').trim() || null
+export const orderIn = (text) => { const t = String(text || ''); const c = order(t.replace(/^\s*！/, '!').replace(/[\s.!?…。！？]+$/, '')); return COMMANDS.includes(c) ? c : order(t) }
 export const commandIn = (text) => { const c = orderIn(text); return COMMANDS.includes(c) ? c : null }
 // The errors the desk tries again, later (frontdesk.js TRY_AGAIN has the same).
 export const TRY_AGAIN = new Set(['ratelimited', 'offline', 'http_500', 'http_502', 'http_503', 'http_504', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout'])

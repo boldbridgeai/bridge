@@ -121,6 +121,17 @@ export function makeContext(dir) {
     try { save() } catch (e) { d.people = people; throw e }
     return n
   }
+  // Some answers it isn't to give again (ids: their questions'), out of whoever's exchanges have them.
+  function unsay(ids) {
+    const d = load()
+    const people = d.people
+    let n = 0
+    const each = (l) => l.map((x) => { if (!x.answered || !ids.has(x.q)) return x; n++; return { ...x, answered: '' } })
+    d.people = Object.fromEntries(Object.entries(people).map(([id, p]) => [id, { ...p, kept: each(p.kept), proposed: each(p.proposed) }]))
+    if (!n) { d.people = people; return 0 }
+    try { save() } catch (e) { d.people = people; throw e }
+    return n
+  }
   // What's given with a question of theirs asked at `place`: what you've kept, less the conversation
   // it's part of (that's given as its own turns); in a channel, only what was said where others could
   // read it anyway, or there.
@@ -131,7 +142,7 @@ export function makeContext(dir) {
     return p.kept.filter((x) => x.conv !== conv && (dm || !x.where?.private || x.where.id === place?.id))
   }
   return {
-    add, keep, drop, forget, trim, given,
+    add, keep, drop, forget, trim, unsay, given,
     of: (pid) => { const p = one(pid); return p ? { id: String(pid), name: p.name, at: p.at, kept: [...p.kept], proposed: [...p.proposed] } : null },
     list: () => Object.entries(load().people).map(([id, p]) => ({ id, name: p.name, at: p.at, kept: p.kept.length, proposed: p.proposed.length })),
     // Why it couldn't be read, when it couldn't (null when it could, or isn't there yet).

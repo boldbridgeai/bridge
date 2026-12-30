@@ -12025,10 +12025,12 @@ app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   if (req.body?.widen === true) { botsYours(req, 'let a bot use everywhere what it learned in one place'); desk.memory.widen(b.id, req.params.mid, from) }
   return req.body?.text !== undefined ? desk.memory.edit(b.id, req.params.mid, req.body.text, from) : desk.memory.list(b.id).find((x) => x.id === req.params.mid) || null
 }))
-// (One you kept is deleted by you; one only proposed, by anyone.)
+// (One you kept is deleted by you, and one that waits because someone asked to be forgotten; one only
+// proposed, by anyone.)
 app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
-  if (desk.memory.list(b.id).find((x) => x.id === req.params.mid)?.state === 'kept') botsSaid(req, `delete what ${b.name} remembers`)
+  const x = desk.memory.list(b.id).find((y) => y.id === req.params.mid)
+  if (x?.state === 'kept' || x?.doubt) botsSaid(req, `delete what ${b.name} remembers`)
   return withUndo({ ok: true, ...(await dropBotMemory(b, req.params.mid, { device: deviceOfReq(req) })) })
 }))
 // Those waiting for you because someone asked to be forgotten, at once: each kept, or deleted as one is
@@ -12041,6 +12043,7 @@ app.post('/api/bots/:id/memory/settle', botsGuard, wrapBot(async (req) => {
   const from = { device: deviceOfReq(req) }
   const done = [], kept = [], failed = []
   for (const id of new Set(ids.map(String))) {
+    await new Promise((r) => { setImmediate(r) }) // (whatever else there is to do goes on between two)
     const x = desk.memory.list(b.id).find((y) => y.id === id)
     if (!x?.doubt?.every((p) => asked.includes(p))) continue
     try {

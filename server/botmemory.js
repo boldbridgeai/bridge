@@ -61,7 +61,7 @@ export function makeMemory(dir) {
   // given to, and set aside before anything is written over it.)
   const load = () => {
     if (data) return data
-    try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); data = { next: Number(j.next) || 1, items: Array.isArray(j.items) ? j.items : [] }; problem = null } catch (e) { data = { next: 1, items: [] }; problem = e.code === 'ENOENT' ? null : `memory.json couldn't be read (${e.code || e.message})` }
+    try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); data = { next: Number(j.next) || 1, items: Array.isArray(j.items) ? j.items : [] }; for (const x of data.items) if (x?.looked && !Array.isArray(x.looked)) delete x.looked; problem = null } catch (e) { data = { next: 1, items: [] }; problem = e.code === 'ENOENT' ? null : `memory.json couldn't be read (${e.code || e.message})` }
     return data
   }
   const save = () => {
@@ -153,13 +153,14 @@ export function makeMemory(dir) {
   function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
   // A person's, and where each is: those about them, and what they said or was learned answering them.
   const from = (personId) => load().items.map((x, n) => ({ x, n })).filter(({ x }) => theirs(x, personId))
-  // All of them gone (their !forget me), but what somebody else said too, which is theirs from now. stay:
-  // your corrections there's no room to keep in Recently Deleted: here, as they'd be there. -> { gone,
-  // shared }: what went, and how many are somebody else's now
-  function forgetPerson(personId, stay = []) {
+  // All of them gone (their !forget me), but what somebody else said too, which is theirs from now. goes(x):
+  // one that goes whoever's question an answer said it again to. stay: your corrections there's no room to
+  // keep in Recently Deleted: here, as they'd be there. -> { gone, shared }: what went, and how many are
+  // somebody else's now
+  function forgetPerson(personId, { stay = [], goes = () => false } = {}) {
     const d = load()
     const was = d.items
-    const now = was.map((x) => (stay.includes(x.id) ? forYou(x, personId) : without(x, personId)))
+    const now = was.map((x) => (stay.includes(x.id) ? forYou(x, personId) : goes(x) ? null : without(x, personId)))
     const gone = was.filter((x, i) => !now[i])
     const shared = was.filter((x, i) => now[i] && now[i] !== x && !stay.includes(x.id)).length
     if (now.some((x, i) => x !== was[i])) { d.items = now.filter(Boolean); try { save() } catch (e) { d.items = was; throw e } }
@@ -184,10 +185,11 @@ export const idsOf = (bot, memory, person) => [...memory.list(), ...waiting('bot
 // And out of Recently Deleted: what a bot remembered of them that you had deleted, and what you did as it
 // may have been about them (agreed: its ids). What may be, and you haven't looked at, waits there with that
 // mark, to look at if you restore it. -> how many went, how many are still on this computer (left): not
-// deleted, or deleted before with their files still here; and how many wait there with it (wait)
-export async function forgetDeleted(bot, person, { agreed = [], may = () => false } = {}) {
+// deleted, or deleted before with their files still here; and how many wait there with it (wait: those
+// that are sure(x) alone)
+export async function forgetDeleted(bot, person, { agreed = [], goes = () => false, may = () => false, sure = may } = {}) {
   const who = String(person)
-  const its = (e) => e.data.bot === bot && (theirs(e.data.item, who) || (agreed.includes(e.data.item.id) && !!e.data.item.doubt?.includes(who)))
+  const its = (e) => e.data.bot === bot && (theirs(e.data.item, who) || goes(e.data.item) || (agreed.includes(e.data.item.id) && !!e.data.item.doubt?.includes(who)))
   const here = () => waiting('botmemory').filter(its).length + uncleared('botmemory', its)
   const was = here()
   for (const e of waiting('botmemory').filter(its)) { try { await purge(e.id) } catch { /* counted below */ } }
@@ -198,7 +200,7 @@ export async function forgetDeleted(bot, person, { agreed = [], may = () => fals
   for (const e of waiting('botmemory').filter((x) => x.data.bot === bot && !its(x))) {
     const x = without(e.data.item, who)
     const y = x.doubt?.includes(who) || lookedFor(x, who) || !may(x) ? x : aside(x, who)
-    if (y.doubt?.includes(who)) wait++
+    if (y.doubt?.includes(who) && sure(x)) wait++
     if (y !== e.data.item) { try { note(e.id, { item: y }) } catch { left++ } }
   }
   return { gone, left, wait }
