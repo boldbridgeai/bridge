@@ -12,6 +12,8 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
+import { spawnSync } from 'node:child_process'
 import { checks, ROOT, TEST } from '../lib/harness.mjs'
 import worker, { forgetTokens, MAX_PLAIN } from '../../push/worker.js'
 import * as webpush from '../../server/webpush.js'
@@ -38,7 +40,7 @@ const applePair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const googlePair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
 const base = {
   PUSH_SECRET: crypto.randomBytes(32).toString('hex'), APPLE_BUNDLE_ID: 'dev.bridge-ai.phone', APNS_TEAM_ID: 'TEAM123456', ANDROID_PACKAGE: 'dev.bridgeai.phone',
-  APNS_KEY: pkcs8(applePair.privateKey), APNS_KEY_ID: 'KEY1234567', APNS_URL: apple.url, APNS_SANDBOX_URL: `${apple.url}/sandbox`,
+  APNS_KEY: pkcs8(applePair.privateKey), APNS_KEY_ID: 'KEY1234567', APNS_URL: apple.url, APNS_SANDBOX_URL: `${apple.url}/sandbox`, APNS_SANDBOX: '1',
   FCM_SERVICE_ACCOUNT: JSON.stringify({ project_id: 'bridge-test', client_email: 'push@example.com', private_key: pkcs8(googlePair.privateKey) }), FCM_URL: google.url, GOOGLE_TOKEN_URL: `${google.url}/token`,
 }
 let env = { ...base }
@@ -114,7 +116,14 @@ try {
   ok(await says(410, 'Unregistered') === 410 && await says(400, 'BadDeviceToken') === 410 && await says(400, 'DeviceTokenNotForTopic') === 410, 'a phone that\'s gone is gone for the computer too (410)')
   ok(await says(429, 'TooManyRequests') === 429 && await says(500, 'InternalServerError') === 502 && await says(403, 'InvalidProviderToken') === 502 && await says(400, 'BadTopic') === 502, 'Apple\'s own trouble, or ours with it, never reads as a phone that\'s gone', '')
   await send()
-  ok(got.at(-1).h.authorization !== g.h.authorization, 'and a token Apple turned away isn\'t used again')
+  const soon = got.at(-1).h.authorization
+  const real = Date.now
+  Date.now = () => real() + 22 * 60 * 1000
+  await says(403, 'ExpiredProviderToken')
+  await send()
+  Date.now = real
+  ok(soon === g.h.authorization && got.at(-1).h.authorization !== soon, 'a token Apple turned away is made again, though never within the 20 minutes Apple allows one in')
+  forgetTokens()
   const box = await address({ platform: 'ios', token, key: mine.publicKey, sandbox: true })
   await send({ sub: { ...sub, endpoint: box.endpoint } })
   ok(got.at(-1).url === `/sandbox/3/device/${token}`, 'a build run from Xcode goes through Apple\'s sandbox')
@@ -148,6 +157,18 @@ try {
   let n = 0
   env = { ...base, SENDS: { limit: async () => ({ success: ++n <= 2 }) } }
   ok([await why(send), await why(send), await why(send)].join() === '201,201,429', 'too many for one phone wait')
+  // A stranger with their own key and phones that aren't any: by whoever's asking, before anything else.
+  const seen = []
+  const counting = (name, most) => { const by = new Map(); return { limit: async ({ key }) => { seen.push([name, key]); by.set(key, (by.get(key) || 0) + 1); return { success: by.get(key) <= most } } } }
+  env = { ...base, CALLER_ADDRESSES: counting('ca', 5), CALLER_SENDS: counting('cs', 3), COMPUTER_SENDS: counting('k', 2) }
+  const many = await Promise.all(Array.from({ length: 12 }, () => address({ platform: 'ios', token: crypto.randomBytes(32).toString('hex'), key: mine.publicKey })))
+  ok(many.filter((x) => x.status === 200).length === 5 && many.filter((x) => x.status === 429).length === 7, 'too many phones from one place wait, however many they say they are')
+  const at0 = got.length
+  const st2 = [await why(send), await why(send), await why(send), await why(send)]
+  ok(st2.join() === '201,201,429,429' && got.length === at0 + 2 && seen.filter(([k]) => k === 'k').length === 3, 'and so do too many from one computer, or one place', { st2, reached: got.length - at0 })
+  ok(seen.length > 0 && seen.every(([, k]) => /^[\w-]{22}$/.test(k)), 'the limits know nobody by an IP address, a token or a key')
+  env = { ...base, APNS_SANDBOX: '' }
+  ok((await address({ platform: 'ios', token, key: mine.publicKey, sandbox: true })).status === 503 && await why(() => send({ sub: { ...sub, endpoint: box.endpoint } })) === 410, 'and in the open, a build run from Xcode gets none')
   env = { ...base, PUSH_OFF: '1' }
   const off = await why(send)
   env = { ...base, PUSH_SECRET: '' }
@@ -169,6 +190,35 @@ try {
   const wide = fit({ ...note, body: 'x'.repeat(2300), actions: note.actions.map((x) => ({ ...x, token: 't'.repeat(300) })) }, MAX_PLAIN)
   ok(!wide.actions && wide.body.length === 2300, 'its buttons go before any of its words', wide.body.length)
   ok(fit({ ...note, body: 'x'.repeat(9000) }, null).body.length === 9000, 'a browser\'s own subscription is as it was')
+
+  // One removed, or turned on, while a notification is on its way: as it's left, not as it was before.
+  // (In a data folder of its own.)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-push-'))
+  const race = `
+    import http from 'node:http'
+    import * as push from '${path.join(ROOT, 'server', 'push.js')}'
+    import crypto from 'node:crypto'
+    const e = crypto.createECDH('prime256v1'); e.generateKeys()
+    const keys = { p256dh: e.getPublicKey('base64url'), auth: crypto.randomBytes(16).toString('base64url') }
+    const went = []
+    const s = http.createServer((q, r) => { q.resume(); q.on('end', () => { went.push(q.url); setTimeout(() => { r.writeHead(q.url.includes('gone') ? 410 : 201); r.end() }, 400) }) })
+    await new Promise((r) => s.listen(0, '127.0.0.1', r))
+    const on = (name, device) => push.subscribe({ endpoint: 'http://127.0.0.1:' + s.address().port + '/v1/send/' + 'a'.repeat(40) + name, keys, max: 2700 }, name, false, device)
+    on('one', 'phone-1'); on('two', 'phone-2'); const g = on('gone', 'phone-3')
+    const going = push.channel.send({ title: 'x', body: 'y' })
+    await new Promise((r) => setTimeout(r, 150))
+    push.forgetDevice('phone-1'); on('new', 'phone-4')
+    const r = await going
+    const left = push.devices().map((d) => d.label + (d.lastOk ? '+' : ''))
+    const again = [push.mayRenew(g.id, 'phone-3'), push.mayRenew(g.id, 'phone-2')]
+    push.forgetDevice('phone-3')
+    console.log(JSON.stringify({ r, went: went.length, left, again, after: push.mayRenew(g.id, 'phone-3') }))
+    process.exit(0)`
+  const ran = spawnSync(process.execPath, ['--input-type=module', '-e', race], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: home, BRIDGE_TEST_PUSH_LOCAL: '1', BRIDGE_TEST_PUSH: '' }, timeout: 20000 })
+  fs.rmSync(home, { recursive: true, force: true })
+  const w = JSON.parse(ran.stdout || '{}')
+  ok(w.went === 3 && w.left?.join() === 'two+,new', 'a phone removed while a notification is on its way stays removed, and one turned on stays on', ran.stdout || ran.stderr)
+  ok(w.again?.join() === 'true,false' && w.after === false, 'one whose address the service no longer takes may have another, that phone alone, until it\'s removed', w)
 
   // The same message, for the apps' own code to open (mobile/: PushOpen.swift, PushOpen.kt), and the RFC's.
   const v = JSON.parse(fs.readFileSync(path.join(TEST, 'fixtures', 'push-vectors.json'), 'utf8'))

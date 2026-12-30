@@ -7,7 +7,8 @@ import Foundation
 // time; the relay passes on bytes it can't read. Only to a computer this phone is paired with: a
 // welcome that isn't from its key ends it.
 final class ComputerLink {
-    enum Failure: Error, Equatable { case notPaired, offline, refused, unreachable, badAnswer }
+    // unsure: it was on its way when the link ended, so it may have been done.
+    enum Failure: Error, Equatable { case notPaired, offline, refused, unreachable, badAnswer, unsure }
 
     private enum Kind { static let req: UInt8 = 1, body: UInt8 = 2, end: UInt8 = 3, head: UInt8 = 4, err: UInt8 = 5, gone: UInt8 = 15, move: UInt8 = 16 }
     private static let chunk = 192 * 1024
@@ -29,11 +30,18 @@ final class ComputerLink {
         let out = try body ?? json.map { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
         let link = try make(relay, pairing)
         defer { link.close() }
-        return try await link.within(seconds) {
-            try await link.shake()
-            return try await link.ask(method, path, out, type, onPart)
-        }
+        do {
+            return try await link.within(seconds) {
+                try await link.shake()
+                return try await link.ask(method, path, out, type, onPart)
+            }
+        } catch { throw link.ended(error) }
     }
+
+    // How it ended, as far as this phone can tell: only the computer's own word (refused, sealed like the
+    // rest) says that something on its way wasn't done. The relay's, or a silence, doesn't.
+    private var asked = false
+    func ended(_ e: Error) -> Error { asked && (e as? Failure) != .refused ? Failure.unsure : e }
 
     // One to ask several things of, one after another (ComputerLine).
     static func open(relay: String, pairing: [String: Any], within seconds: Double = 10) async throws -> ComputerLink {
@@ -157,6 +165,7 @@ final class ComputerLink {
     // ---------- the request ----------
     private func ask(_ method: String, _ path: String, _ body: Data?, _ type: String, _ onPart: ((Data) -> Void)?) async throws -> (status: Int, body: Data) {
         stream += 1
+        asked = true
         try await seal(Kind.req, try JSONSerialization.data(withJSONObject: ["m": method, "u": path, "h": body == nil ? [] : [["content-type", type]], "body": body != nil] as [String: Any]))
         if let body {
             var at = 0
@@ -216,7 +225,7 @@ actor ComputerLine {
         let fresh = try await ComputerLink.open(relay: relay, pairing: pairing)
         link = fresh
         to = relay
-        do { return try await fresh.ask(method, path, body: body, type: type, within: seconds) } catch { shut(); throw error }
+        do { return try await fresh.ask(method, path, body: body, type: type, within: seconds) } catch { shut(); throw once ? fresh.ended(error) : error }
     }
 
     private func shut() { link?.close(); link = nil }

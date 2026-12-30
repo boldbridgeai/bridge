@@ -3,8 +3,9 @@
 // real Bridge AI, the app's own part stood in for as push/README.md has it. Turned on in Settings, the
 // computer has the phone's address, as that paired phone's; a test goes to it; Off takes it back. Not
 // allowed on the phone: how to allow them. Removed on the computer: off on the phone too, and the app
-// told; the list of devices in Settings and the line for this one always agree. A new address (Apple or Google gave the app another) goes to the computer by itself as the app
-// opens, instead of the last. An app from before this says to update. A tap opens Bridge AI at the agent
+// told; the list of devices in Settings and the line for this one always agree. A new address (Apple or Google gave the app
+// another, or the service stopped taking the last) goes to the computer by itself as the app opens,
+// instead of the last. An app from before this says to update. A tap opens Bridge AI at the agent
 // that asks, open already or still opening, and never another site. On Android a button's answer goes
 // through the page: typed into the agent once, and what came of it told to the app; pressed again, it
 // types nothing and Bridge AI opens there. Nothing on
@@ -32,6 +33,7 @@ const appPart = ({ origin, kind, keys, before }) => {
     p.asked.push(what)
     if (what === 'on') { if (p.permission === 'default') p.permission = p.says; if (p.permission === 'granted' && !p.error) p.on = [key] }
     if (what === 'off') p.on = []
+    if (what === 'renew' && p.on.length) p.n++
     keep(p)
     const on = p.on.includes(key) && p.permission === 'granted'
     const detail = { id, permission: p.permission, on, ...(on ? { subscription: { endpoint: `https://push.example.com/v1/send/${'a'.repeat(60)}-address-${p.n}`, keys, max: 2700 } } : {}), ...(what === 'on' && p.error ? { error: p.error } : {}) }
@@ -118,8 +120,18 @@ try {
   ok(!!two && two[0].addedAt === one[0].addedAt, 'a new address goes to the computer by itself as the app opens, instead of the last', await devices())
 
   await until(() => i.f().evaluate(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('bridge-push:') && v.endsWith('-address-2'))), 8000, 50) // (noted on the phone)
+  // The notification service stopped taking that address (its own key changed): the app makes another.
+  {
+    const file = path.join(kit.data, 'push.json')
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...d, devices: [], again: d.devices.map(({ id, device }) => ({ id, device })) }))
+    await i.again()
+    const next = await until(async () => { const l = await devices(); return l.length === 1 && l[0].id !== two?.[0]?.id ? l : null }, 15000, 200)
+    ok(!!next && (await i.app()).asked.includes('renew') && !(await i.app()).asked.includes('off'), 'an address the notification service no longer takes is made again, by itself, as the app opens', { next, asked: (await i.app()).asked })
+    await until(() => i.f().evaluate(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('bridge-push:') && v.endsWith('-address-3'))), 8000, 50)
+  }
   // Removed on the computer, with the app closed.
-  await kit.api('/push/unsubscribe', { id: two?.[0]?.id })
+  await kit.api('/push/unsubscribe', { id: (await devices())[0]?.id })
   await i.again()
   sec = await i.settings()
   ok(!!(await until(() => turnOn().isEnabled(), 10000)) && (await i.app()).asked.includes('off') && !(await i.app()).on.length && !(await devices()).length, 'removed on the computer, it\'s off on the phone too, and the app forgets its keys', await i.app())

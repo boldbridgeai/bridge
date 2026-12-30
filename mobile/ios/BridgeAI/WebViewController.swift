@@ -348,7 +348,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // The page paired with the computer showing now (or forgot it, when it refused this phone).
     private func keep(_ pairing: Any?) {
         guard let url = relay else { return }
-        var list = Keychain.computers()
+        let was = Keychain.computers()
+        var list = was
         let i = list.firstIndex(where: { $0["relay"] as? String == url })
         if let pairing {
             if let i { list[i]["pairing"] = pairing } else { list.append(["relay": url, "pairing": pairing]) }
@@ -356,13 +357,14 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             list.remove(at: i)
         }
         Keychain.save(list)
-        PushCenter.shared.follow(list)
+        PushCenter.shared.follow(list, was: was)
         updateList()
     }
 
     private func forget(_ url: String) {
-        Keychain.save(Keychain.computers().filter { $0["relay"] as? String != url })
-        PushCenter.shared.follow(Keychain.computers())
+        let was = Keychain.computers()
+        Keychain.save(was.filter { $0["relay"] as? String != url })
+        PushCenter.shared.follow(Keychain.computers(), was: was)
         OfflineStore.forget(url)
         guard url == relay else { return updateList() }
         relay = Keychain.computers().first?["relay"] as? String
@@ -485,14 +487,15 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // relay/web/shell.js holds it until Bridge AI is up).
     func openNote(_ from: String, _ url: String) {
         guard PushNote.isPlace(url), Keychain.computers().contains(where: { $0["relay"] as? String == from }) else { return }
-        noteWhenReady = url
+        noteWhenReady = (from, url)
         if from != relay || showingBundled { relay = from; load(fragment: nil) } else if pageReady { openWaitingNote() }
     }
 
-    private var noteWhenReady: String?
+    private var noteWhenReady: (relay: String, url: String)?
     private func openWaitingNote() {
-        guard let url = noteWhenReady else { return }
+        guard let (from, url) = noteWhenReady else { return }
         noteWhenReady = nil
+        guard from == relay else { return } // (another computer was chosen since)
         web.evaluateJavaScript("window.bridgeOpenLink && window.bridgeOpenLink(\(Self.js(url)))")
     }
 

@@ -60,6 +60,28 @@ let rest = ''
 app.stdout.on('data', (d) => { rest += d; const ls = rest.split('\n'); rest = ls.pop(); for (const l of ls) waiting.shift()?.(JSON.parse(l)) })
 const ask = (m) => new Promise((r) => { waiting.push(r); app.stdin.write(`${JSON.stringify(m)}\n`) })
 
+// Between the phone and a relay: passes on that many of the phone's messages, then hangs up, with nothing
+// back after the handshake.
+const cutShort = async (to, most) => {
+  const http = await import('node:http')
+  const { WebSocketServer, WebSocket } = await import('ws')
+  const server = http.createServer()
+  const wss = new WebSocketServer({ server })
+  wss.on('connection', (c, req) => {
+    const up = new WebSocket(to.replace(/^http/, 'ws') + req.url)
+    let n = 0
+    let answered = false
+    const early = []
+    const pass = (d, bin) => { up.send(d, { binary: bin }); if (bin && ++n === most) setTimeout(() => c.terminate(), 600) }
+    up.on('open', () => early.splice(0).forEach((x) => pass(...x)))
+    up.on('message', (d, bin) => { if (bin && answered) return; if (bin) answered = true; c.send(d, { binary: bin }) })
+    c.on('message', (d, bin) => (up.readyState === 1 ? pass(d, bin) : early.push([d, bin])))
+    c.on('close', () => setTimeout(() => up.close(), 500)); up.on('close', () => c.close()); up.on('error', () => c.terminate()); c.on('error', () => {})
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => { wss.close(); server.close(); server.closeAllConnections?.() } }
+}
+
 try {
   const v = JSON.parse(read(TEST, 'fixtures', 'push-vectors.json'))
   const opened = await Promise.all(v.map((x) => ask({ do: 'open', ...x })))
@@ -83,7 +105,7 @@ try {
   const n = await note(JSON.parse(good.text))
   ok(n.title === 'Release notes needs you' && n.url === '/?agent=w1%3Ap3&ask=1&inbox=1' && n.buttons.map((x) => x.title).join() === 'Yes,No', 'a notification has its words, where it goes and its buttons', n)
   const odd = await note({ title: 't'.repeat(500), body: 'b'.repeat(9000), url: 'https://example.com/', actions: Array.from({ length: 9 }, (_, i) => ({ action: `a${i}`, title: 'Go', token: i ? 'x' : 'x'.repeat(5000) })) })
-  ok(odd.title.length === 200 && odd.body === 3000 && odd.url === '/' && odd.buttons.length === 3, 'only as much as one needs, and never to another site', odd)
+  ok(odd.title.length === 200 && odd.body === 3000 && odd.url === '/' && odd.buttons.length === 2, 'only as much as one needs, and never to another site', odd)
   const places = await Promise.all(['//example.com', '/\\example.com', 'javascript:alert(1)', '/api/x', '/?a=1#b', '/?a=1 b', '/?agent=1\n'].map((url) => note({ title: 'x', url })))
   ok(places.every((x) => x.url === '/') && (await note('nope')).no && (await note({ body: 'x' })).no && (await note([])).no, 'nor anywhere but Bridge AI\'s own page', places.map((x) => x.url))
 
@@ -107,6 +129,13 @@ try {
   ok(got.status === 200 && JSON.parse(got.body).version, 'and an answer comes back, opened', got)
   const both = await Promise.all([over(), over(), over({ json: { token: 'x'.repeat(300_000) } })])
   ok(both.every((x) => x.status >= 200 && !x.error), 'several at once, and a long one in pieces', both.map((x) => x.status || x.error))
+  // A relay that takes a button's request to the computer, then goes quiet about what came of it.
+  const quiet = await cutShort(relay.url, 4)
+  const seen = () => { try { return fs.readFileSync(path.join(kit.data, 'push.json'), 'utf8').includes('made-up-address') } catch { return false } }
+  await kit.api('/push/subscribe', { subscription: { endpoint: 'https://push.example.com/v1/send/made-up-address', keys: { p256dh: 'x', auth: 'y' } }, label: 'x' })
+  const cut = await over({ relay: quiet.url, path: '/api/push/unsubscribe', json: { endpoint: 'https://push.example.com/v1/send/made-up-address' } })
+  ok(cut.error === 'unsure' && !!(await until(() => !seen(), 5000, 50)), 'one that was on its way when the link ended may have been done, and it doesn\'t say otherwise', { cut, still: seen() })
+  quiet.close()
   const stranger = await newKey(true)
   const asStranger = { ...pairing, device: { priv: await jwk(stranger.privateKey), pub: await jwk(stranger.publicKey) } }
   const e2 = crypto.createECDH('prime256v1'); e2.generateKeys()

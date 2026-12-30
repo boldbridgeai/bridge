@@ -118,7 +118,7 @@ export const isStandalone = () => topWin().matchMedia?.('(display-mode: standalo
 
 // ---------- The phone apps ----------
 // Theirs come through the app itself (push/README.md), which this page asks: { do: 'state' | 'on' |
-// 'off', key: the computer's own key }. It answers with bridge-push: { permission, on, subscription,
+// 'off' | 'renew' (another address), key: the computer's own key }. It answers with bridge-push: { permission, on, subscription,
 // error }. null in a browser, and in an app from before it could.
 const appPush = iosApp?.push ? (m) => iosApp.post({ type: 'push', ...m }) : androidApp && typeof window.bridgeAndroid?.push === 'function' ? (m) => window.bridgeAndroid.push(JSON.stringify(m)) : null
 function askApp(what, key, ms) {
@@ -150,6 +150,12 @@ async function appState() {
   if (!sub) return { on: false, permission: st.permission, error: st.error }
   if (given.get(key) !== sub.endpoint) { await giveIt(key, sub); return { on: true, permission: st.permission } }
   const there = (await api('/push/devices')).some((d) => d.id === idOf(sub.endpoint))
+  // (The notification service stopped taking that address: the app makes another, by itself.)
+  if (!there && (await api(`/push/renew?id=${encodeURIComponent(idOf(sub.endpoint))}`).catch(() => null))?.renew) {
+    const next = await askApp('renew', key, 45000)
+    if (next.on && next.subscription.endpoint !== sub.endpoint) { await giveIt(key, next.subscription); return { on: true, permission: next.permission } }
+    return { on: false, permission: next.permission, error: next.error }
+  }
   if (!there) { given.set(key, null); await askApp('off', key, 15000).catch(() => {}) }
   return { on: there, permission: st.permission }
 }

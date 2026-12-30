@@ -12,7 +12,8 @@ messages directly.
 
 - **It can't read a notification.** The computer seals each one to a key the phone made and kept (Web
   Push's encryption, RFC 8291). The service, Apple and Google pass on sealed bytes.
-- **It keeps nothing.** No database, no list of phones, no logs. The address a phone gives its computer
+- **It keeps nothing.** No database, no list of phones, no logs of its own (Cloudflare's own counts of
+  requests to a site are outside it). It counts by caller, computer and phone for a minute, to stop a flood. The address a phone gives its computer
   *is* the phone's Apple or Google token, sealed with a key only the service has.
 - **An address works for one computer.** Each message is signed with that computer's own key (VAPID,
   RFC 8292), and the address says which. One that got out is no use to anyone else.
@@ -40,7 +41,8 @@ The page Bridge AI shows in the phone app asks, and the app answers with an even
 | Android | `bridgeAndroid.push(JSON.stringify({ id, do, key }))`; the app has it when that's a function |
 | Answer | event `bridge-push`, detail `{ id, permission, on, subscription?, error? }` |
 
-- `do`: `state`, `on` or `off`. `key`: the computer's public key.
+- `do`: `state`, `on`, `off`, or `renew` (another address, when the service stopped taking the last).
+  `key`: the computer's public key.
 - `permission`: `default` (not asked yet), `granted` or `denied`, as the phone says now.
 - `on`: this phone has an address for that computer (its key), and is allowed to show notifications.
 - `subscription`, when on: `{ endpoint, keys: { p256dh, auth }, max }`. After Apple or Google gives the
@@ -66,7 +68,10 @@ the same JSON a browser gets:
   else open the app at `url`. It works once, for ten minutes, while the agent still asks that. One
   that isn't `safe` lets something happen, so the phone has to be unlocked for it.
 - With the app open in front, showing that computer: nothing (it's on the screen already).
-- One that can't be opened says "Open Bridge AI to see what's new".
+- One that can't be opened says "Open Bridge AI to see what's new", never the words it came with, and
+  without a sound. Where a tap goes and what a button does come only from what was opened.
+- A button whose answer was on its way when the connection dropped: it may or may not have been answered,
+  and it says so.
 
 `test/fixtures/push-vectors.json` has messages to check the opening against, the RFC's own example
 first.
@@ -87,6 +92,7 @@ From the repo, signed in to the project's Cloudflare account:
 
 Until then the apps say notifications aren't on yet, and nothing else changes.
 
-Changing `PUSH_SECRET` ends every address: each phone gets another the next time Bridge AI opens on it.
+Changing `PUSH_SECRET` ends every address: each computer finds out with its next notification, which doesn't
+arrive, and each phone gets another by itself the next time Bridge AI opens on it.
 `PUSH_OFF` stops everything. Cost: one Worker request for each notification, within Workers Paid's
 allowance; Apple and Google charge nothing.

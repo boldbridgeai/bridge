@@ -47,6 +47,9 @@ enum PushKeys {
         return (try? JSONDecoder().decode([PushKey].self, from: data)) ?? []
     }
 
+    // Whether they can't be read yet: the phone hasn't been unlocked since it started.
+    static var locked: Bool { SecItemCopyMatching(base as CFDictionary, nil) == errSecInteractionNotAllowed }
+
     @discardableResult
     static func save(_ list: [PushKey]) -> Bool {
         guard !list.isEmpty, let data = try? JSONEncoder().encode(list) else {
