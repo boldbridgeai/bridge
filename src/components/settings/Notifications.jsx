@@ -87,12 +87,13 @@ function ThisDevice({ n, changed }) {
                 ? <><span className="st-chip good"><Icon name="check" size={11} /> {t('On for this device')}</span>
                   <button type="button" className="ghost-btn" disabled={busy} onClick={test}>{t('Send a test')}</button>
                   <button type="button" className="ghost-btn" disabled={busy} onClick={() => run(disablePush)}>{t('Turn off')}</button></>
+                : st?.can === false && st.error ? <p className="st-note"><Icon name="info" size={13} /> <span className="st-say">{st.error}</span></p> // (the app knows this phone can't)
                 : <button type="button" className="btn primary" disabled={busy || !st} onClick={() => run(enablePush, t('Notifications are on for this device.'))}><Icon name="bell" size={14} /> {t('Turn on notifications')}</button>}
             </div>
           </>
         )}
-      {msg?.error && <p className="st-note bad"><Icon name="alert" size={13} /> {msg.error}</p>}
-      {msg?.ok && <p className="st-note ok"><Icon name="check" size={13} /> {msg.ok}</p>}
+      {msg?.error && <p className="st-note bad"><Icon name="alert" size={13} /> <span className="st-say">{msg.error}</span></p>}
+      {msg?.ok && <p className="st-note ok"><Icon name="check" size={13} /> <span className="st-say">{msg.ok}</span></p>}
     </section>
   )
 }

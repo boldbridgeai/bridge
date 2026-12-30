@@ -64,6 +64,7 @@ for (const [name, value] of Object.entries({
 ok(/<provider[^>]*android:name="com\.google\.firebase\.provider\.FirebaseInitProvider"[^>]*tools:node="remove"/.test(manifest), 'Firebase doesn\'t start itself with the app')
 ok((code(main + push + messages + agents).match(/FirebaseApp\.initializeApp/g) || []).length === 1 && /isEmpty\(\) \}\) return null/.test(push), 'the app starts it, in one place, and not without all four values')
 const why = between(push, 'private fun unavailable', '// Google\'s messaging')
+ok(/if \(error != null && error == unavailable\(app\)\) out\.put\("can", false\)/.test(push), 'a phone that can\'t have them says so to the page, apart from what may pass')
 ok(/firebase\(context\) == null -> "[A-Z][^"]+\."/.test(why) && /isGooglePlayServicesAvailable\(context\) != ConnectionResult\.SUCCESS -> "[A-Z][^"]+\."/.test(why), 'without them, or without Google Play services, the page gets a sentence that says so', why)
 
 // ---------- What other apps can open ----------

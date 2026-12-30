@@ -36,7 +36,7 @@ const appPart = ({ origin, kind, keys, before }) => {
     if (what === 'renew' && p.on.length) p.n++
     keep(p)
     const on = p.on.includes(key) && p.permission === 'granted'
-    const detail = { id, permission: p.permission, on, ...(on ? { subscription: { endpoint: `https://push.example.com/v1/send/${'a'.repeat(60)}-address-${p.n}`, keys, max: 2700 } } : {}), ...(what === 'on' && p.error ? { error: p.error } : {}) }
+    const detail = { id, permission: p.permission, on, ...(on ? { subscription: { endpoint: `https://push.example.com/v1/send/${'a'.repeat(60)}-address-${p.n}`, keys, max: 2700 } } : {}), ...((what === 'on' || p.can === false) && p.error ? { error: p.error } : {}), ...(p.can === false ? { can: false } : {}) }
     setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-push', { detail })), 30)
   }
   if (kind === 'ios') window.bridgeNative = { platform: 'ios', ...(before ? {} : { push: true }), post: (m) => { if (m.type === 'push') take(m) } }
@@ -253,6 +253,17 @@ try {
   const fourth = await until(() => back.evaluate(() => window.told?.[0]).catch(() => null), 25000, 100)
   ok(fourth?.id === 'n4' && fourth.why === 'unpaired' && fourth.ms < 12000, 'removed while the app was closed, it says so as soon as it knows', { fourth, saw: await phoneSaw(back) })
   await a.ctx.close()
+
+  // ---------- An app that can't have them ----------
+  // (One built without the notification service's values, or a phone without Google's services.)
+  const w = await pair('android')
+  await w.app({ can: false, error: 'This version of the Bridge AI app can\'t get notifications yet. They come with an update.' })
+  const why = await w.settings()
+  ok(!!(await has(why, 'They come with an update')) && !(await why.locator('button', { hasText: 'Turn on notifications' }).count()), 'an app that can\'t have them says why, and doesn\'t offer them', await why.innerText())
+  const [icon, words] = await Promise.all(['.st-note .icon', '.st-note .st-say'].map((x) => why.locator(x).first().boundingBox()))
+  ok(icon && words && icon.x + icon.width <= words.x + 1 && icon.y < words.y + words.height && words.y < icon.y + icon.height, 'its words beside the icon, however long', { icon, words })
+  await shot(w.phone, `${tag}app-push-cant`)
+  await w.ctx.close()
 
   // ---------- An app from before ----------
   for (const kind of ['ios', 'android']) {
