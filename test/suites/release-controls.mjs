@@ -3,10 +3,12 @@
 // from main only, with GitHub's own token and only the permissions it needs, and its inputs reach the
 // shell as variables, never as code. rollout.yml lets only a version and a number get as far as
 // scripts/rollout.js, which refuses the rest; release-start.yml refuses a version that isn't main's,
-// runs scripts/release.js, then starts release.yml and docker.yml at the tag (a tag GitHub's token
-// pushes starts nothing). Started at a tag, release.yml, test.yml and docker.yml do what a pushed
-// tag makes them do: they go by the ref, never by what started them; and Fresh install follows such
-// a run. The scripts as the workflows run them (GITHUB_ACTIONS): release.js in a repo of its own with
+// runs scripts/release.js, then starts release.yml at the tag (a tag GitHub's token pushes starts
+// nothing). Started at a tag, release.yml and test.yml do what a pushed tag makes them do: they go by
+// the ref, never by what started them; and Fresh install follows such a run. What goes out before a
+// release's tests pass: nothing. A tag starts release.yml alone, whose last job alone can write, and
+// the Docker image (docker.yml) goes out once GitHub says the release is published (gh, docker and
+// sleep stood in for), latest last. The scripts as the workflows run them (GITHUB_ACTIONS): release.js in a repo of its own with
 // an origin on this computer pushes the annotated tag at main and says what starts next, or refuses
 // as the run's error (the tag there, main moved on, no CHANGELOG section, the two package.json files
 // apart); rollout.js with gh stood in for, its refusals the run's error too. The steps' own shell is
@@ -59,12 +61,12 @@ ok(/persist-credentials: false/.test(rollout) && /group: rollout-\$\{\{ inputs\.
 ok(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}version:\n[\s\S]*?default: ''/m.test(start) && !/^\s+(push|schedule|pull_request|workflow_call):/m.test(start) && !/required: true/.test(start), 'release-start.yml: started by hand or by the admin view, needing nothing (the version is main\'s)')
 ok(/^permissions:\n {2}contents: read\n/m.test(start) && JSON.stringify(jobPermissions(start)) === '["contents: write","actions: write"]', 'read-only, but for the tag and starting the workflows at it', jobPermissions(start))
 ok(inputsOnlyAsValues(start) && /^concurrency:\n {2}group: release-start$/m.test(start), 'its input reaches the shell as a variable, and one runs at a time')
-const order = ['From main', 'The version asked for is main\'s', 'The checks npm run release makes, then the tag', 'The release and the Docker image, at the tag'].map((n) => start.indexOf(`- name: ${n}`))
+const order = ['From main', 'The version asked for is main\'s', 'The checks npm run release makes, then the tag', 'The release, at the tag'].map((n) => start.indexOf(`- name: ${n}`))
 ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'in order: from main, the version asked for, the checks and the tag, then the release', order)
 const tagging = script(start, 'The checks npm run release makes, then the tag') || ''
 ok(/git config user\.name 'github-actions\[bot\]'/.test(tagging) && /^node scripts\/release\.js$/m.test(tagging) && !/--dry-run/.test(tagging) && /echo "tag=v\$\(node -p "require\('\.\/package\.json'\)\.version"\)" >> "\$GITHUB_OUTPUT"/.test(tagging), 'npm run release\'s own script checks and pushes the tag, as the bot', tagging)
-const starting = script(start, 'The release and the Docker image, at the tag') || ''
-ok(/gh workflow run release\.yml --repo "\$GITHUB_REPOSITORY" --ref "\$TAG"/.test(starting) && /gh workflow run docker\.yml --repo "\$GITHUB_REPOSITORY" --ref "\$TAG"/.test(starting) && /GH_TOKEN: \$\{\{ github\.token \}\}/.test(start), 'then the release and the Docker image, at the tag: what pushing it from a computer starts', starting)
+const starting = script(start, 'The release, at the tag') || ''
+ok(/gh workflow run release\.yml --repo "\$GITHUB_REPOSITORY" --ref "\$TAG"/.test(starting) && (starting.match(/gh workflow run/g) || []).length === 1 && /GH_TOKEN: \$\{\{ github\.token \}\}/.test(start), 'then the release alone, at the tag: what pushing it from a computer starts', starting)
 ok(/persist-credentials: true/.test(start) && !/\bnpm (ci|install|i)\b|npx /.test(start), 'the checkout keeps the token for the tag\'s push only where nothing is installed or run but the repo\'s own scripts')
 
 // ---------- a tag started by hand is a pushed tag ----------
@@ -72,7 +74,6 @@ ok(/workflow_dispatch:/.test(release) && !/event_name/.test(release), 'release.y
 ok(/if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n\s*run: \|\n\s*git fetch --no-tags origin main\n\s*git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/.test(release) && /\[ "v\$v" = "\$GITHUB_REF_NAME" \]/.test(release), 'started at a tag, the guard checks the tag\'s commit is on main and its version is the tag\'s, as for a push')
 ok(/release:\n\s*name: Publish the release\n(\s*# [^\n]*\n)+\s*if: \$\{\{ !cancelled\(\) && \(startsWith\(github\.ref, 'refs\/tags\/v'\) \|\| inputs\.nightly\) && needs\.test\.result == 'success' && needs\.build\.result == 'success' \}\}/.test(release) && /VERSION="\$\{GITHUB_REF_NAME#v\}"/.test(release) && /if: matrix\.platform == 'mac' && \(startsWith\(github\.ref, 'refs\/tags\/v'\) \|\| inputs\.nightly\)/.test(release), 'and publishes it, the Developer ID check first, as for a push')
 ok(/elif \[\[ "\$GITHUB_REF" == refs\/tags\/\* \]\]; then base=$/m.test(test) && /if: github\.ref_type != 'tag' && needs\.scope\.outputs\.mobile == 'true'/.test(test), 'its tests are every test, by the ref, and the throwaway Android build left to the release, as for a push')
-ok(/workflow_dispatch:/.test(docker) && !/event_name/.test(docker) && /push: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) \}\}/.test(docker) && /uses: docker\/login-action[^\n]*\n\s*if: startsWith\(github\.ref, 'refs\/tags\/v'\)/.test(docker), 'docker.yml started at a tag pushes the image, as for a push')
 ok(/github\.event\.workflow_run\.event == 'push' \|\| \(github\.event\.workflow_run\.event == 'workflow_dispatch' && startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)\)/.test(fresh), 'and Fresh install follows a release started at its tag, as it does a pushed one')
 // Fresh install by hand: the branch's own Windows build (Build) or a Release run's (its number), never
 // both, which would install one and check it against the other's version: refused, saying so, before
@@ -81,6 +82,89 @@ if (!IS_WIN) {
   const which = script(fresh, 'Which release, or which build') || ''
   const x = spawnSync('/bin/bash', ['-e', '-c', which], { env: { PATH: '/usr/bin:/bin', BUILT: 'yes', FROM_RUN: '123', INSTALLER: 'https://example.invalid', GITHUB_OUTPUT: '/dev/null' }, encoding: 'utf8' })
   ok(which && x.status === 1 && /::error::Build and a Release run \(123\) are both set: pick one/.test(x.stdout) && !/gh|jq/.test(x.stderr), 'Fresh install refuses Build and a Release run\'s number together, and says to pick one', { status: x.status, out: x.stdout, err: x.stderr })
+}
+
+// ---------- nothing goes out before a release's tests pass ----------
+// Every workflow a tag's push starts (tags, or a push of anything), and what each can write to.
+const all = fs.readdirSync(path.join(ROOT, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))
+const events = (text) => /\non:\n([\s\S]*?)\n(?=\S)/.exec(`${text.replace(/^\s*#.*\n/gm, '')}\nend`)?.[1] || ''
+const event = (text, name) => new RegExp(`(?:^|\\n) {2}${name}:([^\\n]*(?:\\n {4}[^\\n]*)*)`).exec(events(text))?.[1]
+const byTag = all.filter((f) => { const p = event(yml(f), 'push'); return p != null && (/\btags(-ignore)?:/.test(p) || !/\bbranches:/.test(p)) || event(yml(f), 'create') != null })
+ok(byTag.join() === 'release.yml', 'a tag\'s push starts Release and nothing else', byTag)
+const last = release.split('\n  release:\n')[1] || ''
+const writes = (text) => (text.match(/^\s+[\w-]+: write\b|write-all/gm) || []).length
+ok(writes(release) === writes(last) && writes(last) === 3 && !writes(yml('android.yml')) && !writes(test) && !/^ {2}\w/m.test(last) && [release, yml('android.yml')].every((x) => /^permissions:\n {2}contents: read\n/m.test(x)) && !/--publish (?!never)/.test(release), 'and of its jobs only the last, which waits for the tests, can write: what the builds make stays with the run', [writes(release), writes(last)])
+const out = docker.split('\n  out:\n')[1]?.split('\n  image:\n')[0] || '', image = docker.split('\n  image:\n')[1] || ''
+ok(event(docker, 'push') == null && /^\n {4}workflows: \[Release\]\n {4}types: \[completed\]$/.test(event(docker, 'workflow_run') || '') && /^name: Release$/m.test(release) && event(docker, 'pull_request') != null && event(docker, 'workflow_dispatch') != null, 'the Docker image: started by a Release run\'s end, each time it ends, and never by the tag', events(docker))
+ok(/\n {4}if: github\.event_name != 'workflow_run' \|\| startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)\n/.test(out) && /\n {4}needs: out\n {4}if: needs\.out\.outputs\.build == 'true'\n/.test(image) && /\n {6}VERSION: \$\{\{ needs\.out\.outputs\.version \}\}/.test(image) && (docker.match(/VERSION: /g) || []).length === 1, 'built once its first job says so, and of the version that says')
+ok(writes(docker) === 1 && /\n {6}packages: write\n/.test(image) && /uses: docker\/login-action[^\n]*\n\s*if: env\.VERSION != ''\n/.test(image) && (docker.match(/^\s*push: .*$/gm) || []).map((x) => x.trim()).join() === "push: ${{ env.VERSION != '' }}" && /tags: type=semver,pattern=\{\{version\}\},value=\$\{\{ env\.VERSION \}\},enable=\$\{\{ env\.VERSION != '' \}\}\n/.test(image) && /flavor: latest=false\n/.test(image), 'pushed only with a version, a pull request\'s never, and only as that version')
+ok(/ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/.test(image) && /image\.revision=\$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/.test(image) && /TAG: \$\{\{ github\.event\.workflow_run\.head_branch \|\| \(github\.ref_type == 'tag' && github\.ref_name\) \|\| '' \}\}\n\s*SHA: \$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}\n\s*ENDED: \$\{\{ github\.event\.workflow_run\.conclusion \}\}/.test(out), 'of the release\'s own commit, not main\'s')
+const moving = 'latest and <major>.<minor>, to the newest release'
+const inOrder = ['Its own tag and no other', 'Build and push (amd64 and arm64)', moving].map((n) => image.indexOf(`- name: ${n}\n`))
+ok(inOrder.every((x, i) => x > 0 && (i === 0 || x > inOrder[i - 1])) && /- name: latest and [^\n]*\n\s*if: env\.VERSION != '' && !contains\(env\.VERSION, '-'\)\n/.test(image) && (docker.replace(/^\s*#.*$/gm, '').match(/:latest\b/g) || []).length === 1, 'latest moves in the last step alone, once the version is out, and never for a beta', inOrder)
+
+if (IS_WIN) skip('the Docker image\'s shell steps', 'Windows has no bash')
+else {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-image-'))
+  const bin = path.join(dir, 'bin')
+  fs.mkdirSync(bin)
+  // GitHub, as it answers: a draft or no release is a 404, with its answer on stdout as gh prints it.
+  // late: not there for that many questions; down: GitHub's own trouble for that many; bad: with one.
+  fs.writeFileSync(path.join(dir, 'gh.cjs'), `const fs = require('fs')
+const s = JSON.parse(process.env.GH_SAYS), at = process.argv[3].replace('repos/acme/app/', '')
+const log = process.env.LOG, asked = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter((l) => l.startsWith('gh')).length : 0
+fs.appendFileSync(log, 'gh ' + at + '\\n')
+const no = (code) => { console.log('{"message":"no"}'); console.error('gh: no (HTTP ' + code + ')'); process.exit(1) }
+if (asked < (s.down || 0) || (s.bad && at.startsWith(s.bad))) no(502)
+const tag = at.split('/').pop(), r = s.releases.find((x) => x.tag === tag)
+if (at.startsWith('releases/tags/')) { if (!r || r.draft || asked < (s.late || 0)) no(404); console.log(tag) }
+else if (at.startsWith('commits/refs/tags/')) { if (!r) no(422); console.log(r.at) }
+else if (at === 'releases/latest') console.log(s.latest)
+else if (at.startsWith('releases?')) console.log(s.releases.filter((x) => !x.draft && !x.tag.includes('-')).map((x) => x.tag).join('\\n'))
+else no(404)
+`)
+  for (const [name, body] of [['gh', `exec "${process.execPath}" "${path.join(dir, 'gh.cjs')}" "$@"`], ['docker', 'echo "docker $*" >> "$LOG"'], ['sleep', 'echo "sleep $*" >> "$LOG"']]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  const step = (name, says, env) => {
+    const f = Object.fromEntries(['LOG', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'].map((k) => [k, path.join(dir, k)]))
+    for (const x of Object.values(f)) fs.rmSync(x, { force: true })
+    const x = spawnSync('/bin/bash', ['-e', '-c', script(docker, name) || 'exit 9'], { cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'acme/app', RUNNER_TEMP: dir, GH_SAYS: JSON.stringify({ releases: [], ...says }), ...f, ...env }, encoding: 'utf8' })
+    const read = (k) => (fs.existsSync(f[k]) ? fs.readFileSync(f[k], 'utf8') : '')
+    return { status: x.status, said: `${x.stdout}${x.stderr}`, gives: read('GITHUB_OUTPUT').trim().split('\n').filter(Boolean).join(), summary: read('GITHUB_STEP_SUMMARY'), docker: read('LOG').split('\n').filter((l) => l.startsWith('docker')) }
+  }
+  const S = 'a'.repeat(40), T = 'b'.repeat(40)
+  const which = (says, env) => step('The release this image is of', says, { SHA: S, ENDED: 'success', ...env })
+  const one = (tag, o = {}) => ({ releases: [{ tag, at: S, ...o }] })
+  let r = which(one('v3.31.2'), { TAG: 'v3.31.2' })
+  ok(r.status === 0 && r.gives === 'build=true,version=3.31.2', 'a release that\'s published: its image goes out', r)
+  r = which(one('v3.30.0-beta.4'), { TAG: 'v3.30.0-beta.4', ENDED: 'failure' })
+  ok(r.status === 0 && r.gives === 'build=true,version=3.30.0-beta.4', 'published, though its run ended as a failure (its Android app didn\'t build): it goes out too', r)
+  const none = [['failure', {}], ['cancelled', {}], ['', {}], ['failure', one('v3.31.0', { draft: true })]].map(([ENDED, says]) => which(says, { TAG: 'v3.31.0', ENDED }))
+  ok(none.every((x) => x.status === 0 && x.gives === '' && /v3\.31\.0 isn't released.*latest stays where it is/.test(x.summary)), 'a release whose tests failed, that was called off, or that\'s still a draft: no image, and it says so', none)
+  r = which(one('v3.31.0'), { TAG: 'v3.31.0' })
+  ok(r.gives === 'build=true,version=3.31.0', 'its failed jobs run again and it\'s out: then the image is')
+  r = which(one('v3.32.0', { at: T }), { TAG: 'v3.32.0', ENDED: 'failure' })
+  ok(r.status === 0 && r.gives === '' && /an earlier try at it/.test(r.summary), 'a failed release tagged again on another commit: none of the first', r)
+  const slow = [which({ ...one('v3.31.2'), late: 1 }, { TAG: 'v3.31.2' }), which({ ...one('v3.31.2'), down: 2 }, { TAG: 'v3.31.2', ENDED: 'failure' })]
+  ok(slow.every((x) => x.status === 0 && x.gives === 'build=true,version=3.31.2'), 'GitHub slow to say so, or not answering at first: asked again', slow)
+  const lost = [which({}, { TAG: 'v3.31.2' }), which({ down: 9 }, { TAG: 'v3.31.2', ENDED: 'failure' }), which({ releases: [] }, { TAG: 'v3.31.2' })]
+  ok(lost.every((x) => x.status === 1 && x.gives === '' && /::error::GitHub didn't say that v3\.31\.2 is released/.test(x.said)), 'and when it never does, the run fails: no image, and not without a word', lost)
+  r = which({ down: 9 }, { TAG: '', ENDED: '' })
+  ok(r.status === 0 && r.gives === 'build=true' && /pushed nowhere/.test(r.summary), 'a pull request, or a branch by hand: built, with no version, and GitHub isn\'t asked', r)
+  const odd = ['v3.31.0-nightly.20261228.151', 'v-try', 'v3.31', 'v3.31.2; echo hi', '3.31.2'].map((TAG) => which(one(TAG), { TAG }))
+  ok(odd.every((x) => x.status === 0 && x.gives === '' && /isn't a release's tag/.test(x.summary)), 'a nightly, or a branch whose name starts like a tag: none', odd)
+
+  const only = (VERSION, TAGS) => step('Its own tag and no other', {}, { IMAGE: 'reg/app', VERSION, TAGS }).status
+  ok(only('3.31.2', 'reg/app:3.31.2') === 0 && only('', '') === 0 && only('3.31.2', 'reg/app:3.31.2\nreg/app:latest') === 1 && only('3.31.2', '') === 1 && only('', 'reg/app:3.31.2') === 1, 'an image with more than its own tag, or a release\'s with none, stops there')
+  const move = (VERSION, latest, tags, more = {}) => step(moving, { latest, releases: tags.map((tag) => ({ tag, at: S })), ...more }, { IMAGE: 'reg/app', VERSION })
+  r = move('3.31.2', 'v3.31.2', ['v3.31.2', 'v3.32.0-beta.1', 'v3.31.1', 'v3.29.4'])
+  ok(r.status === 0 && r.docker.join() === 'docker buildx imagetools create -t reg/app:3.31 -t reg/app:latest reg/app:3.31.2', 'the newest release: 3.31 and latest are its image', r)
+  r = move('3.31.1', 'v3.31.2', ['v3.31.2', 'v3.31.1'])
+  ok(r.status === 0 && !r.docker.length && /Moved to it: none/.test(r.summary), 'an older one\'s, ending late or run again, takes neither back', r)
+  r = move('3.30.10', 'v3.31.2', ['v3.30.10', 'v3.31.2', 'v3.30.9', 'v3.3.11'])
+  ok(r.docker.join() === 'docker buildx imagetools create -t reg/app:3.30 reg/app:3.30.10', 'a patch of an older line: 3.30 moves, latest doesn\'t', r)
+  const cut = [{ down: 9 }, { bad: 'releases/latest' }, { bad: 'releases?' }].map((o) => move('3.31.2', 'v3.31.2', ['v3.31.2'], o))
+  ok(cut.every((x) => x.status !== 0 && !x.docker.length), 'GitHub not answering: neither moves, and the run fails', cut)
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 
 // ---------- the steps' own shell ----------
@@ -145,7 +229,7 @@ else {
   const head = git(repo, 'rev-parse', 'HEAD').stdout.trim()
   ok(r.status === 0 && /10% of computers on Stable are offered it at first/.test(r.out) && new RegExp(`${head}\\s+refs/tags/v99\\.1\\.0\\^\\{\\}`).test(tags()), 'release start: main\'s version checked, who it goes to said, and the tag pushed at main\'s commit', r.out)
   ok(git(origin, 'cat-file', '-t', 'v99.1.0').stdout.trim() === 'tag' && /Bridge AI 99\.1\.0/.test(git(origin, 'cat-file', '-p', 'v99.1.0').stdout), 'an annotated tag, as npm run release makes it')
-  ok(/starts nothing by itself: release-start\.yml starts the Release workflow and the Docker image at it next/.test(r.out) && !/GitHub is building/.test(r.out), 'and it says the push starts nothing, so the workflow starts them next', r.out)
+  ok(/starts nothing by itself: release-start\.yml starts the Release workflow at it next, and the Docker image follows once the release is out/.test(r.out) && !/GitHub is building/.test(r.out), 'and it says the push starts nothing, so the workflow starts the release next, and the image follows', r.out)
   r = run()
   ok(r.status !== 0 && /^::error::release: v99\.1\.0 already exists on GitHub/m.test(r.out), 'run again: the tag is there, refused as the run\'s error', r.out)
 
