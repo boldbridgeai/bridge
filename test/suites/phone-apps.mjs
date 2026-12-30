@@ -160,7 +160,7 @@ try {
   ok(/case "scan": scan\(link: m\["for"\] as\? String == "link"\)/.test(wvc) && /let ok = text\.map \{ link \? Self\.pairingLink\(\$0\) != nil : self\.usePairingLink\(\$0\) \} \?\? false/.test(iosScan) && /if link \{ self\.giveScan\(ok \? text : nil\) \}/.test(iosScan) && /CustomEvent\('bridge-scan', \{ detail: \{ link: \\\(Self\.js\(link\)\) \} \}\)/.test(iosScan),
     'iPhone: the same: a scan for a link gives the page a pairing link or nothing, any other pairs', iosScan)
   const pageAt = wvc.indexOf('let page = message.frameInfo.isMainFrame')
-  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save" \|\| type == "clipboard"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
+  ok(pageAt > 0 && wvc.indexOf('case "scan"') > pageAt && /guard type == "log" \|\| page \|\| \(\(type == "recording" \|\| type == "save" \|\| type == "clipboard" \|\| type == "push"\) && origin\.protocol == Self\.scheme\) else \{ return \}/.test(wvc), 'iPhone: only the app\'s own page (its main frame) can ask for one', null)
   ok(/const scanner = native \|\| window\.bridgeAndroid\s+\?/.test(shell) && /scan: scanner,/.test(shell) && /\$\('scan'\)\.onclick = \(\) => scanner\.pair\(\)/.test(shell), 'the phone page offers Bridge AI the app\'s scanner (bridgeRelay.scan), as its own Scan the QR code uses it; in a browser, none', null)
 
   // ---------- Pairing links open the apps ----------
