@@ -18,6 +18,11 @@ import org.json.JSONObject
 // a foreground service, which also keeps the app (and the page's link to your computer) going
 // while the phone is locked, so the notification stays current. When all are done it says so for
 // a while, then goes.
+//
+// With your computer's notifications on for this phone (Push), the alert is theirs instead
+// (BridgeMessages), so an agent that needs you says so once: with its question and its answers, and as
+// the computer decides it (a muted agent, needs you turned off, you at the computer). The ongoing one
+// stays as it is.
 class AgentsService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,6 +55,8 @@ class AgentsService : Service() {
         private const val WORKING_COLOR = "#61A6FF"
         private const val DONE_COLOR = "#4DD180"
         private var lastBlocked = 0
+        private var lastWaiting = emptySet<String>() // on the computer at lastAt
+        private var lastAt: String? = null
 
         // From the page: the agents now ({ computer, working, blocked, finished, agents, ended }).
         fun show(context: Context, state: String) {
@@ -66,6 +73,18 @@ class AgentsService : Service() {
             // Android won't start one from the background; it starts while the app is open, and
             // once it runs, updates are fine.
             runCatching { context.startForegroundService(Intent(context, AgentsService::class.java).putExtra(STATE, state)) }
+        }
+
+        // An agent that needed you and doesn't now (you answered it on the computer, say): what your
+        // computer's notification asked goes too. at: the page's own computer, or null while it shows
+        // another, whose agents can have the same ids. Only one still on the list, at work or done, says
+        // so: the list has just the first few, and names those of a session out of view another way.
+        fun answered(context: Context, at: String?, state: String) {
+            val s = runCatching { JSONObject(state) }.getOrNull() ?: return
+            val (waiting, not) = agents(s).partition { it.optString("status") == "blocked" }.let { (a, b) -> a.map { it.optString("id") } to b.map { it.optString("id") } }
+            if (at != null && at == lastAt) for (id in lastWaiting) if (id in not && waiting.none { it.endsWith("/$id") }) BridgeMessages.answered(context, at, id)
+            lastAt = at
+            lastWaiting = waiting.toSet()
         }
 
         fun stop(context: Context) {
@@ -134,6 +153,8 @@ class AgentsService : Service() {
             val before = lastBlocked
             lastBlocked = blocked
             if (blocked == 0) nm.cancel(NEEDS_YOU) // answered
+            val relay = context.getSharedPreferences("bridge", Context.MODE_PRIVATE).getString("relay", null)
+            if (relay != null && PushVault.sends(context, relay) && BridgeMessages.shown(context)) return
             if (blocked <= before) return
             val a = agents(s).firstOrNull { it.optString("status") == "blocked" } ?: return
             val note = Notification.Builder(context, ALERTS)
