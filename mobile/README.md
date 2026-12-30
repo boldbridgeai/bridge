@@ -215,7 +215,7 @@ goes after a day.
 - Android: while any agents are working or waiting on you, an ongoing notification from a foreground
   service (`AgentsService.kt`) shows them, with the ones that finished meanwhile; tapping it opens the
   one that needs you. When all are done it says so for 15 minutes, then goes. An agent that starts
-  waiting on you also gets its own alert. The service keeps the app running while the phone is locked,
+  waiting on you also gets its own alert (the computer's notification instead, when those are on). The service keeps the app running while the phone is locked,
   and the page keeps its link to your computer open (`PageView`), so the notification stays current.
 - iPhone: nothing for now. iOS stops the app within seconds of it being left, so its card (a Live
   Activity: `Widgets/`, `Shared/`) could only say how things were then, and a Mac paired with the
@@ -237,13 +237,29 @@ page and the app say to each other), and the phone opens it.
   app, which sends its token to the computer by itself, over the encrypted link
   (`ios/Push/ComputerLink.swift`), and says "Answered: Yes", or opens at the agent. One that lets
   something happen needs the phone unlocked.
+- Android: Google wakes the app with sealed bytes (`BridgeMessages.kt`), which it opens with the key made
+  for that computer (`PushOpen.kt`; keys in `Push.kt`, sealed with a Keystore key, out of backups). A tap or
+  a button opens the app on that computer, and the page gives the answer over the encrypted link. Words sent
+  beside the sealed ones are never shown, and nothing is shown for what no key opens.
+- On Android an agent that needs you alerts once: with these on, the computer's notification takes the place
+  of the app's own alert. The ongoing one stays.
+- The Android build needs a Firebase project's four public values, as gradle properties or environment
+  variables: `BRIDGE_FIREBASE_PROJECT_ID`, `BRIDGE_FIREBASE_APP_ID`, `BRIDGE_FIREBASE_API_KEY` and
+  `BRIDGE_FIREBASE_SENDER_ID` (CI: the repo's variables). Without them, or without Google Play services on
+  the phone, the app says why it can't. There's no `google-services.json`.
 - An Apple Watch paired with the iPhone shows them, with their buttons, when the iPhone is locked: that's
   watchOS's own doing.
-- `npm test -- ios-push app-push push-service` checks them: the iPhone's own code run on a Mac, the page in
-  a browser, and the service with stand-ins for Apple and Google.
+- `npm test -- ios-push android-push app-push push-service` checks them: the iPhone's own code run on a Mac,
+  Android's files, the page in a browser, and the service with stand-ins for Apple and Google.
+  `./gradlew testDebugUnitTest` opens the sealed messages with Android's code.
 - In the Simulator, Apple's servers aren't reached for an unsigned app. A debug build launched with
   `-push <address>` makes its addresses with a notification service run on the Mac, and
-  `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent.
+  `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent, but
+  the Simulator never hands a made-up push to the extension, so it shows unopened. Launched with
+  `-note <file>`, a debug build shows the sealed bytes in that file as the extension would, eight seconds on.
+  On an Android emulator a debug build shows one with no Firebase, once a computer is paired:
+  `adb shell am broadcast -n dev.bridgeai.phone/.NoteNow --es priv … --es pub … --es auth … --es sealed …`,
+  with values from `test/fixtures/push-vectors.json`.
 
 ## Apple Watch
 

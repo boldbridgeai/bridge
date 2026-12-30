@@ -31,9 +31,9 @@ ok(/- target: Notify\s+embed: true/.test(target('BridgeAI')) && /PRODUCT_BUNDLE_
 const group = /static let group = "([^"]+)"/.exec(read(IOS, 'Push', 'PushKeys.swift'))?.[1]
 ok(!!group && target('BridgeAI').includes(`- ${group}`) && target('Notify').includes(`- ${group}`), `both share the App Group its keys are in (${group})`)
 const theirs = /sources:([\s\S]*?)entitlements:/.exec(target('Notify'))?.[1] || ''
-ok(/path: Notify/.test(theirs) && /path: Push\s+excludes: \[ComputerLink\.swift\]/.test(theirs) && !/BridgeAI|Shared|Sharing/.test(theirs) && !/kSecAttrAccessGroup/.test(code(IOS, 'BridgeAI', 'Keychain.swift')) && !/URLSession/.test(code(IOS, 'Notify', 'NotificationService.swift') + code(IOS, 'Push', 'PushKeys.swift') + code(IOS, 'Push', 'PushOpen.swift') + code(IOS, 'Push', 'PushNote.swift')), 'the extension has neither the pairings nor the link to a computer, and asks nothing of the network')
+ok(/path: Notify/.test(theirs) && /path: Push\s+excludes: \[ComputerLink\.swift\]/.test(theirs) && !/BridgeAI|Shared|Sharing/.test(theirs) && !/kSecAttrAccessGroup/.test(code(IOS, 'BridgeAI', 'Keychain.swift')) && !/URLSession/.test(code(IOS, 'Notify', 'NotificationService.swift') + code(IOS, 'Push', 'PushShown.swift') + code(IOS, 'Push', 'PushKeys.swift') + code(IOS, 'Push', 'PushOpen.swift') + code(IOS, 'Push', 'PushNote.swift')), 'the extension has neither the pairings nor the link to a computer, and asks nothing of the network')
 ok(/ThisDeviceOnly/.test(code(IOS, 'Push', 'PushKeys.swift')) && !/kSecAttrSynchronizable/.test(code(IOS, 'Push', 'PushKeys.swift')), 'its keys stay on this phone: not in a backup, nor iCloud')
-ok(/options: \$0\.safe \? \[\] : \[\.authenticationRequired\]/.test(read(IOS, 'Notify', 'NotificationService.swift')), 'a button that lets something happen needs the phone unlocked')
+ok(/options: \$0\.safe \? \[\] : \[\.authenticationRequired\]/.test(read(IOS, 'Push', 'PushShown.swift')), 'a button that lets something happen needs the phone unlocked')
 const web = read(IOS, 'BridgeAI', 'WebViewController.swift')
 ok(/case "push": if !message\.frameInfo\.isMainFrame/.test(web) && /answer\(what, key: key, relay: relay, name: c\["name"\]/.test(web) && !/m\["relay"\]/.test(web), 'Bridge AI\'s frame turns them on for the computer showing, never one it names')
 const pwa = read(ROOT, 'src', 'pwa.js')
@@ -60,6 +60,36 @@ let rest = ''
 app.stdout.on('data', (d) => { rest += d; const ls = rest.split('\n'); rest = ls.pop(); for (const l of ls) waiting.shift()?.(JSON.parse(l)) })
 const ask = (m) => new Promise((r) => { waiting.push(r); app.stdin.write(`${JSON.stringify(m)}\n`) })
 
+// A computer at an address it has moved from (server/relay.js, with relay/web/link.js's own side of it):
+// MOVE as soon as it's asked something, then the answer.
+const movedComputer = async () => {
+  const link = await import('../../relay/web/link.js')
+  const http = await import('node:http')
+  const { WebSocketServer } = await import('ws')
+  const mine = await link.newKey(true)
+  const host = { privateKey: mine.privateKey, public: await link.rawPublic(mine) }
+  const server = http.createServer()
+  const wss = new WebSocketServer({ server })
+  wss.on('connection', (c) => {
+    let session = null
+    c.send(JSON.stringify({ host: true }))
+    const say = async (kind, id, body = new Uint8Array(0)) => c.send(await session.seal(link.pack(kind, id, body)))
+    let last = Promise.resolve()
+    c.on('message', (d) => { last = last.then(async () => {
+      if (!session) { const w = await link.computerWelcome(host, link.readPlain(d), { known: () => ({}), pairing: () => null }); session = w.session; return c.send(link.plainFrame(w.welcome)) }
+      const { kind, id } = link.unpack(await session.open(d))
+      if (kind === link.K.REQ) await say(link.K.MOVE, 0, link.utf8(JSON.stringify({ url: 'https://new.example.com' })))
+      if (kind !== link.K.END) return
+      await say(link.K.HEAD, id, link.utf8(JSON.stringify({ s: 200, h: [] })))
+      await say(link.K.BODY, id, link.utf8(JSON.stringify({ ok: true })))
+      await say(link.K.END, id)
+    }) })
+    c.on('error', () => {})
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { url: `http://127.0.0.1:${server.address().port}`, key: link.b64u(host.public), close: () => { wss.close(); server.close(); server.closeAllConnections?.() } }
+}
+
 // Between the phone and a relay: passes on that many of the phone's messages, then hangs up, with nothing
 // back after the handshake.
 const cutShort = async (to, most) => {
@@ -81,6 +111,8 @@ const cutShort = async (to, most) => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => { wss.close(); server.close(); server.closeAllConnections?.() } }
 }
+
+ok(/super\.viewDidLoad\(\)\n\s*defer \{ PushCenter\.shared\.controller = self \}/.test(read(IOS, 'BridgeAI', 'WebViewController.swift')), 'however the app opens, a notification finds its page')
 
 try {
   const v = JSON.parse(read(TEST, 'fixtures', 'push-vectors.json'))
@@ -136,6 +168,13 @@ try {
   const cut = await over({ relay: quiet.url, path: '/api/push/unsubscribe', json: { endpoint: 'https://push.example.com/v1/send/made-up-address' } })
   ok(cut.error === 'unsure' && !!(await until(() => !seen(), 5000, 50)), 'one that was on its way when the link ended may have been done, and it doesn\'t say otherwise', { cut, still: seen() })
   quiet.close()
+  // A computer that has moved to another relay says so, sealed, then does what it was asked at the old one.
+  const mover = await movedComputer()
+  const after = await over({ relay: mover.url, pairing: { ...pairing, hostKey: mover.key } })
+  ok(after.status === 200 && JSON.parse(after.body).ok === true, 'a computer that moved relay still answers at the old one, and that\'s what it says', after)
+  mover.close()
+  const wordy = await note({ title: 'x', actions: [{ action: 'a0', title: `Yes, and don't ask again for: ${'x'.repeat(60)}`, token: 't' }, { action: 'a1', title: 'No', token: 't', safe: true }] })
+  ok(wordy.buttons.map((x) => x.title).join() === 'No', 'a button whose words don\'t all fit isn\'t offered', wordy.buttons)
   const stranger = await newKey(true)
   const asStranger = { ...pairing, device: { priv: await jwk(stranger.privateKey), pub: await jwk(stranger.publicKey) } }
   const e2 = crypto.createECDH('prime256v1'); e2.generateKeys()

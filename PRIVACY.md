@@ -1464,8 +1464,15 @@ through a small service of Bold Bridge's, `push.boldbridge.ai`, which hands it t
 - **On the phone**: the keys stay on it, out of backups. A notification shows on your lock screen as any
   app's does; your phone's own settings hide its words while it's locked. An answer you press goes
   end-to-end encrypted to your computer.
+- **On Android**, Google's Firebase messaging delivers them. Nothing of it starts until you turn
+  notifications on. Google then makes an ID and an address for this copy of the app, and gets the app's
+  version and the kind of phone. There's no Google Analytics in the app. Turn them off for every computer,
+  and the app asks Google to delete the address.
 - **Turn off**, or remove the phone in Settings on the computer, and it stops: the computer drops the
-  address, and the phone its keys.
+  address, and the phone its keys. **Forget a computer on the phone** and its key goes at once, so the phone
+  can't read what it still sends: Android shows nothing, and an iPhone, which can't hold a message back,
+  shows only "Open Bridge AI to see what's new", without a sound. The iPhone also tells that computer to
+  stop, if it's on.
 
 ## Bridge AI on Apple Watch
 

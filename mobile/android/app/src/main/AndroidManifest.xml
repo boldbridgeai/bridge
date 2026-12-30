@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- The agents at work, on the lock screen (AgentsService). -->
+    <!-- The agents at work, on the lock screen (AgentsService), and notifications from your computer
+         while the app is closed (BridgeMessages). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -51,6 +53,35 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows which AI agents on the user's own computer are working or waiting on them, and keeps the encrypted link to that computer open so it stays current." />
         </service>
+        <!-- Notifications from your computer while the app is closed (Push.kt, BridgeMessages.kt), which
+             come through Google sealed. Google's part of it does nothing until you turn them on: it
+             isn't started with the app (its provider is taken out), asks for no address by itself, and
+             reports nothing (no Analytics, no delivery reports, nothing shown in the app's place). -->
+        <service
+            android:name=".BridgeMessages"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- What a tap on one, or on one of its buttons, opens. Not exported: no other app can answer
+             a question, or open anything, as if from a notification. -->
+        <activity
+            android:name=".NoteActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BridgeAI.Note"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_data_collection_default_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="delivery_metrics_exported_to_big_query_enabled" android:value="false" />
+        <meta-data android:name="firebase_messaging_notification_delegation_enabled" android:value="false" />
         <!-- What a tool on the phone made, handed to the app you share it with (PhoneTools), from a
              folder of the app's cache alone. -->
         <provider

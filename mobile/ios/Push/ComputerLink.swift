@@ -180,7 +180,9 @@ final class ComputerLink {
         var got = Data()
         while true {
             let r = try open(try await bytes())
-            if r.kind == Kind.gone || r.kind == Kind.move { throw Failure.refused } // (the page hears it too, and says so)
+            if r.kind == Kind.gone { throw Failure.refused } // (unpaired: nothing is done for this phone)
+            // (It has moved to another relay, which the page hears too: it still does what it was asked here.)
+            if r.kind == Kind.move { continue }
             guard r.stream == stream else { continue }
             switch r.kind {
             case Kind.head: status = ((try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any])?["s"] as? Int ?? 0

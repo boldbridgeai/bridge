@@ -752,15 +752,21 @@ window.bridgeOpenLink = (url) => {
 window.bridgeAnswerNote = (id, token, url) => {
   const parts = []
   let status = 0
-  const over = (r) => {
-    try { window.bridgeAndroid.noteAnswered(JSON.stringify({ id, ok: r?.ok === true, ...(typeof r?.said === 'string' ? { said: r.said.slice(0, 200) } : {}) })) } catch { /* an app from before */ }
+  const over = (r, why) => {
+    try { window.bridgeAndroid.noteAnswered(JSON.stringify({ id, ok: r?.ok === true, ...(why ? { why } : {}), ...(typeof r?.said === 'string' ? { said: r.said.slice(0, 200) } : {}) })) } catch { /* an app from before */ }
     if (r?.ok !== true) window.bridgeOpenLink(r?.url || url || '/')
   }
   tunnel({ m: 'POST', u: '/api/notify/answer', h: [['content-type', 'application/json']], body: utf8(JSON.stringify({ token: String(token) })) }, {
     postMessage: (x) => {
       if (x.head) status = x.head.s
       else if (x.chunk) parts.push(text(new Uint8Array(x.chunk)))
-      else if (x.end) { let r = null; try { r = status === 200 ? JSON.parse(parts.join('')) : null } catch { /* not an answer */ } over(r) } else if (x.error) over(null)
+      else if (x.end) {
+        let r = null
+        try { r = JSON.parse(parts.join('')) } catch { /* not an answer */ }
+        // no: the computer's word that it wasn't taken. offline: it never went (whileAway). Neither: nobody here knows.
+        if (status === 200 && r) over(r, r.ok === true ? null : 'no')
+        else over(null, r?.offline ? 'offline' : status >= 400 && status < 500 ? 'no' : null)
+      } else if (x.error) over(null)
     },
   }).catch(() => over(null))
 }

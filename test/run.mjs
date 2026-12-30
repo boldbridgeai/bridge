@@ -640,6 +640,7 @@ const SUITES = [
   { name: 'site', build: null, browser: true, covers: [/^site\//, /^\.github\/workflows\/android\.yml$/, /^README\.md$/] },
   { name: 'ios-push', build: null, covers: [/^mobile\/ios\//, /^push\/(worker\.js|wrangler\.toml)$/, /^relay\/(worker\.js|web\/link\.js)$/, /^server\/(webpush|relay)\.js$/, /^src\/pwa\.js$/, /^test\/fixtures\/push-/] },
   { name: 'ios-watch', build: null, covers: [/^mobile\/ios\//, /^server\/(talk|needsyou|voice|relay)\.js$/, /^shared\/talk\/ear\.js$/, /^relay\/web\/link\.js$/, /^test\/fixtures\/watch-/] },
+  { name: 'android-push', build: null, covers: [/^mobile\/android\//, /^\.github\/workflows\/android\.yml$/, /^push\/(worker\.js|README\.md)$/, /^relay\/web\/shell\.js$/, /^src\/pwa\.js$/, /^test\/fixtures\/push-/] },
   { name: 'app-push', build: 'dist', browser: true, covers: [/^src\/(pwa|main|download)\.jsx?$/, /^src\/components\/settings\/Notifications\.jsx$/, /^relay\/web\/shell\.js$/, /^server\/(push|notify)\.js$/] },
   { name: 'push-service', build: null, covers: [/^push\//, /^server\/(push|webpush)\.js$/, /^test\/fixtures\/push-vectors\.json$/] },
   { name: 'counts-server', build: null, covers: [/^counts\//, /^shared\/(telemetry-schema\.json|crashreport\.js|private\.js|problemreport\.js|failures\.js|appmap\.json)$/, /^scripts\/appmap\.mjs$/, /^server\/(counts|crashes)\.js$/, /^PRIVACY\.md$/, /^src\/components\/settings\/UsageCounts\.jsx$/] },

@@ -138,8 +138,8 @@ const pushKey = async () => (await api('/push/key')).publicKey
 const givenAt = (key) => `bridge-push:${key.slice(-24)}`
 const given = { get: (key) => { try { return localStorage.getItem(givenAt(key)) } catch { return null } }, set: (key, v) => { try { if (v) localStorage.setItem(givenAt(key), v); else localStorage.removeItem(givenAt(key)) } catch { /* asked again next time */ } } }
 const idOf = (endpoint) => btoa(endpoint).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(-16) // (server/push.js subscribe)
-async function giveIt(key, subscription) {
-  await api('/push/subscribe', { method: 'POST', body: { subscription, label: deviceName() } })
+async function giveIt(key, subscription, auto = false) {
+  await api('/push/subscribe', { method: 'POST', body: { subscription, label: deviceName(), ...(auto ? { auto } : {}) } })
   given.set(key, subscription.endpoint)
 }
 // On, as both the phone and the computer have it: one you removed on the computer is off here too.
@@ -148,12 +148,18 @@ async function appState() {
   const st = await askApp('state', key, 15000)
   const sub = st.on ? st.subscription : null
   if (!sub) return { on: false, permission: st.permission, error: st.error }
-  if (given.get(key) !== sub.endpoint) { await giveIt(key, sub); return { on: true, permission: st.permission } }
+  if (given.get(key) !== sub.endpoint) {
+    try { await giveIt(key, sub, true); return { on: true, permission: st.permission } } catch (e) {
+      if (e.code !== 'removed') throw e
+      await askApp('off', key, 15000).catch(() => {}) // (you removed this phone on the computer since)
+      return { on: false, permission: st.permission }
+    }
+  }
   const there = (await api('/push/devices')).some((d) => d.id === idOf(sub.endpoint))
   // (The notification service stopped taking that address: the app makes another, by itself.)
   if (!there && (await api(`/push/renew?id=${encodeURIComponent(idOf(sub.endpoint))}`).catch(() => null))?.renew) {
     const next = await askApp('renew', key, 45000)
-    if (next.on && next.subscription.endpoint !== sub.endpoint) { await giveIt(key, next.subscription); return { on: true, permission: next.permission } }
+    if (next.on && next.subscription.endpoint !== sub.endpoint) { await giveIt(key, next.subscription, true); return { on: true, permission: next.permission } }
     return { on: false, permission: next.permission, error: next.error }
   }
   if (!there) { given.set(key, null); await askApp('off', key, 15000).catch(() => {}) }

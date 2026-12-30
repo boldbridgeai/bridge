@@ -15,7 +15,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { checks, ROOT, TEST } from '../lib/harness.mjs'
-import worker, { forgetTokens, MAX_PLAIN } from '../../push/worker.js'
+import worker, { forgetTokens, MAX_PLAIN, networkOf } from '../../push/worker.js'
 import * as webpush from '../../server/webpush.js'
 import { fit } from '../../server/push.js'
 
@@ -167,6 +167,7 @@ try {
   const st2 = [await why(send), await why(send), await why(send), await why(send)]
   ok(st2.join() === '201,201,429,429' && got.length === at0 + 2 && seen.filter(([k]) => k === 'k').length === 3, 'and so do too many from one computer, or one place', { st2, reached: got.length - at0 })
   ok(seen.length > 0 && seen.every(([, k]) => /^[\w-]{22}$/.test(k)), 'the limits know nobody by an IP address, a token or a key')
+  ok(new Set(['2001:db8:1:2::1', '2001:db8:1:2:ffff:1:2:3', '2001:0db8:0001:0002::9'].map(networkOf)).size === 1 && networkOf('2001:db8:1:3::1') !== networkOf('2001:db8:1:2::1') && networkOf('::1') === '0:0:0:0::/64' && networkOf('::ffff:192.0.2.7') === '192.0.2.7' && networkOf('192.0.2.7') === '192.0.2.7', 'one home is one caller, whichever of its IPv6 addresses it uses', networkOf('2001:db8:1:2::1'))
   env = { ...base, APNS_SANDBOX: '' }
   ok((await address({ platform: 'ios', token, key: mine.publicKey, sandbox: true })).status === 503 && await why(() => send({ sub: { ...sub, endpoint: box.endpoint } })) === 410, 'and in the open, a build run from Xcode gets none')
   env = { ...base, PUSH_OFF: '1' }
@@ -212,13 +213,23 @@ try {
     const left = push.devices().map((d) => d.label + (d.lastOk ? '+' : ''))
     const again = [push.mayRenew(g.id, 'phone-3'), push.mayRenew(g.id, 'phone-2')]
     push.forgetDevice('phone-3')
-    console.log(JSON.stringify({ r, went: went.length, left, again, after: push.mayRenew(g.id, 'phone-3') }))
+    // Removed here, then the app gives a new address by itself; then turned on there again.
+    push.unsubscribe({ id: push.devices().find((d) => d.label === 'two').id })
+    let refused = null
+    const sub = (n) => ({ endpoint: 'http://127.0.0.1:' + s.address().port + '/v1/send/' + 'b'.repeat(40) + n, keys, max: 2700 })
+    try { push.subscribe(sub('two2'), 'two', false, 'phone-2', { auto: true }) } catch (e) { refused = e.code }
+    push.subscribe(sub('two3'), 'two', false, 'phone-2')
+    push.subscribe(sub('two4'), 'two', false, 'phone-2', { auto: true })
+    const back = push.devices().filter((d) => d.label === 'two').length
+    console.log(JSON.stringify({ r, went: went.length, left, again, after: push.mayRenew(g.id, 'phone-3'), refused, back }))
     process.exit(0)`
   const ran = spawnSync(process.execPath, ['--input-type=module', '-e', race], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: home, BRIDGE_TEST_PUSH_LOCAL: '1', BRIDGE_TEST_PUSH: '' }, timeout: 20000 })
   fs.rmSync(home, { recursive: true, force: true })
   const w = JSON.parse(ran.stdout || '{}')
   ok(w.went === 3 && w.left?.join() === 'two+,new', 'a phone removed while a notification is on its way stays removed, and one turned on stays on', ran.stdout || ran.stderr)
   ok(w.again?.join() === 'true,false' && w.after === false, 'one whose address the service no longer takes may have another, that phone alone, until it\'s removed', w)
+
+  ok(w.refused === 'removed' && w.back === 1, 'a phone you removed doesn\'t come back by itself, only turned on there again', w)
 
   // The same message, for the apps' own code to open (mobile/: PushOpen.swift, PushOpen.kt), and the RFC's.
   const v = JSON.parse(fs.readFileSync(path.join(TEST, 'fixtures', 'push-vectors.json'), 'utf8'))
