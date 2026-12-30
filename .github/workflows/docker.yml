@@ -1,34 +1,99 @@
 # Builds the Docker image (the server only, for an always-on machine) for amd64 and arm64, checks
-# that it starts, and pushes it to ghcr.io/boldbridgeai/bridge.
-#   Pushing a tag v<version> (npm run release does this) pushes <version>, <major>.<minor> and
-#   latest; a pre-release's (v3.13.0-beta.1) pushes only <version>. It runs apart from release.yml,
-#   so a problem here never holds up the desktop release. Started at a tag instead
-#   (release-start.yml, whose tag GitHub's own token pushes and so starts nothing), it's the same.
-#   A pull request that changes what goes into the image, or running it by hand on a branch (Actions
-#   › Docker image › Run workflow), only builds and tests, so a release isn't the first to find a
-#   broken image.
+# that it starts, and pushes it to ghcr.io/boldbridgeai/bridge, once its release is out and never before.
+#   Release (release.yml) ending at a tag starts it, each time it ends: run again after a failure too.
+#   It asks GitHub whether that tag's release is published, at the commit that run was of. Not how
+#   the run ended, which can be a failure with the release out (an Android app that didn't build,
+#   v3.30.0-beta.4). If it isn't, nothing is pushed: <version> isn't there, and <major>.<minor> and
+#   latest stay where they were. (Until 30 December 2026 a tag's push started this beside the tests:
+#   3.31.0's failed, and for nearly seven hours latest was 3.31.0, a version that never came out.)
+#   The release's own <version> goes out first. Then <major>.<minor> and latest move to that image,
+#   when it's the newest release of its kind; a pre-release (v3.13.0-beta.1) gets only <version>.
+#   So for the ten to fifteen minutes after a release is out, its image isn't yet: latest is still the
+#   whole image of the release before, and <version> isn't found. Pull again after that.
+#   It runs apart from release.yml, so a problem here never holds up the desktop release. If it
+#   failed, run it again; or by hand at the tag (Actions › Docker image › Run workflow), where it
+#   asks the same.
+#   A pull request that changes what goes into the image, or running it by hand on a branch, only
+#   builds and tests, so a release isn't the first to find a broken image.
 name: Docker image
+run-name: Docker image${{ github.event_name == 'workflow_run' && format(' {0}', github.event.workflow_run.head_branch) || github.event_name == 'pull_request' && format(', {0}', github.event.pull_request.title) || '' }}
 
 on:
-  push:
-    tags: ['v*']
+  # release.yml publishes with GitHub's own token, which starts no `release` event; the run ending
+  # does.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   pull_request:
     paths: ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', '.github/workflows/docker.yml', 'scripts/health.js']
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  out:
+    name: Is it released
+    # (Release run by hand on a branch has no image.)
+    if: github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.out.outputs.build }}
+      version: ${{ steps.out.outputs.version }}
+    steps:
+      - name: The release this image is of
+        id: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ENDED: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ -z "$TAG" ]; then
+            say "Not a release: the image is built and tested, and pushed nowhere."
+            echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { say "$TAG isn't a release's tag, so it has no image."; exit 0; }
+          # 404: it isn't published (GitHub gives no draft by its tag). Anything else that goes wrong
+          # says nothing, nor does a 404 when Release ended well: asked again, then an error, so an
+          # image is never left out without a word.
+          for i in 1 2 3; do
+            if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq 'select(.draft | not) | .tag_name' 2> "$RUNNER_TEMP/said")"; then break; fi
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/said" && [ "$ENDED" != success ]; then break; fi
+            [ "$i" -lt 3 ] || { cat "$RUNNER_TEMP/said"; echo "::error::GitHub didn't say that $TAG is released, so its image isn't out: run this again"; exit 1; }
+            sleep 10
+          done
+          if [ "$out" != "$TAG" ]; then
+            say "$TAG isn't released${ENDED:+ (its Release run: $ENDED)}, so its image isn't either, and latest stays where it is. Once it is (the failed jobs run again, say), its image follows by itself."
+            exit 0
+          fi
+          at="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          if [ "$at" != "$SHA" ]; then
+            say "$TAG is at $at, and this run is of $SHA, an earlier try at it: no image of that."
+            exit 0
+          fi
+          say "$TAG is released: its image goes out."
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
   image:
     name: Build and push
+    needs: out
+    if: needs.out.outputs.build == 'true'
     runs-on: ubuntu-latest
     # It takes about ten minutes. A stall fails here rather than at GitHub's six hours.
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/boldbridgeai/bridge
+      VERSION: ${{ needs.out.outputs.version }} # the release's; empty, and nothing is pushed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha }} # the release's commit; empty, the one that started this
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -59,28 +124,24 @@ jobs:
           docker exec bridge git --version
           docker rm -f bridge
 
-      # A pre-release (v3.13.0-beta.1) gets only its own tag: never latest or <major>.<minor>, which
-      # people's docker-compose.yml pull. A version without a dash is tagged as it always was.
+      # Only the release's own version here, whatever else it's to be called (below).
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/boldbridgeai/bridge
-          flavor: |
-            latest=${{ contains(github.ref_name, '-') && 'false' || 'auto' }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: type=semver,pattern={{version}},value=${{ env.VERSION }},enable=${{ env.VERSION != '' }}
+          labels: org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: A pre-release gets only its own tag
-        if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-')
+      - name: Its own tag and no other
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           echo "$TAGS"
-          [ "$(printf '%s\n' "$TAGS" | sed '/^$/d' | sort -u)" = "ghcr.io/boldbridgeai/bridge:${GITHUB_REF_NAME#v}" ] || { echo "::error::A pre-release would get more than its own tag"; exit 1; }
+          [ "$(printf '%s\n' "$TAGS" | sed '/^$/d' | sort -u)" = "${VERSION:+$IMAGE:$VERSION}" ] || { echo "::error::The image would get more than its own tag, or none"; exit 1; }
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.VERSION != ''
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -91,8 +152,26 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          push: ${{ env.VERSION != '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # What people's docker-compose.yml pull. Asked now, not as this started: latest is GitHub's
+      # latest release, and 3.31 the newest 3.31, so an older release's run, ending late or run again,
+      # never takes either back. Each is the image just pushed, under another name.
+      - name: latest and <major>.<minor>, to the newest release
+        if: env.VERSION != '' && !contains(env.VERSION, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          minor="${VERSION%.*}"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          all="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          newest="$(grep -F "v$minor." <<< "$all" | sort -V | tail -1)"
+          tags=()
+          if [ "$newest" = "v$VERSION" ]; then tags+=(-t "$IMAGE:$minor"); fi
+          if [ "$latest" = "v$VERSION" ]; then tags+=(-t "$IMAGE:latest"); fi
+          if [ "${#tags[@]}" -gt 0 ]; then docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION"; fi
+          echo "$IMAGE:$VERSION is out. GitHub's latest release is $latest, and the newest $minor is $newest. Moved to it: ${tags[*]:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
