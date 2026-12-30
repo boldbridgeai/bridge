@@ -88,8 +88,9 @@ object PushVault {
     @Synchronized fun all(context: Context): List<Computer> = read(context).mapNotNull(::of)
     @Synchronized fun get(context: Context, relay: String, key: String): Computer? = read(context).find { it.optString("relay") == relay && it.optString("key") == key }?.let(::of)
     @Synchronized fun any(context: Context): Boolean = read(context).isNotEmpty()
-    // Whether that computer can send here now.
-    @Synchronized fun sends(context: Context, relay: String): Boolean = read(context).any { it.optString("relay") == relay && it.optString("endpoint").isNotEmpty() }
+    // Whether that computer can send here now, and be read (its key opens: Android can lose the one it's
+    // sealed with).
+    @Synchronized fun sends(context: Context, relay: String): Boolean = all(context).any { it.relay == relay && it.endpoint.isNotEmpty() }
 
     // The computers this phone has (MainActivity's list).
     fun computers(context: Context): List<JSONObject> {

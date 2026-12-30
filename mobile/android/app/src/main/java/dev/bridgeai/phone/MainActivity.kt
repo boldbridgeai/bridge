@@ -153,7 +153,7 @@ class MainActivity : Activity() {
     private fun takeTap(): Boolean {
         val t = tapped ?: return false
         tapped = null
-        val at = t.relay?.takeIf(::isKnown) ?: return false
+        val at = t.relay.takeIf(::isKnown) ?: return false
         dropTap()
         pendingTap = t
         if (relay == at && web != null && !showingBundled) tellTap()
@@ -171,7 +171,7 @@ class MainActivity : Activity() {
     private fun tellTap() {
         val t = pendingTap ?: return
         val at = t.relay
-        if (at == null || at != relay || showingBundled) return dropTap()
+        if (at != relay || showingBundled) return dropTap()
         val url = JSONObject.quote(t.url)
         val id = JSONObject.quote(t.id)
         val tell = if (t.token == null) "window.bridgeOpenLink($url)" else "window.bridgeAnswerNote($id, ${JSONObject.quote(t.token)}, $url)"
