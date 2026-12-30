@@ -28,6 +28,14 @@
 //   second copy; its status clears the list. The plugin first: it syncs and goes quiet; Bridge AI
 //   writes nothing it has already; a meeting changed is updated in place; the plugin then takes it
 //   over with nothing written twice.
+//   Folders and names picked in the plugin (BR-492), in a vault that changes the links to a note it
+//   moves, as Obsidian does: meeting notes and transcripts each in a folder, subfolders and a name of
+//   their own, linked; two meetings that would share a name both kept, and a file of yours there
+//   untouched; other folders picked, the notes here stay and a new one goes in the new place; Move
+//   notes moves the rest and leaves the one you moved, none taken for a note you changed (one you did
+//   change still is), the folders left empty gone; meeting notes only, with no link to a transcript;
+//   what an older Bridge AI wrote for a closed Obsidian put where Settings says; and this one writing
+//   it there in the first place.
 //   Memory in your vault (BR-304), in a vault of its own: a project's kept notes, its page (notes as
 //   [[links]], open items as tasks, the notepad), People, Organizations and Decisions.base written;
 //   nothing for a project with only a proposal; said once where the copy is; a second sync writes
@@ -43,7 +51,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import { startKit, checks, until, rawFetch, IS_WIN, windowHeader } from '../lib/harness.mjs'
 import * as notesync from '../../shared/notesync.js'
-import { sync, take, keyOf } from '../../obsidian-plugin/src/engine.js'
+import { sync, take, moveNotes, keyOf } from '../../obsidian-plugin/src/engine.js'
 import { client as bridgeClient, access } from '../../obsidian-plugin/src/client.js'
 
 const { ok, skip, done } = checks('obsidian-sync')
@@ -233,14 +241,17 @@ try {
   const PLUGIN = path.join(kit.home, 'Documents', 'Plugin vault')
   fs.mkdirSync(path.join(PLUGIN, '.obsidian'), { recursive: true })
   // A folder standing in for Obsidian's vault, as main.js gives the engine Obsidian's.
-  const fsVault = (root, { busy = () => false } = {}) => {
+  // relink: a note moved has the links to it put right in every other note, shortest form, as Obsidian
+  // does (Settings › Files and links › Automatically update internal links).
+  const fsVault = (root, { busy = () => false, relink = false } = {}) => {
     const abs = (p) => path.join(root, ...p.split('/'))
     return {
+      tidy: async (dirs) => { for (let d of dirs) for (; d; d = d.split('/').slice(0, -1).join('/')) { try { fs.rmdirSync(abs(d)) } catch { break } } },
       list: async () => walk(root).filter((f) => f.endsWith('.md')).map((f) => { const text = read(f); const { front } = notesync.split(text); return { path: path.relative(root, f).split(path.sep).join('/'), front: front == null ? null : Object.fromEntries(notesync.entries(front).filter(([k]) => k).map(([k]) => [k, notesync.valueOf(front, k)])) } }).filter((n) => n.front?.source === 'bridge-ai'),
       read: async (p) => read(abs(p)),
       write: async (p, text) => { fs.mkdirSync(path.dirname(abs(p)), { recursive: true }); fs.writeFileSync(abs(p), text) },
       exists: async (p) => fs.existsSync(abs(p)),
-      rename: async (a, b) => { fs.mkdirSync(path.dirname(abs(b)), { recursive: true }); fs.renameSync(abs(a), abs(b)) },
+      rename: async (a, b) => { fs.mkdirSync(path.dirname(abs(b)), { recursive: true }); fs.renameSync(abs(a), abs(b)); if (relink) for (const n of notesIn(root)) { const t = n.text.split(`[[${a.replace(/\.md$/, '')}`).join(`[[${path.posix.basename(b, '.md')}`); if (t !== n.text) fs.writeFileSync(n.file, t) } },
       writeBinary: async (p, bytes) => { fs.mkdirSync(path.dirname(abs(p)), { recursive: true }); fs.writeFileSync(abs(p), bytes) },
       attachment: async (name) => { let p = `attachments/${name}`; for (let i = 1; fs.existsSync(abs(p)); i++) p = `attachments/${name.replace(/(\.\w+)$/, ` ${i}$1`)}`; return p },
       busy,
@@ -493,6 +504,104 @@ try {
     ok(await until(() => /Room booked for Monday/.test(read(cNote) || ''), 20000, 300), 'a meeting changed: Bridge AI updated it in place')
     const r2 = await run({ root: QUIET, state: st3 })
     ok(r2.adopted >= 1 && r2.wrote === 0 && twice(QUIET).length === 0 && /Room booked for Monday/.test(read(cNote)), 'the plugin, back: takes it over, nothing written twice', { adopted: r2.adopted, wrote: r2.wrote })
+  })
+  await part('folders and names picked in the plugin', async () => {
+    const OWN = path.join(kit.home, 'Documents', 'Own vault')
+    fs.mkdirSync(path.join(OWN, '.obsidian'), { recursive: true })
+    const at = (...p) => path.join(OWN, ...p)
+    const files = () => notesIn(OWN).map((n) => path.relative(OWN, n.file).split(path.sep).join('/')).sort()
+    const st = {}
+    const client = bridgeClient(kit.data)
+    const vault = fsVault(OWN, { relink: true })
+    let set = { folder: 'notes/meetings/', transcriptFolder: 'notes/transcripts', own: true, noteSub: '{year}/{month}', noteName: '{date} {title}', transcriptSub: '', transcriptName: '{title}-transcript' }
+    const go = (o = {}) => sync({ client, vault, state: st, settings: set, ...o })
+    const [y, m, d] = localDay('2026-11-27T12:00:00.000Z')
+    const r = await go()
+    const note = `notes/meetings/${y}/${m}/${y}-${m}-${d} Hiring loop.md`, tr = 'notes/transcripts/Hiring loop-transcript.md'
+    ok(!r.failed.length && read(at(note)) && read(at(tr)) && files().filter((f) => !f.includes('/Dictations/') && !f.includes('/Memory/')).every((f) => f.startsWith('notes/transcripts/') ? !f.slice(18).includes('/') : f.startsWith('notes/meetings/2026/')), 'meeting notes and transcripts each in the folder, subfolders and name picked for them', { failed: r.failed, files: files() })
+    ok(read(at(note))?.includes(`[[${tr.replace(/\.md$/, '')}]]`) && prop(read(at(tr)), 'note') === `[[${note.replace(/\.md$/, '')}]]`, 'and linked to each other', read(at(note)))
+    const same = await go({ full: true })
+    ok(same.wrote === 0 && same.updated === 0 && same.moved === 0 && !same.held.length, 'looked at again: nothing written, nothing moved', same)
+
+    // Two more: the same name on the same day, and a file of yours where a transcript would go.
+    const twin = '2026-11-27-fff006'
+    const from = path.join(kit.data, 'meetings', MD), to = path.join(kit.data, 'meetings', twin)
+    fs.cpSync(from, to, { recursive: true })
+    fs.writeFileSync(path.join(to, 'meeting.json'), JSON.stringify({ ...JSON.parse(read(path.join(from, 'meeting.json'))), id: twin }))
+    const two = await go()
+    const loops = ['note', 'transcript'].map((t) => notesIn(OWN).filter((n) => /Hiring loop/.test(n.file) && prop(n.text, 'type') === t))
+    ok(!two.failed.length && loops.every((l) => l.length === 2 && new Set(l.map((n) => prop(n.text, 'meeting_id'))).size === 2) && fs.existsSync(at('notes/transcripts/Hiring loop-transcript 2.md')), 'two meetings that would have one name: both kept, the second as "… 2"', files())
+    const calm = await go({ full: true })
+    ok(calm.wrote === 0 && calm.updated === 0 && calm.moved === 0, 'and they stay as they are', calm)
+    fs.mkdirSync(at('Work'), { recursive: true })
+    fs.writeFileSync(at('Work', 'Office move.md'), 'Mine.\n')
+
+    // A meeting renamed: its two notes move with it, and Obsidian changes the link in each to the other.
+    await api(`/meetings/${twin}`, { title: 'Hiring loop, part two' }, 'PATCH')
+    const ren = await until(async () => { const x = await go(); return x.moved ? x : null }, 10000)
+    ok(ren?.moved === 2 && !ren.held.length && files().includes('notes/transcripts/Hiring loop, part two-transcript.md') && !notesIn(OWN).some((n) => prop(n.text, 'bridge_update')), 'a meeting renamed: its notes move with it, and the links Obsidian changed in them aren\'t taken for your changes', { ren, files: files() })
+    await api(`/meetings/${twin}`, { title: 'Hiring loop' }, 'PATCH')
+    await until(async () => { const x = await go(); return x.moved ? x : null }, 10000)
+
+    // One you moved, one whose Bridge AI part you changed, and other folders and names picked.
+    const office = files().find((f) => f.startsWith('notes/meetings/') && f.includes('Office move'))
+    fs.mkdirSync(at('Kept'), { recursive: true })
+    fs.renameSync(at(office), at('Kept/Office.md'))
+    const weekly = notesIn(OWN).find((n) => prop(n.text, 'meeting_id') === A && prop(n.text, 'type') === 'note')
+    fs.writeFileSync(weekly.file, weekly.text.replace('We planned the Atlas launch.', 'We planned the Atlas launch (mine).'))
+    ok(read(weekly.file).includes('(mine)'), '(a note with your change in it)', weekly.text.slice(0, 500))
+    const before = files()
+    set = { ...set, folder: 'Work', transcriptFolder: '', noteSub: '', noteName: '{title}', transcriptName: '{title}' }
+    const stay = await go({ full: true })
+    ok(stay.wrote === 0 && stay.moved === 0 && JSON.stringify(files()) === JSON.stringify(before), 'other folders and names picked: the notes here stay where they are', { stay, files: files() })
+    const late = '2026-11-25-abc007'
+    fs.cpSync(from, path.join(kit.data, 'meetings', late), { recursive: true })
+    fs.writeFileSync(path.join(kit.data, 'meetings', late, 'meeting.json'), JSON.stringify({ ...JSON.parse(read(path.join(from, 'meeting.json'))), id: late, title: 'Budget #4 [draft]', startedAt: '2026-11-25T12:00:00.000Z' }))
+    await go()
+    ok(read(at('Work/Budget _4 _draft_.md')) && read(at('Work/Budget _4 _draft_-transcript.md')), 'and a new one goes in the new place, with nothing in its name that breaks a link, its transcript beside it under a name of its own', files())
+    const mv = await moveNotes({ client, vault, state: st, settings: set })
+    const after = files()
+    ok(!mv.failed.length && mv.moved >= 5 && !after.some((f) => /^notes\//.test(f)) && after.includes('Work/Hiring loop.md') && after.includes('Work/Hiring loop 2.md') && after.includes('Work/Hiring loop-transcript.md') && after.length === before.length + 2, 'Move notes: the ones the plugin wrote go there', { moved: mv.moved, failed: mv.failed, after })
+    ok(after.includes('Kept/Office.md') && read(at('Work/Office move.md')) === 'Mine.\n' && !!read(at('Work/Office move-transcript.md')), 'the one you moved stays where you put it, and your own file is untouched', after)
+    ok(mv.held.length === 1 && read(at(mv.held[0])).includes('(mine)') && notesIn(OWN).filter((n) => prop(n.text, 'bridge_update')).length === 1, 'only the note you changed is held: links Obsidian put right aren\'t taken for your changes', { held: mv.held })
+    ok(read(at('Work/Hiring loop.md')).includes('[[Work/Hiring loop-transcript') && prop(read(at('Kept/Office.md')), 'transcript') === '[[Work/Office move-transcript]]', 'the links between them right', read(at('Work/Hiring loop.md')))
+    ok(!fs.existsSync(at('notes/meetings')) && !fs.existsSync(at('notes/transcripts')), 'and the folders left empty gone', walk(OWN))
+    const quiet = await go({ full: true })
+    ok(quiet.wrote === 0 && quiet.updated === 0 && quiet.moved === 0 && quiet.held.length === 1, 'the next sync writes nothing', quiet)
+
+    // Meeting notes only: the transcripts here stay, and a new meeting has none, nor a link to one.
+    set = { ...set, what: 'note' }
+    const last = '2026-11-24-abd008'
+    fs.cpSync(from, path.join(kit.data, 'meetings', last), { recursive: true })
+    fs.writeFileSync(path.join(kit.data, 'meetings', last, 'meeting.json'), JSON.stringify({ ...JSON.parse(read(path.join(from, 'meeting.json'))), id: last, title: 'One to one', startedAt: '2026-11-24T12:00:00.000Z' }))
+    await go()
+    const one = read(at('Work/One to one.md'))
+    ok(one && !/bridge-ai:|Transcript:/.test(one) && !prop(one, 'transcript') && !files().some((f) => f.includes('One to one-transcript')) && files().includes('Work/Hiring loop-transcript.md'), 'meeting notes only: a new meeting has no transcript here and no link to one; the ones here stay', { one, files: files() })
+    set = { ...set, what: 'both' }
+    await go()
+    ok(files().includes('Work/One to one-transcript.md') && read(at('Work/One to one.md')).includes('[[Work/One to one-transcript]]'), 'both again: its transcript comes, linked', files())
+
+    // While Obsidian is closed. An older Bridge AI wrote one in the plugin's folder, its own way.
+    const shut = path.join(kit.home, 'Documents', 'Shut vault')
+    fs.mkdirSync(path.join(shut, '.obsidian'), { recursive: true })
+    const sv = fsVault(shut), ss = {}
+    await sync({ client, vault: sv, state: {}, settings: { folder: 'Work' }, full: true })
+    const wrote = [...byKey(shut)].filter(([k]) => k.startsWith('meeting:')).map(([key, [f]]) => ({ key, path: path.relative(shut, f).split(path.sep).join('/'), rev: 'x', seen: key.split(':').slice(0, 2).join(':') }))
+    const older = { ...client, list: async () => ({ ...(await client.list()), adopt: wrote }) }
+    const own2 = { folder: 'Work', transcriptFolder: 'Said', own: true, noteSub: '{quarter}', transcriptSub: '' }
+    const ad = await sync({ client: older, vault: sv, state: ss, settings: own2 })
+    const inShut = walk(shut).filter((f) => f.endsWith('.md') && !/Dictations|Memory/.test(f)).map((f) => path.relative(shut, f).split(path.sep).join('/'))
+    ok(ad.adopted === wrote.length && wrote.length > 4 && inShut.length === wrote.length && inShut.every((f) => /^(Work\/Q4\/[^/]+-summary( 2)?|Said\/[^/]+-transcript( 2)?)\.md$/.test(f)), 'what an older Bridge AI wrote for a closed Obsidian goes where Settings says, none twice', { adopted: ad.adopted, inShut })
+    // This one is told where the plugin puts them, and writes them there itself.
+    const shut2 = path.join(kit.home, 'Documents', 'Shut vault 2')
+    fs.mkdirSync(path.join(shut2, '.obsidian'), { recursive: true })
+    await settings({ obsidianSync: { closedWrite: true } })
+    await client.report({ ok: true, wrote: 0, updated: 0, held: 0, vault: shut2, folder: 'Work', layout: { ...own2, what: 'transcript' }, version: '0.3.0' })
+    const n2 = await until(() => { const f = walk(shut2).filter((x) => /-transcript( \d)?\.md$/.test(x)); return f.length >= 5 ? f : null }, 20000, 300)
+    ok(n2 && n2.every((f) => path.dirname(f) === path.join(shut2, 'Said')) && !byKey(shut2).has(`meeting:${MD}:note`) && twice(shut2).length === 0 && byKey(shut2).has(`meeting:${twin}:transcript`), 'closed, Bridge AI writes them where the plugin would: its folders, its names, only the notes wanted', { n2, all: [...byKey(shut2).keys()] })
+    const o2 = await sync({ client, vault: fsVault(shut2), state: {}, settings: { ...own2, what: 'transcript' } })
+    ok(o2.wrote === 0 && o2.moved === 0 && o2.adopted >= 5, 'and the plugin, opening, has nothing to move', { wrote: o2.wrote, moved: o2.moved, adopted: o2.adopted })
+    for (const id of [twin, late, last]) await kit.app(`/meetings/${id}`, null, 'DELETE')
   })
   await part('Obsidian closed: only into a vault', async () => {
     // (Where the vault is comes from the plugin's key: a folder that isn't a vault, a repository's,
