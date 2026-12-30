@@ -4599,7 +4599,7 @@ app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: re
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
 // A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
-app.post('/api/dictation/listening', wrap((req) => { talkPage(req); const is = listening.dictating(req.body?.id, req.body?.on === true, req.body?.what); hearNow(); return { listening: is } }))
+app.post('/api/dictation/listening', wrap((req) => { talkPage(req); const is = listening.dictating(req.body?.id, req.body?.on === true, req.body?.what, req.body?.n); hearNow(); return { listening: is } }))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }

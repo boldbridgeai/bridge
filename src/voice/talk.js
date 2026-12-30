@@ -203,7 +203,9 @@ if (typeof window !== 'undefined') window.addEventListener('focus', () => { if (
 // on with nothing on the screen that says so.
 function pauses() {
   const m = micState().phase
-  const other = talkWas ? null : elsewhere
+  // (One question on another device from before this conversation began gives way to it, however late that's heard of.)
+  const before = talkWas || (elsewhere === 'talk' && !!conv?.order() && talkAt <= conv.order())
+  const other = before ? null : elsewhere
   conv?.pause(inMeeting() ? 'meeting' : other === 'talk' || other === 'call' ? other : other || m === 'opening' || m === 'listening' || m === 'working' ? 'dictation' : unseen || locked ? 'unseen' : null)
 }
 // Whether a tap starts a conversation: not with that off in Settings, nor while a meeting's recorded (what the
@@ -289,6 +291,7 @@ function startTalking(pcm) {
     stopVoice: hush,
     say: set,
     end: ended,
+    ordered: () => { if (conv === c) pauses() },
     quietMs: cfg.quietMs, stillMs: cfg.stillMs, mostMs: cfg.mostMs,
   })
   conv = c
