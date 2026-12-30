@@ -960,8 +960,16 @@ function shown(p, lines) {
   const buf = p.term.buffer.active
   const end = buf.baseY + p.term.rows
   const cell = buf.getNullCell()
+  // (Counted from the last row with something on it, no further than the screen's top: a program that has
+  // just started draws at the top of its terminal, where its box, or a question, was above the last rows.)
+  let from = end - lines
+  if (from > buf.baseY) {
+    let last = end - 1
+    while (last > buf.baseY && !buf.getLine(last)?.translateToString(true).trim()) last--
+    from = Math.max(buf.baseY, Math.min(from, last + 1 - lines))
+  }
   const out = []
-  for (let y = Math.max(0, end - lines); y < end; y++) out.push(lineAnsi(buf.getLine(y), p.term.cols, cell))
+  for (let y = Math.max(0, from); y < end; y++) out.push(lineAnsi(buf.getLine(y), p.term.cols, cell))
   return out.join('\r\n') // CRLF, like herdr: the browser's mirror writes it straight into a terminal
 }
 // Whether it shows a full-screen app (the alternate screen), and whether that takes the mouse: then

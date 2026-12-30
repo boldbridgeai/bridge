@@ -9,8 +9,8 @@ import { adapter } from './agents.js'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy, spokenNow, mine, keeps } from './runtime/origin.js'
-import { boxUp, readsBox, WAITS } from './promptsafe.js'
-import { asking, boxFree, footOf } from './asking.js'
+import { boxUp, readsBox, WAITS, MAY } from './promptsafe.js'
+import { asking, mayAsk, boxFree, footOf } from './asking.js'
 import { promptUp } from '../src/components/questionParse.js'
 import { hasScreen } from '../shared/remote.js'
 
@@ -204,6 +204,7 @@ export function looksBusy(screen, kind = null) {
   // (Its input box showing: those words are its reply's, "Do you want to keep it?", not a dialog's.)
   if (kind && boxUp(kind, screen)) return false
   // (One whose box Bridge AI can't read: as its state is read, asking.js, and what only a panel says.)
+  if (kind && !readsBox(kind) && mayAsk(kind, screen)) return true
   if (kind && !readsBox(kind) && adapter(kind).prompt !== 'screen') return asking(kind, screen) || PANEL.test(footOf(kind, screen))
   if (kind && adapter(kind).prompt === 'screen' && boxFree(kind, screen)) return promptUp(screen)
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
@@ -305,7 +306,10 @@ export async function deliver(agents, prompt, readScreen) {
     if (!readySince.has(k)) readySince.set(k, Date.now())
     if (Date.now() - readySince.get(k) < (next.now ? 400 : 3000)) continue
     // (Why it waits is kept with it: Chat says it, and whether it may be sent anyway: index.js.)
-    try { if (looksBusy(await readScreen(paneId), a.kind)) { if (!next.why) { next.why = readsBox(a.kind) ? 'a menu or dialog is open' : WAITS; changed = true } continue } } catch { continue }
+    try {
+      const s = await readScreen(paneId)
+      if (looksBusy(s, a.kind)) { if (!next.why) { next.why = readsBox(a.kind) ? 'a menu or dialog is open' : asking(a.kind, s) ? WAITS : MAY; changed = true } continue }
+    } catch { continue }
     if (await go(k, next, a, prompt).catch(() => next.failed || next.why)) changed = true
   }
   if (changed) save()

@@ -15,11 +15,12 @@ const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').repl
 const says = (s) => plain(s).split('\n').map((l) => l.replace(/[█▉▊▋▌▍▎▏]\s*$/, '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
 export const sameScreen = (a, b) => !!says(a) && says(a) === says(b)
 
-// Its lines with something on them, the last 60, each with whether a blank one is over it (gap).
+// Its lines with something on them, the last 60, each with whether a blank one is over it (gap), and as it
+// came, with its colours (raw).
 function rowsOf(screen) {
   const out = []
   let gap = false
-  for (const l of plain(screen).split('\n')) { if (l.trim()) { out.push({ l, gap }); gap = false } else gap = true }
+  for (const raw of String(screen || '').split('\n')) { const l = plain(raw); if (l.trim()) { out.push({ l, gap, raw }); gap = false } else gap = true }
   return out.slice(-60)
 }
 const words = (rows) => rows.map((r) => r.l)
@@ -135,7 +136,7 @@ function placeOf(rows, text) {
   }
   return null
 }
-const without = (rows, { i, j }) => [...rows.slice(0, i), { l: SIGN.exec(rows[i].l)[0] || ' ', gap: rows[i].gap }, ...rows.slice(j + 1)]
+const without = (rows, { i, j }) => [...rows.slice(0, i), { l: SIGN.exec(rows[i].l)[0] || ' ', gap: rows[i].gap, raw: '' }, ...rows.slice(j + 1)]
 
 // ---------- what it all says ----------
 // screen: as read, with its colours or without. mine: a message that was typed in and not sent, which is
@@ -144,7 +145,7 @@ const without = (rows, { i, j }) => [...rows.slice(0, i), { l: SIGN.exec(rows[i]
 function look(kind, screen, mine) {
   const rows = rowsOf(screen), at = mine ? placeOf(rows, mine) : null
   const left = at ? without(rows, at) : rows
-  return { rows: left, box: boxOf(kind, left), has: !!at }
+  return { rows: left, box: boxOf(kind, left), has: !!at, at }
 }
 export function asking(kind, screen, mine = null) {
   const a = adapter(kind)
@@ -161,6 +162,115 @@ export function asking(kind, screen, mine = null) {
   // it asks: Kiro CLI's.)
   return !!a.waits?.test(over) || (!!box.open && /[[(]y\/n\b[^\])\n]{0,20}[\])]:\s*$/i.test(over))
 }
+
+// ---------- what may be a question ----------
+// One of a shape Bridge AI doesn't know for sure: a menu in another language, one with no number or picked by
+// its colour only, buttons in a row, a letter for each answer, a line that ends in (yes/no). It says nothing of
+// the agent's state (asking above does), and only holds a message, with the way on in Chat: so it goes by the
+// shape and never by a word a reply can say. With its box up, what's over that is what it said, but for a line
+// of keys to answer with, or a letter for each answer.
+const KEYED = /(?:(?:↑|↓|←|→|⇆|⇅|↕|↔|⏎|↵|\b(?:enter|return|esc|escape|tab|space|arrows?|up|down|[a-z]))[\s/|,+]*)+[:\s]\s*(?:to\s+)?(select|confirm|choose|approve|accept|allow|submit|pick|deny|reject|decline|cancel|navigate|move|toggle|skip)\b/gi
+const TAKES = /^(?:select|confirm|choose|approve|accept|allow|submit|pick)$/i
+// Keys to answer with, and little else: "↑/↓ navigate • enter select • esc cancel".
+function keys(l) {
+  const all = [...l.matchAll(KEYED)]
+  return all.length > 1 && all.some((m) => TAKES.test(m[1])) && l.replace(KEYED, '').replace(/[^\p{L}\p{N}]/gu, '').length <= 14
+}
+// A letter for each answer, its first: "[a]llow  [d]eny", "(Y)es (N)o", "[A] Allow  [D] Deny". (Not a list's
+// own boxes, "[x] Done", nor its letters, "(a) keep it".)
+const LETTER = /[[(]([a-wyz])[\])](?=\p{L}|\s\1)\s?(\p{L}{2,})/giu
+const letters = (l) => { const all = [...l.matchAll(LETTER)]; return l.replace(LETTER, '').replace(/[^\p{L}\p{N}]/gu, '').length <= 14 ? new Set(all.map((m) => m[1].toLowerCase())).size : 0 }
+const lettered = (rows) => rows.some((r, i) => letters(r.l) > 1 || (i > 0 && letters(r.l) && letters(rows[i - 1].l)))
+// Buttons in a row, and nothing else on it: "[ Allow ]  [ Deny ]", "<Yes>  <No>".
+const BUTTON = /\[\s*[^\][\n]{2,24}?\s*\]|[<‹]\s*[^<>‹›\n]{2,24}?\s*[>›]/g
+const buttons = (l) => (l.match(BUTTON) || []).length > 1 && !/[\p{L}\p{N}]/u.test(l.replace(BUTTON, ''))
+// A line that ends in what to type: "(yes/no)", "Ok to proceed? (y)", "[o/N]:", "（是/否）".
+const ENDS = /[?？:：]?\s*[[(（]([^\])）\n]{1,28})[\])）]\s*[?？:：>]*\s*[█▉▊▋▌▍▎▏_]?\s*$/
+const SAYS = /^(?:y|yes|n|no|o|oui|non|j|ja|nein|s|si|sí|sim|não|d|da|t|tak|nie|a|always|all|never|q|quit|是|否|不|是的|好|はい|いいえ|예|네|아니요|아니오)$/i
+const prompts = (l) => { const m = ENDS.exec(l); return !!m && m[1].split(/[/|,]/).every((w) => SAYS.test(w.trim())) && (/[/|,]/.test(m[1]) || /[?？:：]\s*[[(（][^\])）]*[\])）]/.test(l)) }
+// What's drawn on a colour of its own, or in reverse, on a line: each run of it with words in it.
+function lit(raw) {
+  let on = false, run = ''
+  const out = []
+  const end = () => { if ((run.match(/[\p{L}\p{N}]/gu) || []).length > 1) out.push(run.trim()); run = '' }
+  // eslint-disable-next-line no-control-regex
+  for (const m of String(raw || '').matchAll(/\x1b\[([\d;]*)m|\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*(?:\x07|\x1b\\)|([^\x1b])/gu)) {
+    if (m[2] !== undefined) { if (on) run += m[2]; continue }
+    if (m[1] === undefined) continue
+    const p = m[1] === '' ? [0] : m[1].split(';').map(Number)
+    let now = on
+    for (let i = 0; i < p.length; i++) {
+      const n = p[i]
+      if (n === 38 || n === 48) { if (n === 48) now = true; i += p[i + 1] === 5 ? 2 : p[i + 1] === 2 ? 4 : 0 } else if (n === 0 || n === 27 || n === 49) now = false
+      else if (n === 7 || (n >= 40 && n <= 47) || (n >= 100 && n <= 107)) now = true
+    }
+    if (now !== on) { end(); on = now }
+  }
+  end()
+  return out
+}
+const bareRow = (l) => l.replace(/[│┃|]/g, ' ')
+const indent = (l) => /^\s*/.exec(bareRow(l))[0].length
+const short = (r) => bareRow(r.l).trim().length <= 60
+// A list with one picked: an arrow before it, or its colour, and another by it at the same place.
+const POINTED = /^[\s│┃|]*[❯›>▶▸◉➜●]\s+(?=\S)/
+function picked(rows) {
+  const beside = (i, col) => [i - 1, i + 1].some((k) => rows[k] && !(k > i ? rows[k] : rows[i]).gap && short(rows[k]) && !isEdge(rows[k].l) && !POINTED.test(rows[k].l) && Math.abs(indent(rows[k].l.replace(/^([\s│┃|]*)[○◯◇]/, '$1 ')) - col) <= 1)
+  return rows.some((r, i) => {
+    if (!short(r) || isEdge(r.l)) return false
+    const m = POINTED.exec(r.l)
+    if (m && beside(i, m[0].length)) return true
+    const on = lit(r.raw), text = bareRow(r.l).trim()
+    return on.length === 1 && on[0].length >= text.replace(/^[^\p{L}\p{N}]+/u, '').length && beside(i, indent(r.l))
+  })
+}
+// The same in a row, under what it asks: " Allow   Deny ", one of them lit.
+const inRow = (rows) => rows.some((r, i) => {
+  const on = lit(r.raw), all = bareRow(r.l).trim().split(/\s{2,}/)
+  return on.length === 1 && all.length > 1 && all.length < 5 && all.every((w) => w.length <= 28) && all.some((w) => w === on[0]) && rows.slice(Math.max(0, i - 6), i).some((q) => /[?？][\s│┃|]*$/.test(q.l))
+})
+// Answers by number, none of them picked: "1. Allow", "2. Deny", at the very foot.
+function counted(rows) {
+  const n = rows.map((r) => (short(r) ? Number(/^[\s│┃|]*[[(]?(\d)[.)\]:：、]\s*\S/.exec(r.l)?.[1]) || 0 : 0))
+  const end = n.findLastIndex(Boolean)
+  return end > 0 && rows.length - 1 - end <= 1 && n[end] === n[end - 1] + 1
+}
+export function mayAsk(kind, screen, mine = null) {
+  const { rows, box } = look(kind, screen, mine)
+  const says = (at) => lettered(at) || at.some((r) => buttons(r.l))
+  if (!box) {
+    const foot = rows.slice(-14)
+    return rows.some((r) => keys(r.l)) || says(foot) || foot.slice(-2).some((r) => prompts(r.l)) || counted(foot) || picked(foot) || inRow(foot)
+  }
+  if (box.signs || adapter(kind).drawn?.test(words(rows.slice(-4)).join('\n'))) return false
+  // (An arrow with an answer after it, others under it: what looks like a box is its list.)
+  if (box.open && picked(rows.slice(box.at))) return true
+  // (What's drawn over it is right over it; its keys can have more of its chat under them. Any other, a list
+  // or buttons, can be one it drew for you: that's told by whether it takes what's typed, wentIn below.)
+  const over = rows.slice(Math.max(0, box.at - 24), box.at)
+  if ([...over, ...box.under].some((r) => keys(r.l)) || lettered(over.slice(-4)) || says(box.under)) return true
+  // (A yes or no typed on the line under what it asks, as asking has it.)
+  return !!box.open && /:\s*$/.test(rows[box.at - 1]?.l || '') && prompts(rows[box.at - 1].l)
+}
+
+// ---------- whether what was typed went in ----------
+// after: its screen once a message was typed in, before: as it was. true: it shows there, in words or as what
+// a long one is folded into ("[Pasted text #1 +12 lines]"); null: something is drawn, not that; false:
+// nothing is, as by a menu that takes no words. (That's the best sign there is of what has the keys, whatever
+// it looks like and whatever language it's in.)
+const tally = (s, x) => s.split(x).length - 1
+// (A clock or a spinner going round isn't something drawn.)
+const still = (s) => says(s).replace(/[\d\u2800-\u28ff◐◓◑◒✢✳✶✻✽·*]/g, '')
+export function wentIn(kind, before, after, text) {
+  const all = bare(text), was = bare(plain(before)), now = bare(plain(after))
+  const { box, at } = look(kind, after, text)
+  if (at && box && at.i >= box.at) return true
+  for (const part of all.length > 16 ? [all.slice(-16), all.slice(0, 16)] : [all]) if (part && tally(now, part) > tally(was, part)) return true
+  if (tally(now.toLowerCase(), 'paste') > tally(was.toLowerCase(), 'paste')) return true
+  return still(before) === still(after) ? false : null
+}
+// Whether its message box is to be seen.
+export const boxSeen = (kind, screen, mine = null) => !!look(kind, screen, mine).box
 
 // Its message box, and nothing asked under it: what's typed is a message. For Antigravity CLI, whose
 // questions are read as its card is (promptUp).

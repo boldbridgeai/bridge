@@ -7,7 +7,7 @@
 import { adapter, caps } from './agents.js'
 import { isLocal } from './localhome.js'
 import { stateOf } from './localgate.js'
-import { asking, boxHas } from './asking.js'
+import { asking, mayAsk, wentIn, boxHas, boxSeen, sameScreen } from './asking.js'
 
 // eslint-disable-next-line no-control-regex
 const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
@@ -132,6 +132,10 @@ export class NotAtPrompt extends Error {
 // its own (asks.js), whose answer is a message like any other. takes: it says it waits on you with nothing to
 // answer, its box free (Antigravity CLI after it wrote a plan: runtime/builtin.js).
 export const WAITS = 'a question is waiting for your answer'
+// One whose screen may be asking, in a shape Bridge AI doesn't know for sure (asking.js mayAsk), or that
+// didn't show what was typed in, as a menu doesn't (wentIn): held too, till its screen says something else, or
+// you send it anyway.
+export const MAY = 'it may be asking you something'
 export const atQuestion = (agent) => !agent?.takes && (agent?.asking ? agent.asking.status : agent?.status) === 'blocked'
 
 // Every agent is looked at before anything is typed in: its input box where Bridge AI can read it
@@ -244,8 +248,11 @@ async function noQuestion(rt, paneId, kind, why, mine = null) {
 function asksNothing(kind, s, why, mine = null) {
   if (s == null) throw new NotAtPrompt('its screen can\'t be read just now')
   if (asking(kind, s, mine)) throw new NotAtPrompt(why)
+  // (What's typed can open a list of its own over its box, of commands or files.)
+  if (!(mine && OPENS.test(mine)) && mayAsk(kind, s, mine)) throw new NotAtPrompt(MAY)
   return s
 }
+const OPENS = /^\s*[/!#$]|(?:^|\s)@/
 // The Enter a message goes with, on a screen that may take it: free(screen) says so, or throws, or (false)
 // has it looked at again a moment later. What an agent draws between that look and the Enter would be
 // answered by it, so the Enter goes only while nothing has come from it since, as its terminal has it
@@ -325,23 +332,47 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
   // One whose box can't be read: looked at right before it's pasted, and again right before Enter,
-  // which a question that came up meanwhile would take as its answer. Then it's held, and what was
-  // pasted is taken out of its box again before the next message (over).
+  // which a question that came up meanwhile would take as its answer, and one that was up and looks like
+  // none Bridge AI knows. Then it's held, and what was pasted is taken out of its box again before the
+  // next message (over).
   if (!read) {
     const had = over.get(paneId)
-    const shows = await noQuestion(rt, paneId, agent?.kind, WAITS, had?.text)
+    let shows = await noQuestion(rt, paneId, agent?.kind, WAITS, had?.text)
+    // (It didn't show what was typed in, and nothing on its screen has changed since: not typed in again.)
+    if (had?.unseen != null && sameScreen(had.unseen, shows)) throw new NotAtPrompt(MAY)
     if (had) {
       over.delete(paneId)
       // (An Enter of yours sent it from there meanwhile: leftInBox.)
       if (had.at && had.text === text && boxHas(agent?.kind, shows, text) === false) { told(paneId, text, agent, had.at); return { ok: true, taken: true } }
-      await rt.input(paneId, [{ keys: Array(Math.min(Array.from(had.text).length + 4, 20000)).fill('backspace') }]); await sleep(100)
+      // (Never shown there: nothing to take out, and no keys for what may be a menu.)
+      if (had.unseen == null || boxHas(agent?.kind, shows, had.text)) {
+        await rt.input(paneId, [{ keys: Array(Math.min(Array.from(had.text).length + 4, 20000)).fill('backspace') }]); await sleep(100)
+        shows = await rt.read(paneId, 60).catch(() => shows)
+      }
     }
     let entered = Date.now()
     // (herdr types it and presses Enter itself, and turns down an agent that waits: herdr.js prompt.)
     const r = await rt.prompt(paneId, text, { ...how, enter: !!rt.pressesEnter?.(paneId) }).catch((e) => { throw e.code === 'agent_blocked' ? new NotAtPrompt(WAITS) : e })
     if (!r?.entered) {
       await sleep(how.enterAfter ?? 120)
-      try { entered = await enterOn(rt, paneId, (s) => asksNothing(agent?.kind, s, 'a question came up for your answer', text) != null) } catch (e) { over.set(paneId, { text, agent }); throw e }
+      // Enter goes once the message shows in its box: a menu, in any language, takes no words, so there it
+      // never does. Something else drawn, with its box up: what it shows for it, or its own way to draw it.
+      const since = Date.now()
+      let unseen = null
+      const free = (s) => {
+        asksNothing(agent?.kind, s, 'a question came up for your answer', text)
+        const there = wentIn(agent?.kind, shows, s, text), waited = Date.now() - since
+        if (there || (there === null && waited > ECHO_MS && boxSeen(agent?.kind, s, text))) return true
+        if (waited > SHOW_MS) { unseen = s; throw new NotAtPrompt(MAY) }
+        return false
+      }
+      try { entered = await enterOn(rt, paneId, free) } catch (e) {
+        const tries = unseen == null ? 0 : (had?.tries || 0) + 1
+        over.set(paneId, { text, agent, unseen, tries })
+        // (Each time something on its screen changed, and still never there: it waits for you.)
+        if (tries >= 3) throw new NotTaken(adapter(agent?.kind).label, false)
+        throw e
+      }
     }
     if (tell) told(paneId, text, agent, entered)
     return { ok: true }
