@@ -332,21 +332,24 @@ export function idleFoot(ansi) {
 export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.above?.length ? q.above : q.ask || [], (q.tabs || []).map((t) => t.label), (q.options || []).map((o) => [o.n ?? null, o.label, o.desc || '']), !!q.other, !!q.chat])
 // The same for two looks at one question, whose screen may have been drawn again between them: the room
 // left round what it's about (at either end, under its heading, over what it asks) says nothing of it, so
-// one blank line there counts as many do. All that's in it counts as it is, its own blank lines too. loose:
-// where nothing can be let happen by it, an agent's own working line over it ("✻ Thinking… (12s)", at the
-// screen's edge), read with it where its start can't be told, isn't of it either.
+// one blank line there counts as many do. All that's in it counts as it is, its own blank lines too: so
+// that's only where the line over or under the room is known to be the agent's own (q, the question as it's
+// read here). Codex's has what it asks at its head and ends with the command; Claude Code's has its heading
+// over a command, and what it asks last; Antigravity CLI's only what it asks. loose: where only its No is
+// taken, an agent's own working line over it ("✻ Thinking… (12s)", at the screen's edge), read with it where
+// its start can't be told, isn't of it either.
 const WORKS = /^[✻✳✶✽✢\u2801-\u28ff]\s+\S.*(?:…|\b\d+s\b)/
-function evenly(above, loose) {
+function evenly(above, q, loose) {
   const ls = blankEnds(loose ? above.map((l) => (WORKS.test(l) ? '' : l)) : above)
   const gap = (from, step) => { let n = 0; while (ls[from + step * n] === '') n++; if (n > 1) ls.splice(step > 0 ? from : from - n + 1, n - 1) }
-  gap(1, 1)
-  gap(ls.length - 2, -1)
+  if (q.shows && (q.shows.codex || COMMAND.test(ls[0] || ''))) gap(1, 1)
+  if ((q.roles || (q.shows && !q.shows.codex)) && /\?$/.test(ls.at(-1) || '')) gap(ls.length - 2, -1)
   return ls
 }
-export function steady(mark, loose = false) {
+export function steady(mark, q, loose = false) {
   try {
     const m = JSON.parse(mark)
-    return Array.isArray(m?.[2]) && m[2].every((l) => typeof l === 'string') ? JSON.stringify([...m.slice(0, 2), evenly(m[2], loose), ...m.slice(3)]) : mark
+    return Array.isArray(m?.[2]) && m[2].every((l) => typeof l === 'string') ? JSON.stringify([...m.slice(0, 2), evenly(m[2], q, loose), ...m.slice(3)]) : mark
   } catch { return mark }
 }
 // Whether an answer lets something happen (a permission, a plan), rather than chooses.
@@ -400,7 +403,7 @@ function covers(q, ask) {
   return own.length > 0 && !q.shortcuts && !q.cut && !q.terminal && Array.isArray(ask) && ask.length >= own.length && same(ask.slice(-own.length), own)
 }
 export const sameQuestion = (q, want) => !!q && !!want && same([q.title || '', q.options.map((o) => o.label)], [want.title || '', want.options || []])
-  && (want.mark !== undefined ? steady(markOf(q), !lets(q)) === steady(want.mark, !lets(q)) : lets(q) ? covers(q, want.ask) : same(q.ask || [], want.ask || []))
+  && (want.mark !== undefined ? steady(markOf(q), q) === steady(want.mark, q) : lets(q) ? covers(q, want.ask) : same(q.ask || [], want.ask || []))
   && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
   && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
 

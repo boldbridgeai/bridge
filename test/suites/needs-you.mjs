@@ -236,7 +236,8 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   let screen = ''
   let typed = 0
   const a = { paneId: 'y1', seq: 1, kind: 'claude', kindLabel: 'Claude Code', title: 'Release', cwd: '/home/me/code/shop', status: 'blocked' }
-  notify.useRuntime({ read: async () => screen, input: async () => { typed++; screen = '' }, fleet: async () => ({ agents: [a] }) })
+  const usual = { read: async () => screen, input: async () => { typed++; screen = '' }, fleet: async () => ({ agents: [a] }) }
+  notify.useRuntime(usual)
   notify.use({ name: 'yes', ready: () => true, send: (n) => { heard.push(n); return {} } })
   // What the inbox has for that screen, what a notification says and which buttons it has, and what
   // comes of a Yes without its words, with others, and with them.
@@ -296,6 +297,32 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   // What could make it another command does: a line more, a space more, a blank line within, where it's broken.
   const others = [['   node tools/tidy.js --all --deep', cmd[1]], ['   node  tools/tidy.js --all', cmd[1]], ['   node tools/tidy.js', '', '   --all', cmd[1]], ['   node tools/tidy.js', '   --all', cmd[1]], [cmd[0], '   rm -r plan', cmd[1]], [cmd[0], '', cmd[1]], [cmd[0], '', '', '', cmd[1]]].map((l) => prompt([' Bash command', '', ...l, '']))
   ok(new Set([first, ...others].map(id)).size === others.length + 1 && others.every((s) => !same(s)), 'and any other text in the command is another question, a space or a blank line within it too', others.map(id))
+  // Blank room is only left out where the line beside it is the agent's own. Codex ends with the command, and
+  // Antigravity CLI begins with it: there, one blank line and several are two commands, wherever they are in it.
+  const oneYes = (s) => JSON.parse(JSON.stringify(expectOf(parseScreen(s), [{ keys: ['1'] }])))
+  const agyAsks = (rows) => ['● Bash(x) (ctrl+o to expand)', '', 'Command', '─'.repeat(72), '', ...rows, '', 'Do you want to proceed?', '> 1. Yes', '  2. Yes, and always', '  3. No'].join('\r\n')
+  const doc = ['cat > a.py <<E', 'one', 'two', 'E']
+  const roomy = (at, n) => doc.flatMap((l, i) => ['  ' + l, ...Array(i === at ? n : i < doc.length - 1 ? 1 : 0).fill('')])
+  for (const [who, draw] of Object.entries({ Codex: (r) => codex(r.map((l) => l.trim())), 'Antigravity CLI': agyAsks })) {
+    const pairs = [0, 1, 2].map((at) => [draw(roomy(at, 1)), draw(roomy(at, 4))])
+    const took = pairs.map(([x, y]) => [id(x) === id(y), sameQuestion(parseScreen(y), oneYes(x)), notify.question(x)?.may, notify.question(x)?.simple?.length])
+    ok(took.every(([i, c, may, n]) => !i && !c && may && n === 2), `${who}: one blank line and four, inside its command, are two questions, wherever they are`, took)
+    ok(id(draw(roomy(-1, 1))) === id(draw([...roomy(-1, 1), '', '', ''])), `${who}: and blank lines after it are still nobody's`, [draw(roomy(-1, 1))].map(id))
+    // A notification's Yes goes by the question alone: none is typed at the other one.
+    let hit = 0
+    const why = []
+    for (const [x, y] of pairs) {
+      notify.useRuntime({ read: async () => y, input: async () => { hit++ }, fleet: async () => ({ agents: [a] }) })
+      why.push((await notify.pick('y1', { seq: 1, qid: id(x), n: notify.question(x).simple[0].n }, { all: true })).why)
+    }
+    ok(why.join() === 'changed,changed,changed' && hit === 0, `${who}: a notification's Yes for the one isn't typed at the other`, { why, hit })
+  }
+  notify.useRuntime(usual)
+  // A choice's words count as they are, on a line that looks like an agent at work too.
+  const choose = (line) => ['✻ hi', '', rule, ' Deploy', '', line, '', ' Where to?', ' ❯ 1. staging', '   2. production', ''].join('\r\n')
+  for (const [x, y] of [['✻ Delete the backups of staging… first', '✻ Delete the backups of production… first'], ['⠿ target db-prod-1 in 30s', '⠿ target db-prod-2 in 30s']].map((p) => p.map(choose))) {
+    ok(notify.question(x).simple?.length === 2 && id(x) !== id(y) && !sameQuestion(parseScreen(y), oneYes(x)), 'a choice that differs only on a line that looks like an agent at work is another one', [notify.question(x), id(y)])
+  }
   const apart = notify.question(prompt([' Bash command', '', '   npm test', ...Array(9).fill(''), '   rm -rf build', '   Run the tests', '']))
   ok(/^npm test\n{10}rm -rf build/.test(apart.whole), 'a command after many blank lines is in what its Yes needs on show', apart.whole)
 

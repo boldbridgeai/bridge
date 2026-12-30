@@ -141,7 +141,7 @@ export function question(ansi) {
   }
   // (All of it, what it's about included: two commands or two edits that end alike are two questions.
   // The same at each look, however its agent has drawn it since: steady.)
-  const id = crypto.createHash('sha256').update(steady(markOf(q), !may || !own)).digest('base64url').slice(0, 22)
+  const id = crypto.createHash('sha256').update(steady(markOf(q), q, may && !own)).digest('base64url').slice(0, 22)
   // permission: it asks to go ahead. whole: all of what it's about; without it, a permission has only
   // its No from here. brief: it shows whole in a notification too. may: its Yes needs all of it shown.
   const first = simple?.[0]?.title || ''
