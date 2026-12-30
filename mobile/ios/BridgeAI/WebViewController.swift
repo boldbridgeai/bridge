@@ -71,6 +71,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { PushCenter.shared.controller = self } // (however it opens: a tapped notification comes here)
         // Shared from another app before the app opened (the extension couldn't open it): it opens with
         // them; with no computer paired, in the phone's own tools.
         if shared.take(nil), relay == nil, BundledUI.has("tools") { return openBundled("tools") }
@@ -81,7 +82,6 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         if let name = UserDefaults.standard.string(forKey: "open"), BundledUI.has(name) { return openBundled(name) }
         #endif
         load(fragment: nil)
-        PushCenter.shared.controller = self
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .default }

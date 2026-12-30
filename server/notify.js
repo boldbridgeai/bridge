@@ -88,8 +88,11 @@ const yesNo = (label) => {
   // ("Yes, and auto-accept edits"); "Yes, proceed" doesn't.
   if (/^yes\b/i.test(l)) return /^yes(?:, proceed)?$/i.test(l) ? 'Yes' : l
   // And a No that does more than say no says so too ("No, run it without the sandbox").
-  return /^no\b/i.test(l) && !turnsDown({}, { label: l }) ? l : l.split(/[,(]/)[0].trim()
+  return /^no\b/i.test(l) && !(NO.test(l) && turnsDown({}, { label: l })) ? l : l.split(/[,(]/)[0].trim()
 }
+// The ways agents say a plain No: alone, or with what happens next, which is nothing. Any other says all of
+// its words, and isn't one here: a notification's No is pressed at a glance, on a locked phone too.
+const NO = /^no(?:,? (?:(?:and )?tell \w[\w .-]{0,30} what to do differently|keep planning|suggest changes|exit|quit|cancel|go back|not now|don['’]t (?:trust|run|allow) (?:it|this)|reject (?:it|this|this change)))?$/i
 // A plain No, which lets nothing happen: not "No sandbox", nor "Don't ask again".
 const isNo = (title) => /^(?:no|deny|cancel|reject|decline)$/i.test(String(title || '').trim())
 const arrowSteps = (q, o) => { const d = o.i - Math.max(0, q.at); return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['enter'] }] }

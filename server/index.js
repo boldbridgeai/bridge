@@ -7158,7 +7158,7 @@ app.get('/api/push/key', wrap(() => ({ publicKey: push.publicKey() })))
 app.get('/api/push/devices', wrap(() => push.devices()))
 app.get('/api/push/renew', wrap((req) => ({ renew: push.mayRenew(String(req.query.id || ''), req.headers['x-bridge-relay'] || null) })))
 // (Through a paired phone or computer: which one, so removing it stops its notifications.)
-app.post('/api/push/subscribe', wrap((req) => push.subscribe(req.body?.subscription, req.body?.label, fromHere(req), req.headers['x-bridge-relay'] || null)))
+app.post('/api/push/subscribe', wrap((req) => push.subscribe(req.body?.subscription, req.body?.label, fromHere(req), req.headers['x-bridge-relay'] || null, { auto: req.body?.auto === true })))
 app.post('/api/push/unsubscribe', wrap((req) => push.unsubscribe(req.body || {})))
 app.post('/api/push/test', wrap(() => notify.send({ kind: 'test', title: 'Bridge AI', body: 'Notifications are working.', url: '/', tag: 'test' })))
 // What a waiting agent is asking, for the desktop app's and the browser's own notifications.

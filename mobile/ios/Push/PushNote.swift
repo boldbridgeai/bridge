@@ -22,8 +22,8 @@ struct PushNote {
         tag = (m["tag"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
         silent = m["silent"] as? Bool ?? false
         buttons = (m["actions"] as? [[String: Any]] ?? []).prefix(3).compactMap { a in
-            guard let id = a["action"] as? String, let title = a["title"] as? String, !title.isEmpty, let token = a["token"] as? String, token.count <= 1000 else { return nil }
-            return Button(id: String(id.prefix(20)), title: String(title.prefix(60)), token: token, safe: a["safe"] as? Bool ?? false)
+            guard let id = a["action"] as? String, let title = a["title"] as? String, !title.isEmpty, title.count <= 60, let token = a["token"] as? String, token.count <= 1000 else { return nil }
+            return Button(id: String(id.prefix(20)), title: title, token: token, safe: a["safe"] as? Bool ?? false)
         }
     }
 

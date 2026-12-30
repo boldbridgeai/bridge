@@ -40,12 +40,16 @@ export function devices() {
 
 // device: the paired phone (or other computer) it came through (relay.js), so removing that one
 // stops its notifications too (forgetDevice); none for this computer's own browser, or Tailscale.
-export function subscribe(sub, label, here = false, device = null) {
+// auto: the app gives its new address by itself (src/pwa.js). Not for a phone you removed here: that takes
+// turning them on there again.
+export function subscribe(sub, label, here = false, device = null, { auto = false } = {}) {
   if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) throw new Error('Not a push subscription')
   // (BRIDGE_TEST_PUSH_LOCAL, tests: the notification service run on this computer.)
   if (!/^https:\/\//.test(sub.endpoint) && !(process.env.BRIDGE_TEST_PUSH_LOCAL && /^http:\/\/127\.0\.0\.1:\d+\//.test(sub.endpoint))) throw new Error('Push endpoints must be https')
   const d = state()
   const id = Buffer.from(sub.endpoint).toString('base64url').slice(-16)
+  if (auto && device && d.off?.includes(device)) throw Object.assign(new Error('Notifications were turned off for this device'), { status: 409, code: 'removed' })
+  if (d.off) d.off = d.off.filter((x) => x !== device)
   const max = Number.isInteger(sub.max) && sub.max >= 500 && sub.max <= 4000 ? sub.max : null
   // A phone app has one address at a time: a new one (Apple or Google gave it another) is instead of
   // its last, and it was turned on when that was.
@@ -71,14 +75,18 @@ export function forgetDevice(device) {
   const before = d.devices.length
   d.devices = d.devices.filter((x) => x.device !== device)
   const again = (d.again || []).filter((x) => x.device !== device)
-  if (d.devices.length !== before || again.length !== (d.again || []).length) write({ ...d, again })
+  const off = (d.off || []).filter((x) => x !== device)
+  if (d.devices.length !== before || again.length !== (d.again || []).length || off.length !== (d.off || []).length) write({ ...d, again, off })
   return { removed: before - d.devices.length }
 }
 
 export function unsubscribe({ id, endpoint }) {
   const d = state()
   const before = d.devices.length
-  d.devices = d.devices.filter((x) => x.id !== id && x.sub.endpoint !== endpoint)
+  const going = d.devices.filter((x) => x.id === id || x.sub.endpoint === endpoint)
+  d.devices = d.devices.filter((x) => !going.includes(x))
+  const off = going.filter((x) => x.sub.max && x.device).map((x) => x.device)
+  if (off.length) d.off = [...new Set([...(d.off || []), ...off])].slice(-50)
   write(d)
   return { removed: before - d.devices.length }
 }

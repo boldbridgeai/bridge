@@ -177,7 +177,8 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const button = (label) => notify.question(panel(['Bash command', '', '  npm test', ''], 'Do you want to proceed?').replace('No, and tell Claude what to do differently (esc)', label))?.simple?.at(-1)
     const go = button('No, run it without the sandbox')
     const not = button('No, and tell Claude what to do differently (esc)')
-    ok(go?.title === 'No, run it without the sandbox' && !go.no && not?.title === 'No' && not.no === true, 'nor on a notification: its button says all of it, and isn\'t a plain No', { go, not })
+    const all = button('No, delete them all instead of asking, then push the branch to main')
+    ok(all?.title?.startsWith('No, delete them all') && !all.no && go?.title === 'No, run it without the sandbox' && !go.no && not?.title === 'No' && not.no === true, 'nor on a notification: its button says all of it, and isn\'t a plain No', { go, not })
   }
   // And read from its terminal, with more over it than is read for a question: a Yes only where the start of
   // its prompt is certain, whatever the lines of a command look like, and as before in a long conversation.
