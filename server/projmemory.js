@@ -560,7 +560,7 @@ function keepNew(sc, n, edits, from) {
 }
 const bare = ({ file, scope, state, ...n }) => n // eslint-disable-line no-unused-vars
 // What keeping a proposal that changes a note would do: the note's fields it sets (set), as they are now
-// (was). ahead: the notes as others kept with it leave them, by id.
+// (was), and what then says whether it still holds (marks). ahead: the notes as others kept with it leave them, by id.
 function planned(sc, n, edits = null, ahead = new Map()) {
   const t = ahead.get(n.target) || findIn(sc, n.target, 'kept')
   const not = (why) => { fs.rmSync(n.file, { force: true }); changed(sc.scope); throw fail(why, 409) }
@@ -571,9 +571,11 @@ function planned(sc, n, edits = null, ahead = new Map()) {
   // vault's copy settles; edited further in To Keep first, if you did.)
   const ed = n.act === 'edit' ? (edits && Object.keys(edits).length ? edited(n, { title: edits.title, body: edits.body }) : n) : null
   const set = { ...(n.act === 'retire' ? { retired: today() } : n.act === 'done' ? { valid_until: today() } : by ? { replaced_by: by.id } : ed ? { title: ed.title, body: ed.body, edited: 'you' } : {}), modified: now() }
-  ahead.set(t.id, { ...t, ...set })
-  return { id: n.id, title: t.title, target: t.id, act: n.act, ...(by ? { with: { id: by.id, title: by.title } } : {}), was: Object.fromEntries(Object.keys(set).map((k) => [k, t[k] ?? null])), set, proposal: bare(n) }
+  const then = { ...t, ...set }
+  ahead.set(t.id, then)
+  return { id: n.id, title: t.title, target: t.id, act: n.act, ...(by ? { with: { id: by.id, title: by.title } } : {}), was: Object.fromEntries(Object.keys(set).map((k) => [k, t[k] ?? null])), set, ...(ed ? {} : { marks: Object.fromEntries(MARKS.map((k) => [k, then[k] ?? null])) }), proposal: bare(n) }
 }
+const MARKS = ['replaced_by', 'retired', 'valid_until']
 // And done: the note changed, the proposal gone.
 function change(sc, d) {
   const t = findIn(sc, d.target, 'kept')
@@ -620,8 +622,11 @@ function takeBack(scope, list) {
     if (!t) { if (findIn(sc, id, 'trash')) { out.there.unshift(d.title); out.stays.push(d.id) } continue }
     if (d.target) {
       const keys = Object.keys(d.set).filter((k) => k !== 'modified')
-      if (keys.every((k) => sameValue(t[k], d.set[k]))) writeNote(sc, 'kept', { ...t, ...d.was, ...(t.modified === d.set.modified ? {} : { modified: t.modified }) })
-      else if (!keys.every((k) => sameValue(t[k], d.was[k]))) { out.since.unshift(t.title); continue }
+      const still = keys.every((k) => sameValue(t[k], d.set[k]))
+      // (You said since, in another way, that it no longer holds: that's yours, and stays whole.)
+      const yours = still && !!d.marks && t.edited === 'you' && t.modified !== d.set.modified && MARKS.some((k) => !sameValue(t[k], d.marks[k]))
+      if (still && !yours) writeNote(sc, 'kept', { ...t, ...d.was, ...(t.modified === d.set.modified ? {} : { modified: t.modified }) })
+      else if (yours || !keys.every((k) => sameValue(t[k], d.was[k]))) { out.since.unshift(t.title); continue }
     } else {
       if (t.modified !== d.at) { out.since.unshift(t.title); continue }
       fs.rmSync(t.file, { force: true })

@@ -225,6 +225,14 @@ try {
     ok(single.undo && (await bin())[0]?.title === 'Send the deck to finance' && (await bin())[0].act === 'retire', 'one kept by itself is there by its name', await bin())
     await takeBack(single.undo)
     ok(!differ(files, notesNow()).length, 'and taken back', differ(files, notesNow()))
+    // Marked past its date by you, after the tidy had said it no longer holds: yours, and whole.
+    const again = await app(`/memory/review/${S}/${nid('xretire')}/keep`, {})
+    await app(`/memory/notes/${S}/${nid('deck')}`, { past: true }, 'PATCH')
+    const no = await err(() => takeBack(again.undo))
+    ok(no?.status === 409 && /changed since/.test(no.text) && field(note(nid('deck')), 'retired') && field(note(nid('deck')), 'valid_until'), 'one you marked past its date since stays so, and it says so', [no, note(nid('deck'))])
+    await app(`/memory/notes/${S}/${nid('deck')}`, { past: false, was: null }, 'PATCH')
+    await takeBack(again.undo)
+    ok(!field(note(nid('deck')), 'retired') && !(await bin()).length && note(nid('xretire'), 'proposed'), 'and once you\'ve unmarked it, the tidy\'s change waits again', [note(nid('deck')), await bin()])
   })
   await part('The nightly tidy, and changed since', async () => {
     const r = await keepAll(), id = (await bin())[0].id
