@@ -570,7 +570,7 @@ const SUITES = [
   // !forget me and a bot's activity history deleted: every file of Bridge AI's folder searched after.
   { name: 'bots-forget-busy', build: null, minutes: 11, covers: [/^server\/(frontdesk|botforget|botsessions|trace|delegate|termchat|archive|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|codex\.cjs|pane-numbers\.mjs)$/, /^test\/lib\/(bots|forget)\.mjs$/] },
   { name: 'bots-forget-copies', build: null, minutes: 9, covers: [/^server\/(frontdesk|botforget|botmemory|botcontext|pointers|trace|delegate|termchat|archive|chieftasks|trash|index)\.js$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|codex\.cjs)$/, /^test\/lib\/(bots|forget)\.mjs$/] },
-  { name: 'bots-forget-whose', build: null, covers: [/^server\/(frontdesk|botforget|botmemory|connector|connhub|trace|trash)\.js$/] },
+  { name: 'bots-forget-whose', build: null, covers: [/^server\/(frontdesk|botforget|botmemory|pointers|connector|connhub|trace|trash)\.js$/] },
   { name: 'bots-forget', build: 'dist', browser: true, covers: [/^server\/(frontdesk|botforget|botmemory|botcontext|trace|delegate|termchat|archive|trash|index)\.js$/, /^src\/components\/settings\/Bots\.jsx$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|codex\.cjs)$/, /^test\/lib\/bots\.mjs$/] },
   // Bots' changes: an edit in its own copy of the repository, a draft pull request by Bridge AI.
   { name: 'bots-changes', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(frontdesk|botchanges|bots|agents|delegate|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^src\/components\/NeedsYou\.jsx$/, /^test\/stand-ins\/(slack\.mjs|helper-claude\.cjs|gh\.cjs)$/, /^test\/lib\/bots\.mjs$/] },

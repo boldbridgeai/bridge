@@ -30,6 +30,7 @@ const store = await import('../../server/bots.js')
 const { makeTrace } = await import('../../server/trace.js')
 const { makeMemory } = await import('../../server/botmemory.js')
 const trash = await import('../../server/trash.js')
+const pointers = await import('../../server/pointers.js')
 // (As index.js has it.)
 const keepBotMemory = trash.records('botmemory', { out: ({ bot, item, copy }) => { if (!copy && d.memory.list(bot).some((x) => x.id === item.id)) d.memory.remove(bot, item.id) }, back: ({ bot, item, n }) => { d.memory.putBack(bot, item, n, { by: 'Tester' }); return { bot } }, view: (e) => ({ of: e.data.of }) })
 
@@ -138,6 +139,24 @@ try {
       t.append('run.finished', { ...at(passed, q, `C0LAUNCH:${q}.0`), helper: `h${q}`, end: 'finished', agent: 'claude', pane: `w1:p${q}`, term: 'builtin' })
       noted(passed, t, q, who, text, `C0LAUNCH:${q}.0`)
     }
+  }
+  // What Sam calls three files, noted from an answer to Sam where Dana had spoken: in Dana's words, in
+  // Sam's, and in nobody's.
+  const names = bot('Desk names', { memory: 'auto', auto: false })
+  {
+    const t = traceOf(names)
+    const files = path.join(process.env.HOME, 'files')
+    fs.mkdirSync(files, { recursive: true })
+    got(t, names, 1, DANA, 'It is in the Larkspur sheet')
+    got(t, names, 2, SAM, 'Where is the price list?')
+    const items = ['Larkspur sheet', 'price list', 'northern numbers'].map((words, i) => {
+      const file = path.join(files, `${i}.md`)
+      fs.writeFileSync(file, 'x')
+      const now = new Date().toISOString()
+      t.append('pointer.learned', { ...at(names, 2), words, pointer: `p${i + 1}`, path: file })
+      return { id: `p${i + 1}`, words, to: { kind: 'file', ref: fs.realpathSync(file) }, note: null, by: { kind: 'bot', bot: names, name: 'Desk' }, yours: false, pinned: false, bots: false, person: SAM, place: { kind: 'dm', id: 'D1', private: true }, at: now, seenAt: now, seen: 1 }
+    })
+    fs.writeFileSync(path.join(D, 'pointers.json'), JSON.stringify({ next: 4, items }))
   }
   const both = bot('Desk both', { memory: 'auto', auto: false })
   {
@@ -312,6 +331,18 @@ try {
     const [a, b, c] = kept(passed)
     ok(aside(a, DANA) && aside(b, DANA) && c.state === 'kept' && !c.doubt && /2 things I noted may be about you/.test(said), 'a note from a later answer to Sam that was given it: set aside, whether the record says which it was given or not; Omar\'s stays', [said, a, b, c])
   })
+  await part('What Sam calls things', async () => {
+    const has = () => pointers.list().map((x) => [x.words, !!x.doubt])
+    const uses = async () => (await pointers.forBot({ bot: names, folders: [path.join(process.env.HOME, 'files')], person: SAM, place: { kind: 'dm' } })).map((x) => x.words).sort()
+    const was = await uses()
+    const said = await say(names, DANA, '!forget me')
+    ok(was.length === 3 && waits(said) && JSON.stringify(has()) === '[["price list",false],["northern numbers",true]]' && (await uses()).join() === 'price list', 'a name for a file in Dana\'s own words goes, Sam\'s own stays, and one nobody had said is set aside', [was, said, has(), await uses()])
+    await pointers.remove('p3')
+    const mid = await say(names, DANA, '!forget me')
+    await trash.purge(trash.waiting('pointer')[0].id)
+    const last = await say(names, DANA, '!forget me')
+    ok(/is in Tester's Recently Deleted/.test(mid) && !/^Done/.test(mid) && /^Done: /.test(last) && !filesWith('northern numbers').length && filesWith('price list').length, 'deleted by you: it waits in Recently Deleted, then goes from the record too, and it\'s Done', [mid, last, filesWith('northern numbers')])
+  })
   await part('Two people about one note', async () => {
     const one = await say(both, DANA, '!forget me')
     d.memory.keep(both, kept(both)[0].id)
@@ -409,7 +440,7 @@ try {
     const others = await say(posts.others, DANA, '!forget me')
     ok(left('others').length === 1 && /^Done: /.test(others), 'and one that had read only Sam\'s stays', others)
   })
-  ok([chief, mk, own, noRoom, list, given, passed, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
+  ok([chief, mk, own, noRoom, list, given, passed, names, both, again, same, mineToo, binned, busy, thread, ...Object.values(ids), ...Object.values(posts)].every((id) => traceOf(id).verify?.().ok !== false), 'every record still holds')
 } catch (e) { ok(false, 'ran to its end', String(e.stack || e).slice(0, 900)) }
 await sleep(100)
 process.exit(done().fail ? 1 : 0)
