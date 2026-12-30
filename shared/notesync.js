@@ -282,6 +282,13 @@ export function relinked(text) {
   const rev = revOf(parts(body).block)
   return known && known !== rev ? mark(text, [['bridge_rev', rev]]) : text
 }
+// Nothing of yours links from it: as Bridge AI left it, with no link in your text or properties, so
+// every link in it is Bridge AI's to write again.
+export function onlyOurs(text) {
+  const { front, body } = split(text)
+  const p = parts(body)
+  return asWritten(text) && ![p.pre, p.post, ...entries(front).filter(([k]) => k == null || !OWN.has(k)).map(([, rest]) => rest)].some((x) => /\[\[|\]\(/.test(x))
+}
 export function asWritten(text) {
   const { front, body } = split(text)
   const known = front == null ? null : valueOf(front, 'bridge_rev')

@@ -23,7 +23,7 @@
 // until you move them (moveNotes, the button in Settings).
 import * as notesync from '../../shared/notesync.js'
 
-export const { layoutOf, folderFor, notePath, vaultPath } = notesync
+export const { layoutOf, folderFor, notePath, vaultPath, onlyOurs } = notesync
 export const DEFAULTS = { ...notesync.LAYOUT, minutes: 5, onStart: true, onFocus: true, pictures: true, dictations: true, dataFolder: '' }
 
 const TOKEN = /\[\[bridge-ai:(note|transcript|meeting\/[\w-]+)\]\]( ?)/g
@@ -55,7 +55,8 @@ const needed = (front, add) => {
 }
 
 // vault: list() [{ path, front }], read(path) text or null, write(path, text), exists(path),
-// rename(from, to), writeBinary(path, bytes), attachment(name, notePath) a path for a new picture,
+// rename(from, to, { quiet }) with the links to it kept (quiet: Bridge AI's own needn't be, a sync
+// writes them all again after), writeBinary(path, bytes), attachment(name, notePath) a path for a new picture,
 // busy(path) open where you're typing (left for the next sync).
 // client: list(), meeting(id), picture(id, file), day(date).
 // state: kept between syncs (data.json): seen (what was last written of each, by its mark), at (where
@@ -151,7 +152,7 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
     delete state.stay[key]
     if (to === have) return claim(key, have)
     await moving()
-    await vault.rename(have, to)
+    await vault.rename(have, to, { quiet: move })
     index.set(key, to)
     state.at[key] = to
     out.moved++

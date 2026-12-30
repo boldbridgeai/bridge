@@ -7,7 +7,7 @@
 // on 127.0.0.1, through Node. Your phone gets the notes through the vault's own sync.
 import { Plugin, Notice, PluginSettingTab, Setting, TFile, TFolder, FileSystemAdapter, AbstractInputSuggest, normalizePath } from 'obsidian'
 import fs from 'fs'
-import { sync, take, moveNotes, layoutOf, folderFor, notePath, vaultPath, DEFAULTS } from './engine.js'
+import { sync, take, moveNotes, layoutOf, folderFor, notePath, vaultPath, onlyOurs, DEFAULTS } from './engine.js'
 import { client, DATA } from './client.js'
 
 const DAY = 864e5
@@ -83,12 +83,30 @@ export default class BridgeAISync extends Plugin {
         if (d && !(vault.getAbstractFileByPath(d) instanceof TFolder)) await vault.createFolder(d).catch(() => {})
       }
     }
+    // The notes something of yours links to (another note, a canvas, your text in one of Bridge AI's),
+    // as they are before a move: Obsidian moves those, and says so for each; the rest move quietly.
+    let linked = null
+    const yours = async () => {
+      const out = new Set()
+      for (const [src, to] of Object.entries(metadataCache.resolvedLinks)) {
+        const f = file(src)
+        const ours = f && String(metadataCache.getFileCache(f)?.frontmatter?.source) === 'bridge-ai' && onlyOurs(await vault.cachedRead(f))
+        if (!ours) for (const p of Object.keys(to)) out.add(p)
+      }
+      return out
+    }
     return {
       list: async () => vault.getMarkdownFiles().map((f) => ({ path: f.path, front: metadataCache.getFileCache(f)?.frontmatter || null })).filter((n) => n.front && String(n.front.source) === 'bridge-ai'),
       read: async (p) => { const f = file(p); return f ? vault.read(f) : null },
       write: async (p, text) => { const f = file(p); if (f) await vault.process(f, () => text); else { await folder(p); await vault.create(normalizePath(p), text) } },
       exists: async (p) => !!vault.getAbstractFileByPath(normalizePath(p)) || vault.adapter.exists(normalizePath(p)),
-      rename: async (from, to) => { const f = file(from); if (!f) return; await folder(to); await fileManager.renameFile(f, normalizePath(to)) },
+      rename: async (from, to, { quiet = false } = {}) => {
+        const f = file(from)
+        if (!f) return
+        if (quiet) linked ||= await yours()
+        await folder(to)
+        if (quiet && !linked.has(f.path)) await vault.rename(f, normalizePath(to)); else await fileManager.renameFile(f, normalizePath(to))
+      },
       writeBinary: async (p, bytes) => {
         const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
         const f = file(p)
