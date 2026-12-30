@@ -251,10 +251,11 @@ function asksNothing(kind, s, why, mine = null) {
 // answered by it, so the Enter goes only while nothing has come from it since, as its terminal has it
 // (runtime/builtin.js press); else it's looked at again. When it went. (What's left: a question drawn in the
 // moment the Enter is on its way through the terminal, which nothing on this side can see. Through herdr,
-// which has no such Enter, the time since the look too.)
+// which has no such Enter, the time since the look too.) One that never stops printing: held, where its box can
+// be read; else (anyway) it gets the Enter on the last look, which showed no question.
 const PRESS_MS = 3000 // for a moment with nothing new on its screen
 const ECHO_MS = 1000 // for what was pasted to be drawn
-async function enterOn(rt, paneId, free, lines = 60) {
+async function enterOn(rt, paneId, free, { lines = 60, anyway = false } = {}) {
   if (!rt.press) {
     while (!(await free(await rt.read(paneId, lines).catch(() => null)))) await sleep(100)
     const entered = Date.now()
@@ -267,7 +268,12 @@ async function enterOn(rt, paneId, free, lines = 60) {
     const entered = Date.now()
     if (await rt.press(paneId, got)) return entered
     until ||= entered + PRESS_MS
-    if (Date.now() > until) throw new NotAtPrompt('its screen keeps changing')
+    if (Date.now() > until) {
+      if (!anyway) throw new NotAtPrompt('its screen keeps changing')
+      await rt.input(paneId, [{ keys: ['enter'] }])
+      return entered
+    }
+    await sleep(5)
   }
 }
 const GONE = new Error('It isn\'t in the box any more')
@@ -341,7 +347,7 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
     const r = await rt.prompt(paneId, text, { ...how, enter: !!rt.pressesEnter?.(paneId) }).catch((e) => { throw e.code === 'agent_blocked' ? new NotAtPrompt(WAITS) : e })
     if (!r?.entered) {
       await sleep(how.enterAfter ?? 120)
-      try { entered = await enterOn(rt, paneId, (s) => asksNothing(agent?.kind, s, 'a question came up for your answer', text) != null) } catch (e) { over.set(paneId, { text, agent }); throw e }
+      try { entered = await enterOn(rt, paneId, (s) => asksNothing(agent?.kind, s, 'a question came up for your answer', text) != null, { anyway: true }) } catch (e) { over.set(paneId, { text, agent }); throw e }
     }
     if (tell) told(paneId, text, agent, entered)
     return { ok: true }
@@ -371,7 +377,7 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
       if (has || (has === '' && Date.now() - at > ECHO_MS)) return true
       if (Date.now() - since > 2000) throw new NotAtPrompt('its input box isn\'t showing')
       return false
-    }, 40)
+    }, { lines: 40 })
   }
   for (let again = false; ; again = true) {
     // Gone: the box empty, or covered a while by what the message opened (a command's panel; a
@@ -385,7 +391,7 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
     if (!left) { if (tell) told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
     // (Once more only while it's still there: what may have come up over it since isn't answered by it.)
-    await enterOn(rt, paneId, (s) => { if (s != null && read(s)) return true; throw GONE }, 40).catch((e) => { if (e !== GONE) throw e.code === 'not_at_prompt' ? new NotTaken(name, true) : e })
+    await enterOn(rt, paneId, (s) => { if (s != null && read(s)) return true; throw GONE }, { lines: 40 }).catch((e) => { if (e !== GONE) throw e.code === 'not_at_prompt' ? new NotTaken(name, true) : e })
   }
 }
 

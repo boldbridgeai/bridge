@@ -265,6 +265,9 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
   }
   ok(!bad.length, 'a question drawn after the last look, before the Enter, gets no Enter: every agent', bad)
   ok(!slow.length, 'and anything else drawn then only has it looked at again: the message goes in, once', slow)
+  // One that never stops drawing: a box that can't be read isn't a reason to hold it.
+  const never = await Promise.all(KINDS.filter((k) => !readsBox(k)).map(async (kind) => { const c = await pressed(kind, { shift: () => 'tick' }); return c.r === 'sent' && once(c.t, 'yes, remove it') ? null : [kind, c.r, c.t.got] }))
+  ok(never.length >= 17 && !never.some(Boolean), 'one that never stops drawing gets the message too, once: every agent whose box can\'t be read', never.filter(Boolean))
 }
 
 // ---------- a server, with agents that ask ----------
