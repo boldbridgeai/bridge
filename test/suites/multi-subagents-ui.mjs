@@ -40,7 +40,8 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const win = (ctx) => asWindow(ctx, kit.windowSecret)
 const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, HOME: kit.home, GIT_CONFIG_NOSYSTEM: '1' } }); return (r.stdout || '').trim() }
-const [gitMajor, gitMinor] = (git(kit.home, '--version').match(/(\d+)\.(\d+)/) || []).slice(1).map(Number), MERGES = gitMajor > 2 || gitMinor >= 40
+// (The app's git, which it looks for in the system's folders: on a Mac with Homebrew's too, not the one this test runs.)
+const [gitMajor, gitMinor] = (String(spawnSync('git', ['--version'], { encoding: 'utf8', env: { PATH: [kit.bin, '/usr/bin', '/bin'].join(path.delimiter) } }).stdout).match(/(\d+)\.(\d+)/) || []).slice(1).map(Number), MERGES = gitMajor > 2 || (gitMajor === 2 && gitMinor >= 40)
 const tryApi = (p, body, method) => kit.api(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
 const tryApp = (p, body, method) => kit.app(p, body, method).catch((e) => ({ error: e.message, code: e.j?.code, status: e.status }))
 const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
