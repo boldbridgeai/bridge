@@ -17,12 +17,14 @@ import { Advanced, More } from './Advanced.jsx'
 // Preview is off). Under Advanced: answer buttons, your phone while you're at the computer, and the
 // agents you muted.
 export default function Notifications() {
+  const [n, setN] = useState(0) // (up by one as either changes: this device, and the list with it in, agree)
+  const changed = () => setN((x) => x + 1)
   return (
     <div className="st-sections">
-      <ThisDevice />
+      <ThisDevice n={n} changed={changed} />
       <WhatToSend />
       <Sounds />
-      <Devices />
+      <Devices n={n} changed={changed} />
       <ScreenNotify />
     </div>
   )
@@ -51,7 +53,7 @@ function Sounds() {
   )
 }
 
-function ThisDevice() {
+function ThisDevice({ n, changed }) {
   const support = pushSupport()
   // A phone showing one of your other computers, reached through the computer it paired
   // with: its notifications come from that one, which passes on what needs you on this one too (one
@@ -60,11 +62,11 @@ function ThisDevice() {
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
-  useEffect(() => { pushState().then(setSt).catch(() => setSt({ on: false })) }, [])
+  useEffect(() => { pushState().then(setSt).catch(() => setSt({ on: false })) }, [n])
   const run = async (fn, ok) => {
     setBusy(true); setMsg(null)
     try { await fn(); setSt(await pushState()); if (ok) setMsg({ ok }) } catch (e) { setMsg({ error: e.message }) }
-    setBusy(false)
+    setBusy(false); changed()
   }
   const test = () => run(() => api('/push/test', { method: 'POST' }), t('Sent. It shows up in a few seconds (not while Bridge AI is in front).'))
 
@@ -172,13 +174,13 @@ function WhatToSend() {
   )
 }
 
-function Devices() {
+function Devices({ n, changed }) {
   const [list, setList] = useState(null)
   const [err, setErr] = useState(null) // why Remove didn't take
   const load = () => api('/push/devices').then(setList).catch(() => setList([]))
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [n])
   if (!list?.length) return null
-  const remove = async (id) => { setErr(null); await api('/push/unsubscribe', { method: 'POST', body: { id } }).catch((e) => setErr(e.message)); load() }
+  const remove = async (id) => { setErr(null); await api('/push/unsubscribe', { method: 'POST', body: { id } }).catch((e) => setErr(e.message)); changed() }
   return (
     <section className="st-sec" data-setting="notify-devices">
       <h4>{t('Devices getting notifications')}</h4>

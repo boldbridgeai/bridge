@@ -42,7 +42,8 @@ export function devices() {
 // stops its notifications too (forgetDevice); none for this computer's own browser, or Tailscale.
 export function subscribe(sub, label, here = false, device = null) {
   if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) throw new Error('Not a push subscription')
-  if (!/^https:\/\//.test(sub.endpoint)) throw new Error('Push endpoints must be https')
+  // (BRIDGE_TEST_PUSH_LOCAL, tests: the notification service run on this computer.)
+  if (!/^https:\/\//.test(sub.endpoint) && !(process.env.BRIDGE_TEST_PUSH_LOCAL && /^http:\/\/127\.0\.0\.1:\d+\//.test(sub.endpoint))) throw new Error('Push endpoints must be https')
   const d = state()
   const id = Buffer.from(sub.endpoint).toString('base64url').slice(-16)
   const max = Number.isInteger(sub.max) && sub.max >= 500 && sub.max <= 4000 ? sub.max : null

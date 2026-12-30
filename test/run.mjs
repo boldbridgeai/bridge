@@ -638,6 +638,8 @@ const SUITES = [
   { name: 'relay-pagecheck', build: null, covers: [/^server\/(relaycheck|relay)\.js$/, /^relay\/(build|worker)\.js$/, /^relay\/web\//] },
   { name: 'android-key', build: null, covers: [/^scripts\/(android-key\.sh|release\.js)$/, /^\.github\/workflows\/(android|android-apk|release|test)\.yml$/, /^mobile\/android\/(PLAY\.md|play\/)/, /^src\/components\/settings\/Relay\.jsx$/] },
   { name: 'site', build: null, browser: true, covers: [/^site\//, /^\.github\/workflows\/android\.yml$/, /^README\.md$/] },
+  { name: 'ios-push', build: null, covers: [/^mobile\/ios\//, /^push\/(worker\.js|wrangler\.toml)$/, /^relay\/(worker\.js|web\/link\.js)$/, /^server\/(webpush|relay)\.js$/, /^src\/pwa\.js$/, /^test\/fixtures\/push-/] },
+  { name: 'app-push', build: 'dist', browser: true, covers: [/^src\/(pwa|main|download)\.jsx?$/, /^src\/components\/settings\/Notifications\.jsx$/, /^relay\/web\/shell\.js$/, /^server\/(push|notify)\.js$/] },
   { name: 'push-service', build: null, covers: [/^push\//, /^server\/(push|webpush)\.js$/, /^test\/fixtures\/push-vectors\.json$/] },
   { name: 'counts-server', build: null, covers: [/^counts\//, /^shared\/(telemetry-schema\.json|crashreport\.js|private\.js|problemreport\.js|failures\.js|appmap\.json)$/, /^scripts\/appmap\.mjs$/, /^server\/(counts|crashes)\.js$/, /^PRIVACY\.md$/, /^src\/components\/settings\/UsageCounts\.jsx$/] },
   { name: 'relay-hosted', build: null, covers: [/^relay\/(worker|build)\.js$/, /^relay\/(HOSTED\.md|wrangler\.hosted\.toml)$/, /^server\/(hosted|account)\.js$/, /^(PRIVACY|TERMS)\.md$/] },
