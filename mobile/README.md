@@ -260,7 +260,9 @@ have it).
   Talk's is, never by the Watch or a cloud. Answers are read in the Watch's own voice (Read Answers Aloud).
 - What the Chief of Staff is about to send is said first, with Stop, and goes three seconds after it has
   been heard. Not read aloud, or cut short, it waits for Send Now.
-- A permission's Yes is only under all of what it's for; without it, there's No, and the iPhone.
+- A permission's Yes is only under all of what it's for; without it, there's No, and the iPhone. A page
+  stays on the question it was opened at. A Yes, and what the Chief of Staff sends, need the watch to know
+  it's you: unlocked, and on your wrist since. A watch with no passcode can look, talk and say No.
 - `npm test -- ios-watch` runs the Watch's and the iPhone's own code on a Mac, against a real relay and
   Bridge AI. In the Simulator, pair a Watch simulator with an iPhone one
   (`xcrun simctl pair <watch> <iphone>`), and launch a debug build of the Watch app with `-hear <file.m4a>`

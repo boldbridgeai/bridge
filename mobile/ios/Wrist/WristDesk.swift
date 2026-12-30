@@ -16,6 +16,10 @@ final class WristDesk {
     func told(_ ask: WristAsk, _ sound: Data) async -> WristTold {
         let paired = computers().filter { $0["relay"] is String && $0["pairing"] is [String: Any] }
         let last = last()
+        // (One the phone has let go of since: only a look falls to another, never what was said or pressed.)
+        if let to = ask.relay, ask.what != .look, !paired.contains(where: { $0["relay"] as? String == to }) {
+            return WristTold(error: "Your iPhone isn't paired with that computer any more. Open Bridge AI on it.", code: "no-computer")
+        }
         guard let c = paired.first(where: { $0["relay"] as? String == ask.relay }) ?? paired.first(where: { $0["relay"] as? String == last }) ?? paired.first,
               let relay = c["relay"] as? String, let pairing = c["pairing"] as? [String: Any] else {
             return WristTold(error: "Open Bridge AI on your iPhone and pair it with your computer first.", code: "no-computer")
@@ -70,6 +74,7 @@ final class WristDesk {
             return WristTold(error: r.said ?? "\(here.name) couldn't do that.", code: r.code)
         } catch let f as ComputerLink.Failure {
             switch f {
+            case .unsure: return WristTold(error: "The connection dropped, so it may or may not have been answered.", code: "unsure")
             case .offline: return WristTold(error: "\(here.name) is offline.", code: "offline")
             case .refused, .notPaired: return WristTold(error: "Your iPhone isn't paired with \(here.name) any more. Open Bridge AI on it.", code: "no-computer")
             default: return WristTold(error: "Couldn't reach \(here.name). Try again.", code: "offline")

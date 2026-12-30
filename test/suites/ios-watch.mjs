@@ -34,6 +34,9 @@ ok(/excludes: \[Look\.swift, WristDesk\.swift\]/.test(target('Watch')) && !/path
 const desk = code(IOS, 'Wrist', 'WristDesk.swift')
 const asked = [...desk.matchAll(/at\("(GET|POST)", "([^"]+)"/g)].map((m) => `${m[1]} ${m[2].replace(/\\\(.*?\)+/g, '…').split('?')[0]}`)
 ok([...new Set(asked)].sort().join() === ['GET /api/agent-map', 'GET /api/needs-you', 'GET /api/talk', 'POST /api/talk', 'POST /api/talk/sends/…', 'POST /api/transcribe', 'POST …/api/needs-you/answer'].sort().join() && !/ask\.(path|url|method)/.test(desk), 'the iPhone does a fixed list of things for it, at addresses the Watch never names', asked)
+const page = code(IOS, 'Watch', 'WatchApp.swift')
+const its = code(IOS, 'Watch', 'Desk.swift')
+ok(/n\.qid != qid/.test(page) && /guard a\.no \|\| await wearer/.test(its) && /what == "now" \|\| what == "said", !\(await wearer/.test(its) && /deviceOwnerAuthenticationWithWristDetection/.test(its), 'a page stays on the question it was opened at, and a Yes or a send needs the watch to know it\'s you')
 ok(!/speechRecognizer|SFSpeech|DictationTranscriber|presentTextInput/i.test(watch), 'what you say is never turned into words by the watch or a cloud: only on your computer')
 
 const swiftc = IS_MAC ? spawnSync('xcrun', ['--find', 'swiftc'], { encoding: 'utf8' }) : null
@@ -164,6 +167,11 @@ try {
   const o2 = await c2
   ok(o2.status === 0 && o2.ms >= 2800 && /billing test/.test(await queued()), 'heard to its end and not stopped: it goes three seconds later', o2)
   ok((await ask({ what: 'send', id: 'x', act: 'delete' })).error && (await ask({ what: 'send', id: '../../api/x', act: 'stop' })).error, 'nothing else can be done to one, nor to an address made up', null)
+
+  // For a computer the iPhone has let go of since: nothing said or pressed goes to another.
+  const other = await ask({ what: 'talk', text: 'Deploy it', cid: 'c9', relay: 'https://gone.example.com' })
+  const seen = await ask({ what: 'look', relay: 'https://gone.example.com' })
+  ok(other.code === 'no-computer' && !other.turn && seen.computer?.name === 'Studio', 'words for a computer the iPhone has let go of go to no other one', { other, seen: seen.computer })
 
   // An answer to what needs you.
   const answers = () => { try { return fs.readFileSync(path.join(kit.home, 'claude-answers.log'), 'utf8').trim().split('\n').filter(Boolean) } catch { return [] } }

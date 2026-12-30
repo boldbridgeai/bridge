@@ -1467,6 +1467,19 @@ through a small service of Bold Bridge's, `push.boldbridge.ai`, which hands it t
 - **Turn off**, or remove the phone in Settings on the computer, and it stops: the computer drops the
   address, and the phone its keys.
 
+## Bridge AI on Apple Watch
+
+The Watch app comes with the iPhone app and asks it for everything, over Apple's own encrypted connection
+between your Watch and iPhone. Nothing of it goes to Bold Bridge.
+
+- **Your voice** is recorded only while it says Listening. The sound goes through your iPhone to your
+  computer, encrypted all the way, and becomes words there, as when you talk on the phone. It's deleted
+  from the Watch and the iPhone then. Apple's dictation isn't used.
+- **What it shows** (what needs you, who's working, your Chief of Staff's answer) comes from your computer
+  and isn't kept on the Watch. It remembers which computer you chose, and whether to read answers aloud.
+- **What you say to your Chief of Staff** goes on from your computer to its AI provider, as from the phone,
+  and only once you've allowed that provider on the phone.
+
 ## Notifications from the Home Screen page
 
 If you add the relay's page to your Home Screen and turn on notifications, your computer sends them

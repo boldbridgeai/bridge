@@ -2956,7 +2956,7 @@ app.get('/api/talk', wrap(async (req) => {
   const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
   if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at })
   // (ear=<language>: its finished sentences so far, for a device with no page to work them out, the Watch.)
-  if (out.answer && req.query.ear) { const s = spoken(out.answer.texts.join('\n\n'), { done: mate.status !== 'working', lang: String(req.query.ear).slice(0, 10) }); out.answer.say = s.say.map((x) => x.text); out.answer.left = !!s.left }
+  if (out.answer && req.query.ear) { const s = spoken(out.answer.texts.join('\n\n').replace(/[^\S\n]{3,}/g, ' ').replace(/\n{3,}/g, '\n\n'), { done: mate.status !== 'working', lang: String(req.query.ear).slice(0, 10) }); out.answer.say = s.say.map((x) => x.text); out.answer.left = !!s.left }
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))

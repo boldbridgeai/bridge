@@ -49,7 +49,7 @@ struct Talking: View {
                 default: EmptyView()
                 }
                 if !desk.answer.isEmpty {
-                    Text(.init(desk.answer)).font(.body)
+                    Text(Self.plain(desk.answer)).font(.body)
                     if desk.stage == .answering { Wait(text: desk.doing ?? "Still going") }
                 }
                 ForEach(desk.sends) { s in
@@ -74,6 +74,12 @@ struct Talking: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
         }
+    }
+    // Its bold and code as they read, and no link to tap: an agent may have written it.
+    private static func plain(_ s: String) -> AttributedString {
+        guard var a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(s) }
+        for r in a.runs.filter({ $0.link != nil }).map(\.range) { a[r].link = nil }
+        return a
     }
     private var done: Bool { if case .failed = desk.stage { return true }; return desk.stage == .answered }
 }

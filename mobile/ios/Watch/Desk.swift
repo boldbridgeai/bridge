@@ -1,10 +1,11 @@
+import LocalAuthentication
 import SwiftUI
 import WatchKit
 
 // What the watch shows, and one question to the Chief of Staff at a time.
 @MainActor
 final class Desk: ObservableObject {
-    enum Place: Hashable { case talk, need(String) }
+    enum Place: Hashable { case talk, need(String, String?) }
     enum Stage: Equatable { case listening, hearing, asking, answering, answered, failed(String) }
 
     @Published var path: [Place] = []
@@ -60,9 +61,18 @@ final class Desk: ObservableObject {
         computer = computers?.first { $0.relay == to }
         look()
     }
+    // Whether it's you wearing it: at once, with nothing to do, while the watch has been on your wrist since
+    // its passcode was entered; else it asks for that. A watch with no passcode can't tell, so what lets
+    // something happen (a Yes, what the Chief of Staff sends) isn't done from it.
+    private func wearer(_ why: String) async -> Bool {
+        await withCheckedContinuation { c in LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithWristDetection, localizedReason: why) { ok, _ in c.resume(returning: ok) } }
+    }
+    private static let passcode = "Your watch couldn't tell it's you. Set a passcode on it (Settings, Passcode), or do this on your iPhone."
+
     // What was answered, or nil (answerProblem says why).
     func answer(_ n: WristTold.Need, _ a: WristTold.Answer) async -> String? {
         answerProblem = nil
+        guard a.no || await wearer("Answer \(a.title)") else { answerProblem = Self.passcode; return nil }
         do {
             let t = try await Phone.shared.ask(WristAsk(what: .answer, relay: computer?.relay, id: n.id, qid: n.qid, n: a.n))
             if let e = t.error { await lookNow(); answerProblem = e; return nil }
@@ -153,6 +163,8 @@ final class Desk: ObservableObject {
         }
     }
     func act(_ s: WristTold.Send, _ what: String) async {
+        var what = what
+        if what == "now" || what == "said", !(await wearer("Send to \(s.to)")) { note = Self.passcode; if what == "now" { return }; what = "ask" }
         let t = try? await Phone.shared.ask(WristAsk(what: .send, relay: computer?.relay ?? relay, id: s.id, act: what))
         if let e = t?.error { if what == "stop" || what == "now" { note = e } } else if let left = t?.sends { sends = left }
         if what == "stop", t?.error == nil { note = "Stopped. Nothing was sent to \(s.to)."; WKInterfaceDevice.current().play(.success) }

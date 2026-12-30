@@ -45,7 +45,7 @@ struct Home: View {
                 if let needs = desk.needs, !needs.isEmpty {
                     Section("Needs You") {
                         ForEach(needs) { n in
-                            NavigationLink(value: Desk.Place.need(n.id)) { Row(name: n.name, line: n.text.isEmpty ? Self.kind(n) : n.text, where: [n.project, n.device]) }
+                            NavigationLink(value: Desk.Place.need(n.id, n.qid)) { Row(name: n.name, line: n.text.isEmpty ? Self.kind(n) : n.text, where: [n.project, n.device]) }
                         }
                     }
                 }
@@ -72,7 +72,7 @@ struct Home: View {
             .navigationDestination(for: Desk.Place.self) { place in
                 switch place {
                 case .talk: Talking()
-                case .need(let id): NeedPage(id: id)
+                case .need(let id, let qid): NeedPage(id: id, qid: qid)
                 }
             }
         }
@@ -118,9 +118,11 @@ struct Problem: View {
 }
 
 // One thing that needs you: all of what it asks, then its answers, so a Yes is only ever under all of it.
+// It stays on the question it was opened at: another in its place is never swapped in under your finger.
 struct NeedPage: View {
     @EnvironmentObject private var desk: Desk
     let id: String
+    let qid: String?
     @State private var busy: String?
     @State private var over: String?
 
@@ -128,6 +130,12 @@ struct NeedPage: View {
         ScrollView {
             if let over {
                 VStack(spacing: 8) { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green); Text(over).font(.headline).multilineTextAlignment(.center) }.padding(.top, 24)
+            } else if let n = desk.needs?.first(where: { $0.id == id }), n.qid != qid {
+                VStack(spacing: 10) {
+                    Text("\(n.name) is asking something else now.").font(.headline).multilineTextAlignment(.center)
+                    Button("See It") { desk.path = [.need(n.id, n.qid)] }.buttonStyle(.borderedProminent)
+                }
+                .padding(.top, 16)
             } else if let n = desk.needs?.first(where: { $0.id == id }) {
                 VStack(alignment: .leading, spacing: 10) {
                     Row(name: n.name, line: nil, where: [n.project, n.device])
