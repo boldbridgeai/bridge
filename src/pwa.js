@@ -14,15 +14,27 @@ export function registerServiceWorker() {
   if (!import.meta.env.PROD || inDesktopApp() || embedded || !('serviceWorker' in navigator) || !window.isSecureContext) return
   navigator.serviceWorker.register('/sw.js').catch(() => {})
   // A tapped notification while the app is open: go where it points.
-  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open') openLink(e.data.url) })
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open') openWhenReady(e.data.url) })
 }
 
 // The phone apps: a notification tapped there, at what it's about (the relay page says where:
 // bridgeOpenLink), and this phone's address for them, kept current.
 export function heedApp() {
   if (embedded || (!iosApp && !androidApp)) return
-  window.addEventListener('bridge-open-link', (e) => { if (/^\/(?:\?[^#]*)?$/.test(e.detail?.url || '')) openLink(e.detail.url) })
+  window.addEventListener('bridge-open-link', (e) => { if (/^\/(?:\?[^#]*)?$/.test(e.detail?.url || '')) openWhenReady(e.detail.url) })
   keepPush()
+}
+
+// A tap can come while Bridge AI is still opening, with nothing there yet to go to it: it waits until
+// the agents have loaded (App.jsx calls openFirst then), and goes before this page's own address.
+let ready = false
+let tapped = null
+function openWhenReady(url) { if (ready) openLink(url); else tapped = url }
+export function openFirst() {
+  ready = true
+  const url = tapped
+  tapped = null
+  openLink(url || undefined)
 }
 
 // "@screen " at the start of an agent's message box (as ScreenUse.jsx screenDraft does), before the

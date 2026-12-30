@@ -722,18 +722,26 @@ function activity(agents, view) {
   if (state.ended) lock.agents.clear() // the next one starts a new card
 }
 
+// Bridge AI's window once it has loaded, to be told something: not the blank one before it, nor one
+// still loading, which hear nothing. Until then what's to be told waits for it (showApp, and its onload).
+const upWindow = () => {
+  try {
+    const w = appShown && $('app').contentWindow
+    return w && w.location.href !== 'about:blank' && w.document.readyState === 'complete' ? w : null
+  } catch { return null }
+}
 // The lock screen card was tapped: show that agent.
 let openOnLoad = null
 let talkOnLoad = false
 window.bridgeOpenAgent = (paneId) => {
-  const w = appShown && $('app').contentWindow
-  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
   else openOnLoad = paneId
 }
 // Talk, listening at once (bridgeai://talk: a widget, the lock screen, a shortcut).
 window.bridgeOpenTalk = () => {
-  const w = appShown && $('app').contentWindow
-  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-talk'))
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-talk'))
   else talkOnLoad = true
 }
 
@@ -742,9 +750,18 @@ window.bridgeOpenTalk = () => {
 let linkOnLoad = null
 window.bridgeOpenLink = (url) => {
   if (typeof url !== 'string' || !/^\/(?:\?[^#]*)?$/.test(url)) return
-  const w = appShown && $('app').contentWindow
-  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-link', { detail: { url } }))
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-link', { detail: { url } }))
   else linkOnLoad = url
+}
+// Said while Bridge AI was loading, after it was sent to its address.
+function sayLate() {
+  const [link, agent, talk] = [linkOnLoad, openOnLoad, talkOnLoad]
+  linkOnLoad = openOnLoad = null
+  talkOnLoad = false
+  if (link) window.bridgeOpenLink(link)
+  else if (agent) window.bridgeOpenAgent(agent)
+  else if (talk) window.bridgeOpenTalk()
 }
 // One of its buttons, on Android, where this phone's key for your computer is this page's (the iPhone
 // app has it, and answers by itself). Its token goes to the computer, which types the answer if the
@@ -1999,6 +2016,7 @@ function showApp() {
   // Match the app's background and bar colour around it (the notch and the Home indicator area).
   f.onload = () => {
     if (appShown && n === shown && frameSrc && frameBlank(f)) { recoverFrame(n); return }
+    if (upWindow()) sayLate()
     // (Bridge AI there takes what you shared, or this says it can't.)
     sharedHeard = false
     if (shared) watchShared()

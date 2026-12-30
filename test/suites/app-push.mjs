@@ -172,6 +172,25 @@ try {
   await i.phone.reload({ waitUntil: 'commit' })
   await until(() => i.phone.evaluate((u) => { if (typeof window.bridgeOpenLink !== 'function') return false; window.bridgeOpenLink(u); return true }, url).catch(() => false), 10000, 20)
   ok(!!(await until(() => i.f(), 20000, 100)) && !!(await at(i)), 'and with the app closed, as it opens')
+  // The iPhone app says it once this page has loaded, which can be at any moment of Bridge AI's own
+  // loading: sent to its address with the blank page still there, loading, and loaded with no agents yet.
+  // (It opens in Settings, where it was last, so only the tap can bring the question up.)
+  for (const [when, words] of [['blank', 'before Bridge AI has begun to load'], ['loading', 'while it loads'], ['complete', 'the moment it has loaded, before its agents have']]) {
+    await i.settings()
+    await i.phone.addInitScript(([w, u]) => {
+      if (window.top !== window || sessionStorage.getItem('tap-tried') === w) return
+      const look = () => {
+        const f = document.getElementById('app')
+        let now = null
+        try { now = !f || f.hidden ? null : f.contentWindow.location.href === 'about:blank' ? 'blank' : f.contentDocument.readyState === 'complete' ? 'complete' : 'loading' } catch { /* not there yet */ }
+        if (now === w && window.bridgeOpenLink) { sessionStorage.setItem('tap-tried', w); window.bridgeOpenLink(u) } else setTimeout(look, 0)
+      }
+      look()
+    }, [when, url])
+    await i.phone.reload({ waitUntil: 'commit' })
+    const went = await at(i)
+    ok(!!went && await i.phone.evaluate(() => sessionStorage.getItem('tap-tried')) === when, `and ${words}`, await i.phone.evaluate(() => sessionStorage.getItem('tap-tried')))
+  }
   ok(!i.errors.length, 'with no errors on the page', i.errors)
   await i.ctx.close()
 

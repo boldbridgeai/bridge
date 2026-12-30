@@ -1470,7 +1470,8 @@ through a small service of Bold Bridge's, `push.boldbridge.ai`, which hands it t
   and the app asks Google to delete the address.
 - **Turn off**, or remove the phone in Settings on the computer, and it stops: the computer drops the
   address, and the phone its keys. **Forget a computer on the phone** and its key goes at once, so the phone
-  can't read what it still sends: Android shows nothing, and an iPhone, which can't hold a message back,
+  can't read what it still sends: Android shows nothing (unless it has lost the key this phone's own keys are
+  sealed with, when it says "Open Bridge AI to see what's new"), and an iPhone, which can't hold a message back,
   shows only "Open Bridge AI to see what's new", without a sound. The iPhone also tells that computer to
   stop, if it's on.
 

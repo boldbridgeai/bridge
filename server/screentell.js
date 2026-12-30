@@ -74,7 +74,7 @@ export function makeTell({ remote, notify, machines, relay, pushDevices = () => 
               : { title: `${computer}'s screen is being viewed`, body: `From ${who}${ev.control ? ', who may control it too' : ''}. ${not}` }
     // (Given at that computer itself, there's no device to block.)
     const actions = [
-      notify.button(kind, { ...args, k: 'stop' }, { action: 'stop', title: ev.what === 'ask' ? 'Deny' : 'Stop', ...(ev.what === 'ask' ? { safe: true } : {}) }),
+      notify.button(kind, { ...args, k: 'stop' }, { action: 'stop', title: ev.what === 'ask' ? 'Deny' : 'Stop', safe: true }),
       ...(ev.what === 'agent' && ev.here ? [] : [notify.button(kind, { ...args, k: 'block' }, { action: 'block', title: 'Block This Device' })]),
     ]
     return { kind: 'screen', ...n, url: '/', tag: `screen-${ev.id}`, actions }
