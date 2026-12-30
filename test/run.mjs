@@ -624,7 +624,9 @@ const SUITES = [
   // drive, full and incremental, the last N kept, on a schedule (its clock moved on), a full disk and
   // the drive unplugged; restored onto a fresh kit, never over what's newer there.
   { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^test\/lib\/disks\.mjs$/, /^server\/(disks|backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
-  { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|voicesound|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/sherpa\.cjs$/] },
+  { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|voicesound|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/(phonon\.mjs|sherpa\.cjs)$/] },
+  // The voice that sounds like a person: its real program loading, what it's given, its sound as it's made, and moving to it.
+  { name: 'voice-human', build: 'dist', browser: true, minutes: 4, covers: [/^src\/voice\/(speak|player|exchange|SpokenAnswers|BetterVoice|SampleButton|samples\/.*)/, /^shared\/talk\/ear\.js$/, /^server\/(voicespeak|voicesound|tts-worker|speech|index)\.js$/, /^test\/stand-ins\/(phonon\.mjs|sherpa\.cjs)$/, /^package(-lock)?\.json$/] },
   // A conversation with the Chief of Staff: someone talking and the voice made in code, no model.
   { name: 'talk-converse', build: 'dist', browser: true, alone: true, minutes: 40, covers: [/^src\/voice\//, /^src\/audio\//, /^src\/dictation\/controller\.js$/, /^server\/(talk|talkquick|index)\.js$/, /^src\/App\.jsx$/, /^test\/stand-ins\/(helper|talk)-claude\.cjs$/, /^test\/lib\/talksound\.mjs$/] },
   // Talk to Chief of Staff: the snapshot and held sends (server/talk.js), the card, the key, the

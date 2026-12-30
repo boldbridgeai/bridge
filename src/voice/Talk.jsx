@@ -8,6 +8,7 @@ import { micLevel } from './converse.js'
 import { playingNow } from './player.js'
 import { sampleOf } from './speak.js'
 import SampleButton from './SampleButton.jsx'
+import BetterVoice from './BetterVoice.jsx'
 import PhoneTalk from './PhoneTalk.jsx'
 import { forCard } from '../../shared/talk/ear.js'
 import { usePoll, cloudOnly } from '../api.js'
@@ -349,7 +350,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   }
   const notes = (
     <>
-      {s.offer && <VoiceOffer offer={s.offer} />}
+      {s.offer ? <VoiceOffer offer={s.offer} /> : <BetterVoice />}
       {!s.voice && !s.offer && (s.report || s.answer) && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
       {s.note && <p className="muted small talk-note">{s.note}</p>}
       {!phone && keyLost(keys, status) && <p className="muted small talk-note talk-key-lost">{t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) })} <button type="button" className="link-btn" onClick={() => keyStatus('retry')}>{t('Try again')}</button></p>}

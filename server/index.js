@@ -2890,12 +2890,14 @@ const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent
 // A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
 // words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
 // how much of it came: the rest of the same.
-// BRIDGE_TALK_STAND_IN (tests): what stands in for speech to text and the voice here, on this computer.
+// BRIDGE_TALK_STAND_IN (tests): what stands in for speech to text and the voice here, on this computer (only for the
+// first of them, where the voice's own program is stood in for: BRIDGE_PHONON).
 const TALK_STAND_IN = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BRIDGE_TALK_STAND_IN || '') ? process.env.BRIDGE_TALK_STAND_IN : null
 const standIn = async (what, body) => { const r = await fetch(`${TALK_STAND_IN}/${what}`, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok) throw Object.assign(new Error((await r.json()).error), { status: 502 }); return r }
 let namesAt = 0
 let namesP = null
 const saidNames = () => { if (!namesP || Date.now() - namesAt > 60_000) { namesAt = Date.now(); namesP = dictationSources().then((x) => dictation.words(x)).then((w) => ({ names: makeNames(w.terms), heard: w.heard || [] }), () => { namesP = null; return null }) } return namesP }
+const voiceAsked = (b) => ({ lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1, piece: Number(b.piece) || 0 })
 const talkTurns = makeTurns({
   quick: talkQuick,
   hear: async (sound, key) => {
@@ -2910,7 +2912,9 @@ const talkTurns = makeTurns({
       throw e
     } finally { hearing-- }
   },
-  say: async (text, v) => (TALK_STAND_IN ? Buffer.from(await (await standIn('say', { text })).arrayBuffer()) : voicespeak.speak(text, { lang: String(v.lang || 'en'), engine: v.engine === 'natural' ? 'natural' : 'espeak', voice: String(v.voice ?? ''), rate: Number(v.rate) || 1 })),
+  // (stream: a page that plays it as it's made. One open since before 3.32 gets each sentence whole.)
+  say: (text, v, signal) => (TALK_STAND_IN && !process.env.BRIDGE_PHONON ? standIn('say', { text }).then(async (r) => Buffer.from(await r.arrayBuffer()))
+    : v.stream === true && v.engine === 'natural' ? voicespeak.stream(text, { ...voiceAsked(v), signal }) : voicespeak.speak(text, voiceAsked(v))),
   live: async (id, sound, key) => { const r = TALK_STAND_IN ? await (await standIn('live', key)).json() : await livewords.feed(id, Buffer.from(sound.buffer, sound.byteOffset, sound.byteLength), { cfg, words: dictation.hints(dictationSources) }); const w = await saidNames(); return r.live === false ? '' : tidySaid(r.text || '', { cleanup: cfg.dictation?.cleanup !== false, atFiles: false, sentence: false, names: w?.names, heard: w?.heard }) },
 })
 app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
@@ -4608,11 +4612,27 @@ app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.si
 // Answers read aloud by this computer (voicespeak.js): the natural voice once it's downloaded, or
 // eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Meetings &
 // Voice, or in Talk's card. { warm: true }: loaded, while you're still talking, with nothing said.
-app.get('/api/voice/speak', wrap(() => voicespeak.status()))
+// { stream: true }, a natural voice's sound as it's made: parts (talkturn.js part), { rate } and the first of it, then
+// the rest of it, then { end } or { error }. Else a WAV.
+app.get('/api/voice/speak', wrap(() => voicespeak.status({ lang: cfg.language || 'en' })))
 app.post('/api/voice/speak', async (req, res) => {
   const b = req.body || {}
-  if (b.warm === true) { res.json(await voicespeak.warm(String(b.voice ?? '')).catch(() => ({ ready: false }))); return }
-  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
+  const o = voiceAsked(b)
+  if (b.warm === true) { res.json(await voicespeak.warm(o.voice, o).catch(() => ({ ready: false }))); return }
+  const gone = new AbortController()
+  res.on('close', () => gone.abort())
+  const failed = (e) => ({ ...failures.causeIn(e), error: e.message })
+  try {
+    if (b.stream !== true || o.engine !== 'natural') { res.type('audio/wav').send(await voicespeak.speak(b.text, o)); return }
+    for await (const x of voicespeak.stream(b.text, { ...o, signal: gone.signal })) {
+      const first = !res.headersSent
+      if (first) { res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.flushHeaders() }
+      res.write(turnPart(first ? { rate: x.rate } : {}, Buffer.from(x.pcm.buffer, x.pcm.byteOffset, x.pcm.byteLength)))
+    }
+    res.end(turnPart({ end: true }))
+  } catch (e) {
+    if (res.headersSent) res.end(turnPart({ ...failed(e), status: e.status || 502 })); else res.status(e.status || 502).json(failed(e))
+  }
 })
 app.post('/api/voice/natural', wrap((req) => voicespeak.download(String(req.body?.id || ''))))
 app.delete('/api/voice/natural', wrap((req) => voicespeak.remove(String(req.body?.id || ''))))

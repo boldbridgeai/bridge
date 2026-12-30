@@ -59,14 +59,15 @@ export const askedNow = (words, { talked = false, over = false, held = false, ow
   && !held
   && !(over && saysNod(words)) && forQuick(words, { talked }) && !(own && !saysStop(words) && sameWords(words, own))
 
-// hear(sound, where) → { text, raw }; say(text, voice) → a WAV; live(id, sound, where) → the words so far, or null
+// hear(sound, where) → { text, raw }; say(text, voice, signal) → a WAV, or its sound as it's
+// made: { pcm (Int16Array), rate } at a time (an async iterator); live(id, sound, where) → the words so far, or null
 // (where: { turn, from, to }, in samples, which tests answer by); quick: the quick answers (makeQuick).
 export function makeTurns({ hear, say, live = async () => null, quick, now = Date.now }) {
   const turns = new Map() // `${conv}/${id}` -> { conv, base, have, sound, looks, at }
   function tidy() {
     for (const [k, t] of turns) if (now() - t.at > KEEP_MS || turns.size > TURNS) { stale(t, Infinity); turns.delete(k) }
   }
-  const leave = (l) => { if (l.stale) return; l.stale = true; if (l.asked) quick.drop(l.asked) }
+  const leave = (l) => { if (l.stale) return; l.stale = true; l.stop.abort(); if (l.asked) quick.drop(l.asked) }
   const stale = (t, n) => { for (const l of t.looks.values()) if (l.n < n) leave(l) }
 
   // A piece of its sound, put where it goes. False: there's a gap before it, or none of the turn is here.
@@ -88,7 +89,7 @@ export function makeTurns({ hear, say, live = async () => null, quick, now = Dat
   }
 
   function look(t, head, ask, id) {
-    const l = { n: num(head.look), events: [], done: false, stale: false, asked: null, waiting: new Set() }
+    const l = { n: num(head.look), events: [], done: false, stale: false, asked: null, waiting: new Set(), stop: new AbortController(), sounds: 0 }
     t.looks.set(l.n, l)
     stale(t, l.n)
     const put = (json, sound) => { l.events.push(part(json, sound)); for (const f of l.waiting) f(); l.waiting.clear() }
@@ -131,16 +132,31 @@ export function makeTurns({ hear, say, live = async () => null, quick, now = Dat
         for (const x of next) {
           making = making.then(async () => {
             if (l.stale) return
-            let wav = null
-            let failed = null
-            if (head.voice?.engine) try { wav = await say(x.text, head.voice) } catch (e) { failed = e.message }
-            if (!l.stale) put({ say: x.text, para: !!x.para, ...(failed ? { failed } : {}) }, wav)
+            await saying(l, x, head.voice, put)
           })
         }
       }
       if (r.done) break
     }
     await making
+  }
+
+  // A sentence's sound to the page as it's made: the sentence with the first of it and a number (k), then the rest
+  // under that number. As a WAV, with none; without any sound, it's only the words.
+  async function saying(l, x, voice, put) {
+    const its = { say: x.text, para: !!x.para }
+    const k = ++l.sounds
+    let begun = false
+    try {
+      const sound = voice?.engine ? say(x.text, voice, l.stop.signal) : null
+      if (!sound?.[Symbol.asyncIterator]) { const wav = await sound; if (!l.stale) put(its, wav); return }
+      for await (const p of sound) {
+        if (l.stale) return
+        put(begun ? { k } : { ...its, k, rate: p.rate }, Buffer.from(p.pcm.buffer, p.pcm.byteOffset, p.pcm.byteLength))
+        begun = true
+      }
+      if (!l.stale) put(begun ? { k, over: true } : its)
+    } catch (e) { if (!l.stale) put(begun ? { k, over: true, failed: e.message } : { ...its, failed: e.message }) }
   }
 
   return {
