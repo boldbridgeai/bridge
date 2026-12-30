@@ -7,7 +7,8 @@ import kotlin.concurrent.thread
 
 // Debug builds only: a notification from your computer as if Google had just brought it, to see one
 // with no Firebase project or notification service. It takes a message of test/fixtures/push-vectors.json
-// with its keys, and keeps them as the ones for the computer showing (or --es relay). Only adb can ask.
+// with its keys, and keeps them as the ones for the computer showing (or --es relay), with an address
+// nothing answers at, so that computer counts as one that sends here. Only adb can ask.
 //   adb shell am broadcast -n dev.bridgeai.phone/.NoteNow --es priv … --es pub … --es auth … --es sealed …
 class NoteNow : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,7 +18,7 @@ class NoteNow : BroadcastReceiver() {
         val sealed = intent.getStringExtra("sealed") ?: return
         val done = goAsync()
         thread {
-            PushVault.put(app, PushVault.Computer(relay, "a test", PushOpen.Keys(priv, pub, auth), "", "", 2700))
+            PushVault.put(app, PushVault.Computer(relay, "a test", PushOpen.Keys(priv, pub, auth), "", "https://push.example/test", 2700))
             BridgeMessages.came(app, sealed)
             done.finish()
         }

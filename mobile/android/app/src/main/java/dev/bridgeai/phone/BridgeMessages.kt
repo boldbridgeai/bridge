@@ -2,6 +2,7 @@ package dev.bridgeai.phone
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,9 +19,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import android.text.Layout
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -29,6 +32,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -59,6 +63,7 @@ class BridgeMessages : FirebaseMessagingService() {
         private const val CHANNEL = "from-computer"
         private const val UNOPENED = "from-computer-unopened"
         private const val ID = 4
+        private const val ALL = 5 // what they're under, together
         private const val KIND = "bridge.kind"
         private const val WHICH = "bridge.which"
 
@@ -98,6 +103,8 @@ class BridgeMessages : FirebaseMessagingService() {
                 .setSubText(relay?.let { nameOf(context, it) })
                 .setContentIntent(NoteActivity.tap(context, which, relay, n))
                 .setAutoCancel(true)
+                // (No button of Android's own beside these: "Open link", for an address in a command, say.)
+                .setAllowSystemGeneratedContextualActions(false)
                 .setSilent(n.silent)
                 .setCategory(if (needsYou) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
                 .addExtras(Bundle().apply { putString(KIND, n.kind); putString(WHICH, which) })
@@ -105,7 +112,20 @@ class BridgeMessages : FirebaseMessagingService() {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(NotificationCompat.Builder(context, channel.id).setSmallIcon(R.drawable.ic_agents).setContentTitle("Bridge AI").build())
             for (a in n.actions) note.addAction(NotificationCompat.Action.Builder(0, a.title, NoteActivity.tap(context, which, relay, n, a)).setAuthenticationRequired(!a.safe).build())
-            runCatching { nm.notify(tag, ID, note.build()) }
+            together(context, tag, ID, note.setGroup(channel.id).build())
+        }
+
+        // Shown with the others of its group, under one of the app's own (Cloud agents' too: CloudCheck).
+        // Android 16 puts any two of an app's together by itself, and then the second and those after it
+        // make no sound and don't pop up.
+        fun together(context: Context, tag: String, id: Int, note: Notification) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val all = NotificationCompat.Builder(context, note.channelId).setSmallIcon(R.drawable.ic_agents).setColor(note.color).setContentTitle("Bridge AI")
+                .setGroup(note.group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).build()
+            runCatching {
+                nm.notify(tag, id, note)
+                nm.notify(note.group, ALL, all)
+            }
         }
 
         // Whether one would show: allowed for the app, and this kind of it not turned off by itself.
@@ -124,17 +144,22 @@ class BridgeMessages : FirebaseMessagingService() {
         }
 
         // One tapped or answered. A newer one that took its place since stays.
-        fun cancel(context: Context, which: String) = drop(context) { _, says -> says.getString(WHICH) == which }
+        fun cancel(context: Context, which: String) = drop(context) { it.notification.extras.getString(WHICH) == which }
 
         // An agent that was waiting on you isn't now (AgentsService hears it while the app's link is up).
-        fun answered(context: Context, relay: String, agent: String) = drop(context) { tag, says -> says.getString(KIND) == PushNote.NEEDS_YOU && tag == tagOf(relay, "agent-$agent") }
+        fun answered(context: Context, relay: String, agent: String) = drop(context) { it.tag == tagOf(relay, "agent-$agent") && it.notification.extras.getString(KIND) == PushNote.NEEDS_YOU }
 
         // A computer let go of: what it had said goes.
-        fun clear(context: Context, relay: String) = drop(context) { tag, _ -> tag.startsWith(tagOf(relay, "")) }
+        fun clear(context: Context, relay: String) = drop(context) { it.id == ID && it.tag?.startsWith(tagOf(relay, "")) == true }
 
-        private fun drop(context: Context, goes: (String, Bundle) -> Boolean) {
+        // Those go, and with the last of a group, the one they were under.
+        fun drop(context: Context, which: (StatusBarNotification) -> Boolean) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            for (n in nm.activeNotifications) if (n.id == ID && n.tag != null && goes(n.tag, n.notification.extras)) nm.cancel(n.tag, ID)
+            val (gone, left) = nm.activeNotifications.filter { it.id != ALL }.partition(which)
+            for (n in gone) {
+                nm.cancel(n.tag, n.id)
+                if (n.notification.group != null && left.none { it.notification.group == n.notification.group }) nm.cancel(n.notification.group, ALL)
+            }
         }
     }
 }
@@ -219,7 +244,7 @@ class NoteActivity : Activity() {
         }
         add(body.more, 14f, quiet, 10)
 
-        fun button(name: String, fill: Int, colour: Int, press: () -> Unit) = Button(look).apply {
+        fun button(name: String, fill: Int, colour: Int, on: Button = Button(look), press: () -> Unit) = on.apply {
             text = name
             isAllCaps = false
             textSize = 16f
@@ -230,7 +255,16 @@ class NoteActivity : Activity() {
             setPadding(px(14), px(10), px(14), px(10))
             setOnClickListener { press() }
         }
-        val yes = button(said(LABEL), accent, Color.WHITE) { go(token) }
+        // No press on Yes counts while another app's window covers any of this: what you read there may
+        // not be what this says. (Before Android 10, only one over Yes itself can be told.)
+        val covered = MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
+        val yes = button(said(LABEL), accent, Color.WHITE, object : Button(look) {
+            override fun onFilterTouchEventForSecurity(e: MotionEvent): Boolean {
+                if (e.flags and covered == 0) return true
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) Toast.makeText(context, "Another app is showing over this. Close it, then try again.", Toast.LENGTH_LONG).show()
+                return false
+            }
+        }) { go(token) }
         // (Not the second half of a double tap on the notification's own button.)
         yes.isEnabled = false
         yes.postDelayed({ yes.isEnabled = true }, 500)

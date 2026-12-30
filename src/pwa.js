@@ -131,7 +131,7 @@ export const isStandalone = () => topWin().matchMedia?.('(display-mode: standalo
 // ---------- The phone apps ----------
 // Theirs come through the app itself (push/README.md), which this page asks: { do: 'state' | 'on' |
 // 'off' | 'renew' (another address), key: the computer's own key }. It answers with bridge-push: { permission, on, subscription,
-// error }. null in a browser, and in an app from before it could.
+// error, can: false when this phone can't have them at all }. null in a browser, and in an app from before it could.
 const appPush = iosApp?.push ? (m) => iosApp.post({ type: 'push', ...m }) : androidApp && typeof window.bridgeAndroid?.push === 'function' ? (m) => window.bridgeAndroid.push(JSON.stringify(m)) : null
 function askApp(what, key, ms) {
   return new Promise((resolve, reject) => {
@@ -159,7 +159,7 @@ async function appState() {
   const key = await pushKey()
   const st = await askApp('state', key, 15000)
   const sub = st.on ? st.subscription : null
-  if (!sub) return { on: false, permission: st.permission, error: st.error }
+  if (!sub) return { on: false, permission: st.permission, error: st.error, ...(st.can === false ? { can: false } : {}) }
   if (given.get(key) !== sub.endpoint) {
     try { await giveIt(key, sub, true); return { on: true, permission: st.permission } } catch (e) {
       if (e.code !== 'removed') throw e

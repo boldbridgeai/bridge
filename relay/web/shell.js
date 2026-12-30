@@ -769,23 +769,29 @@ function sayLate() {
 window.bridgeAnswerNote = (id, token, url) => {
   const parts = []
   let status = 0
-  const over = (r, why) => {
+  const over = (r, how) => {
+    const why = how === 'offline' && !paired?.hostKey ? 'unpaired' : how
     try { window.bridgeAndroid.noteAnswered(JSON.stringify({ id, ok: r?.ok === true, ...(why ? { why } : {}), ...(typeof r?.said === 'string' ? { said: r.said.slice(0, 200) } : {}) })) } catch { /* an app from before */ }
     if (r?.ok !== true) window.bridgeOpenLink(r?.url || url || '/')
   }
-  tunnel({ m: 'POST', u: '/api/notify/answer', h: [['content-type', 'application/json']], body: utf8(JSON.stringify({ token: String(token) })) }, {
+  const heard = {
     postMessage: (x) => {
       if (x.head) status = x.head.s
       else if (x.chunk) parts.push(text(new Uint8Array(x.chunk)))
       else if (x.end) {
         let r = null
         try { r = JSON.parse(parts.join('')) } catch { /* not an answer */ }
-        // no: the computer's word that it wasn't taken. offline: it never went (whileAway). Neither: nobody here knows.
+        // no: the computer's word that it wasn't taken. offline: it never went (whileAway), or unpaired: nor could
+        // it, with this phone's pairing gone (removed on the computer, say). Neither: nobody here knows.
         if (status === 200 && r) over(r, r.ok === true ? null : 'no')
         else over(null, r?.offline ? 'offline' : status >= 400 && status < 500 ? 'no' : null)
       } else if (x.error) over(null)
     },
-  }).catch(() => over(null))
+  }
+  const ask = { m: 'POST', u: '/api/notify/answer', h: [['content-type', 'application/json']], body: utf8(JSON.stringify({ token: String(token) })) }
+  // With no link to it, it never goes, and it says so: a question answered later may not be the same one.
+  Promise.resolve(loaded).catch(() => {}).then(() => (paired?.hostKey ? ready() : Promise.reject(new Error('not paired'))))
+    .then(() => tunnel(ask, heard), () => over(null, 'offline')).catch(() => over(null))
 }
 
 // ---------- the link ----------
@@ -833,6 +839,8 @@ const ready = (ms = away ? 0 : 15000) => (session ? Promise.resolve() : ws?.read
   readyWaiters.push(w)
   setTimeout(() => { readyWaiters = readyWaiters.filter((x) => x !== w); no(new Error(offlineText())) }, ms)
 }))
+// The pairing's gone, so there's no link to wait for.
+const noLink = () => { for (const w of readyWaiters.splice(0)) w.no(new Error('This phone isn\'t paired with your computer any more.')) }
 let hostSeen = null
 let hostOnline = false
 const offlineText = () => (silent ? 'Your computer isn\'t answering right now.' : hostOnline ? 'Reconnecting to your computer…' : hostSeen ? `Your computer is offline (since ${new Date(hostSeen).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}).` : 'Your computer isn\'t connected to the relay right now.')
@@ -1331,6 +1339,7 @@ async function removedThere(why) {
   await pairing.del()
   await offline.clear()
   paired = null
+  noLink()
   code = null
   unchecked = false
   appShown = false

@@ -163,6 +163,8 @@ class Push(private val activity: MainActivity) {
         if (on != null) out.put("subscription", JSONObject().put("endpoint", on.endpoint).put("max", on.max)
             .put("keys", JSONObject().put("p256dh", PushOpen.b64u(on.keys.pub)).put("auth", PushOpen.b64u(on.keys.auth))))
         else if (error != null) out.put("error", error)
+        // (Not here at all, so the page says why instead of offering them. Else trying again may help.)
+        if (error != null && error == unavailable(app)) out.put("can", false)
     }
 
     private fun can() = unavailable(app) == null && BridgeMessages.shown(app)
