@@ -88,8 +88,11 @@ object PushVault {
     @Synchronized fun all(context: Context): List<Computer> = read(context).mapNotNull(::of)
     @Synchronized fun get(context: Context, relay: String, key: String): Computer? = read(context).find { it.optString("relay") == relay && it.optString("key") == key }?.let(::of)
     @Synchronized fun any(context: Context): Boolean = read(context).isNotEmpty()
-    // Whether that computer can send here now, and be read (its key opens: Android can lose the one it's
-    // sealed with).
+    // Whether one here can't be read (that computer's, or any's): Android can lose the Keystore key
+    // they're sealed with, or not have it just now.
+    @Synchronized fun unread(context: Context, relay: String? = null, key: String? = null): Boolean =
+        read(context).any { (relay == null || it.optString("relay") == relay && it.optString("key") == key) && of(it) == null }
+    // Whether that computer can send here now, and be read.
     @Synchronized fun sends(context: Context, relay: String): Boolean = all(context).any { it.relay == relay && it.endpoint.isNotEmpty() }
 
     // The computers this phone has (MainActivity's list).
@@ -162,16 +165,19 @@ class Push(private val activity: MainActivity) {
         else if (error != null) out.put("error", error)
     }
 
-    private fun on(relay: String, key: String): PushVault.Computer? = if (unavailable(app) == null && BridgeMessages.shown(app)) PushVault.get(app, relay, key) else null
+    private fun can() = unavailable(app) == null && BridgeMessages.shown(app)
+    private fun on(relay: String, key: String): PushVault.Computer? = if (can()) PushVault.get(app, relay, key) else null
 
     // On for that computer now: with the address it had, or another when it has none or Google gave this
     // phone a new one since (the page gives it to the computer). With no network to ask, the one it had.
+    // On, with keys this phone can't read any more: others, with an address of their own.
     // (The page waits 15 seconds for how things are, and 45 for another address.)
     private fun state(relay: String, key: String, tokenSeconds: Long, seconds: Int, say: (PushVault.Computer?, String?) -> Unit) {
-        val c = on(relay, key) ?: return say(null, unavailable(app))
+        val c = on(relay, key)
+        if (c == null && !(can() && PushVault.unread(app, relay, key))) return say(null, unavailable(app))
         runCatching { addressed(relay, key, c, tokenSeconds, seconds) }
             .onSuccess { say(it, null) }
-            .onFailure { if (c.endpoint.isNotEmpty() && it !is LetGo) say(c, null) else say(null, why(it)) }
+            .onFailure { if (c != null && c.endpoint.isNotEmpty() && it !is LetGo) say(c, null) else say(null, why(it)) }
     }
 
     private fun turnOn(relay: String, key: String, say: (PushVault.Computer?, String?) -> Unit) {
