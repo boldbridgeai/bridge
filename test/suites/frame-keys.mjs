@@ -78,8 +78,14 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { width: 1500, before: (c) => c.addInitScript(hear) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await open(p, shop)
     const f = inFrame(p, 'aside.beside iframe.preview-frame'), box = boxOf(p, shop)
-    // (On a slow computer the page has taken the keyboard often enough by now to have been closed: opened again.)
-    const into = async () => { const again = p.locator('.page-stopped button'); if (await again.isVisible()) await again.click(); await f.in.locator('#i').click() }
+    // (On a slow computer the page has taken the keyboard often enough to be closed by now, or is as it's clicked: opened again, as you would.)
+    const into = async () => {
+      for (let i = 0; ; i++) {
+        const again = p.locator('.page-stopped button')
+        if (await again.isVisible()) await again.click()
+        try { return await f.in.locator('#i').click({ timeout: 4000 }) } catch (e) { if (i > 3 || !(await again.isVisible())) throw e }
+      }
+    }
     const preview = p.locator('.beside-tabs [data-beside="preview"]')
     await preview.click(); await f.in.locator('#i').waitFor({ timeout: 20000 })
     ok(!(await box.isVisible()) && await p.locator('aside.beside.over').isVisible(), 'the agent\'s app has the chat\'s place, not beside it')
