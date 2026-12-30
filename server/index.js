@@ -332,7 +332,7 @@ agentNote.configure({
   // (Only what you approved: agentmemory.js aboutShared, BR-326.)
   aboutYou: () => agentMemory.aboutShared(),
   // Your vault, once Bridge AI Sync has written memory pages in it (start-here.md names it: BR-305).
-  vaultOf: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault, folder: st.folder || 'Bridge AI', memory: !!st.memory } : null },
+  vaultOf: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault, folder: st.folder || 'Bridge AI', memoryFolder: obsidian.memoryFolder(st), memory: !!st.memory } : null },
 })
 pointers.useCli(agentNote.CLI)
 // Project memory (projmemory.js): each project's kept notes and what's proposed to them, kept or
