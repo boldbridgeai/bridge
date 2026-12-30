@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import { api, onThisComputer, settingsChanged } from '../../api.js'
 import { Failure } from '../ReportThis.jsx'
 import { t } from '../../i18n/index.js'
+import { PLUGIN } from '../settings/obsidianplugin.js'
 
 // Notes in Obsidian, offered once: one line under the first meeting's notes you open, when Obsidian
 // has a vault on this computer and Bridge AI Sync is off (server: /api/sync/offer, which keeps which
@@ -24,7 +25,7 @@ export default function ObsidianOffer({ id }) {
     return () => { live = false }
   }, [id])
   if (!vaults?.length || state === 'no') return null
-  if (state === 'on') return <p className="muted small mt-memline" role="status" data-obsidian="on"><Icon name="check" size={12} /> {t('On. In Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on. It finds Bridge AI by itself.')}</p>
+  if (state === 'on') return <p className="muted small mt-memline" role="status" data-obsidian="on"><Icon name="check" size={12} /> {t('On. One step left: add the Bridge AI Sync plugin to Obsidian. It finds Bridge AI by itself.')} <a href={PLUGIN} target="_blank" rel="noreferrer">{t('Get the plugin')}</a></p>
   const answer = async (on) => {
     setState('busy')
     try { await api('/sync/offer', { method: 'POST', body: on ? { on: true, vault } : { on: false } }); if (on) settingsChanged(); setState(on ? 'on' : 'no') } catch (e) { setState(e) }
