@@ -239,10 +239,38 @@ const over = new Map()
 async function noQuestion(rt, paneId, kind, why, mine = null) {
   let s = null
   try { s = await rt.read(paneId, 60) } catch { /* said below */ }
+  return asksNothing(kind, s, why, mine)
+}
+function asksNothing(kind, s, why, mine = null) {
   if (s == null) throw new NotAtPrompt('its screen can\'t be read just now')
   if (asking(kind, s, mine)) throw new NotAtPrompt(why)
   return s
 }
+// The Enter a message goes with, on a screen that may take it: free(screen) says so, or throws, or (false)
+// has it looked at again a moment later. What an agent draws between that look and the Enter would be
+// answered by it, so the Enter goes only while nothing has come from it since, as its terminal has it
+// (runtime/builtin.js press); else it's looked at again. When it went. (What's left: a question drawn in the
+// moment the Enter is on its way through the terminal, which nothing on this side can see. Through herdr,
+// which has no such Enter, the time since the look too.)
+const PRESS_MS = 3000 // for a moment with nothing new on its screen
+const ECHO_MS = 1000 // for what was pasted to be drawn
+async function enterOn(rt, paneId, free, lines = 60) {
+  if (!rt.press) {
+    while (!(await free(await rt.read(paneId, lines).catch(() => null)))) await sleep(100)
+    const entered = Date.now()
+    await rt.input(paneId, [{ keys: ['enter'] }])
+    return entered
+  }
+  for (let until = 0; ;) {
+    const { screen, got } = await rt.look(paneId, lines).catch(() => ({ screen: null }))
+    if (!(await free(screen))) { await sleep(100); continue }
+    const entered = Date.now()
+    if (await rt.press(paneId, got)) return entered
+    until ||= entered + PRESS_MS
+    if (Date.now() > until) throw new NotAtPrompt('its screen keeps changing')
+  }
+}
+const GONE = new Error('It isn\'t in the box any more')
 // Asked right before an Enter that isn't Bridge AI's (a key in its terminal, a button in Chat), which sends
 // what a held try left in its box. null where nothing's there; else what gives the message once it has left
 // the box, so it doesn't go twice, or null if the Enter went to something else and it's still there.
@@ -313,9 +341,7 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
     const r = await rt.prompt(paneId, text, { ...how, enter: !!rt.pressesEnter?.(paneId) }).catch((e) => { throw e.code === 'agent_blocked' ? new NotAtPrompt(WAITS) : e })
     if (!r?.entered) {
       await sleep(how.enterAfter ?? 120)
-      try { await noQuestion(rt, paneId, agent?.kind, 'a question came up for your answer', text) } catch (e) { over.set(paneId, { text, agent }); throw e }
-      entered = Date.now()
-      await rt.input(paneId, [{ keys: ['enter'] }])
+      try { entered = await enterOn(rt, paneId, (s) => asksNothing(agent?.kind, s, 'a question came up for your answer', text) != null) } catch (e) { over.set(paneId, { text, agent }); throw e }
     }
     if (tell) told(paneId, text, agent, entered)
     return { ok: true }
@@ -337,9 +363,15 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
     await sleep(Math.max(0, (how.enterAfter ?? 120) - (Date.now() - at)))
     // Looked at once more just before Enter: one that came up in that wait would take it. (Longer than
     // before it's pasted: it's in the box by now, and a repaint in pieces isn't something over it.)
-    if (!(await boxShows(rt, paneId, agent.kind, [0, 100, 200, 300, 500, 900]))) throw new NotAtPrompt('its input box isn\'t showing')
-    entered = Date.now()
-    await rt.input(paneId, [{ keys: ['enter'] }])
+    const since = Date.now()
+    entered = await enterOn(rt, paneId, (s) => {
+      // (Empty: what was pasted isn't drawn yet, and an Enter now would wait behind it, for whatever is up
+      // by the time it's read. One that hasn't drawn it for this long gets it all the same.)
+      const has = s == null ? null : read(s)
+      if (has || (has === '' && Date.now() - at > ECHO_MS)) return true
+      if (Date.now() - since > 2000) throw new NotAtPrompt('its input box isn\'t showing')
+      return false
+    }, 40)
   }
   for (let again = false; ; again = true) {
     // Gone: the box empty, or covered a while by what the message opened (a command's panel; a
@@ -352,7 +384,8 @@ export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
     }
     if (!left) { if (tell) told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
-    await rt.input(paneId, [{ keys: ['enter'] }])
+    // (Once more only while it's still there: what may have come up over it since isn't answered by it.)
+    await enterOn(rt, paneId, (s) => { if (s != null && read(s)) return true; throw GONE }, 40).catch((e) => { if (e !== GONE) throw e.code === 'not_at_prompt' ? new NotTaken(name, true) : e })
   }
 }
 
