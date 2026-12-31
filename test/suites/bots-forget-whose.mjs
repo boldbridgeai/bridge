@@ -795,9 +795,9 @@ try {
   await part('What it told somebody it remembers', async () => {
     const r = {}
     // (On Discord, asked in a channel, it's told in their direct messages. A version before didn't record which
-    // notes it told.)
-    for (const k of ['Slack', 'Discord', 'deleted by you', 'told by a version before', 'nothing of Dana\'s']) {
-      const plat = k === 'Discord' ? 'discord' : 'slack'
+    // notes it told, nor there which post it was.)
+    for (const k of ['Slack', 'Discord', 'deleted by you', 'told by a version before', 'told on Discord by a version before', 'nothing of Dana\'s']) {
+      const plat = /Discord/.test(k) ? 'discord' : 'slack'
       const id = bot(`Desk knows, ${k}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
       const { there, put, connector, say } = through(plat)
       const [dana, sam, eve] = [DANA, SAM, EVE].map((x, i) => (plat === 'discord' ? { id: `900${i + 1}`, name: x.name } : x))
@@ -810,9 +810,10 @@ try {
       says = (b) => (b.includes('surgery') ? 'You do.\nREMEMBER about yourself: You cover for the Larkspur surgery' : 'Fine.')
       await say(id, sam, 'So who?', { thread })
       const note = kept(id)[0]
-      if (k === 'told by a version before') {
+      if (/by a version before/.test(k)) {
         const text = `Here's what I remember about you:\n• ${note.text}`
-        d.record(id, 'sent', { ...at(id, 1, `D${sam.id}`), kind: 'command', how: 'told', text, channel: `D${sam.id}`, posted: put(`D${sam.id}`, text).ts })
+        const { ts } = put(`D${sam.id}`, text)
+        d.record(id, 'sent', { ...at(id, 1), kind: 'command', how: 'told', text, ...(plat === 'slack' ? { channel: `D${sam.id}`, posted: ts } : { channel: 'discord:C77', privately: true }) })
       } else await say(id, sam, '!what do you know about me', { dm: plat === 'slack' })
       const told = there.at(-1).channel === `D${sam.id}` && there.at(-1).text.includes(note.text)
       const one = await say(id, dana, '!forget me')

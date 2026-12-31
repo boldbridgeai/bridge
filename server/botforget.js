@@ -101,9 +101,9 @@ export function makeForget(d) {
   // the note it asks you about; what it told someone it remembers about them, by those notes. (null: its record
   // doesn't have it, or not what it's about; or a note of it says something else since, and what the post says
   // nobody has looked at.)
-  function postWhose(id, channel, ts) {
+  function postWhose(id, channel, { ts, text }) {
     const { st, memory } = bots.get(id)
-    const x = st.own.of(channel, ts)
+    const x = st.own.of(channel, ts, text)
     if (!x) return null
     const ofNote = (note) => {
       const y = memory.get(note)
@@ -118,8 +118,8 @@ export function makeForget(d) {
     const st = bots.get(id)?.st
     if (!ctx || !st?.forgot.size) return ctx
     const newer = (ts) => [...st.forgot.values()].every((f) => since(ts, f))
-    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : newer(ts) }
-    const stays = (m) => (m.you ? clean(m.ts) : m.shared ? newer(m.ts) : !theirWords(st, m))
+    const clean = (m) => { const l = postWhose(id, channel, m); return l ? !l.length : newer(m.ts) }
+    const stays = (m) => (m.you ? clean(m) : m.shared ? newer(m.ts) : !theirWords(st, m))
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
   }
   // An answer starting just after someone's !forget me was over, its brief made before: whose, where it was
@@ -133,7 +133,7 @@ export function makeForget(d) {
     for (const x of turns) all(st.questions.get(x)?.unsaid)
     for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid) }
     for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) {
-      if (m.you) all(postWhose(id, channel, m.ts))
+      if (m.you) all(postWhose(id, channel, m))
       else if (m.shared && !m.masked) all([...st.forgot].filter(([, f]) => !since(m.ts, f)).map(([pid]) => pid))
       else if (!m.masked) add(theirWords(st, m))
     }

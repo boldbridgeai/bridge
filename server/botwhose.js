@@ -44,10 +44,12 @@ function postAt(l, ts) {
   return l?.[a - 1]?.[1] || null
 }
 // What a bot has posted, as its record is read through (take): its answers and replies, and its cards asking
-// you about something, which may repeat that and are never a part of the answer before them. of(channel, ts):
-// what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered that it
-// asks you about, or that it told someone it remembers about them ('?': which, a version before didn't say).
+// you about something, which may repeat that and are never a part of the answer before them. of(channel, ts,
+// text): what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered
+// that it asks you about, or that it told someone it remembers about them ('?': which, a version before didn't
+// say; nor, on Discord, which post it was, where it told them privately: known by how it starts).
 // (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
+const TOLD = /^Here's what I remember about you:/
 export function postsOf() {
   const answers = new Map() // by channel: [ts, what it goes by], in order
   const each = new Map() // by channel and ts
@@ -55,13 +57,13 @@ export function postsOf() {
     take(e) {
       if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, e.memory ? { notes: [e.memory] } : { q: e.q })
       if (e.type !== 'sent' || !e.posted) return
-      const notes = e.notes || (e.kind === 'command' && /^Here's what I remember about you:/.test(e.text) ? ['?'] : null)
+      const notes = e.notes || (e.kind === 'command' && TOLD.test(e.text) ? ['?'] : null)
       const x = { q: e.q, ...(notes ? { notes } : {}) }
       each.set(`${e.channel}:${e.posted}`, x)
       answers.set(e.channel, answers.get(e.channel) || [])
       answers.get(e.channel).push([e.posted, x])
     },
-    of: (channel, ts) => each.get(`${channel}:${ts}`) || postAt(answers.get(channel), ts),
+    of: (channel, ts, text = '') => each.get(`${channel}:${ts}`) || (TOLD.test(text) ? { notes: ['?'] } : postAt(answers.get(channel), ts)),
   }
 }
 
@@ -124,8 +126,8 @@ export function makeWhose({ bots, gone, nameOf }) {
     // that something's, and what it told someone it remembers is those notes' too. One the record doesn't have, and that's no older than it, says nothing anybody said:
     // its hello, or what it says to your "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
-    const byPost = (q, channel, { ts, as = null }, when) => {
-      const x = own.of(channel, ts)
+    const byPost = (q, channel, { ts, text, as = null }, when) => {
+      const x = own.of(channel, ts, text)
       if (x?.q) byAnswer(q, x.q)
       for (const n of x?.notes || []) byNote(q, n, when)
       if (!x && (!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
