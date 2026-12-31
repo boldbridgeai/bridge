@@ -710,8 +710,8 @@ try {
   const through = (plat) => {
     const there = []
     let n = 0
-    const tsOf = () => (plat === 'discord' ? String((BigInt(Date.now() - 1420070400000) << 22n) + BigInt(n++ % 4096)) : (Date.now() / 1000 + (n++ % 9) / 1e5).toFixed(6))
-    const put = (channel_, text, { person = null, as = null, thread = null } = {}) => { const ts = tsOf(); there.push({ ts, channel: channel_, thread, text, person: person || { id: 'U0APP', name: as || 'Acme Helper' }, ...(person ? {} : { you: true, as }) }); return { ts, channel: channel_ } }
+    const tsOf = (at_ = Date.now()) => (plat === 'discord' ? String((BigInt(at_ - 1420070400000) << 22n) + BigInt(n++ % 4096)) : (at_ / 1000 + (n++ % 9) / 1e5).toFixed(6))
+    const put = (channel_, text, { person = null, as = null, thread = null, when } = {}) => { const ts = tsOf(when); there.push({ ts, channel: channel_, thread, text, person: person || { id: 'U0APP', name: as || 'Acme Helper' }, ...(person ? {} : { you: true, as }) }); return { ts, channel: channel_ } }
     const connector = () => ({ ...channel(null), caps: {}, typing: async () => {}, post: async (reply, text, o = {}) => put(reply.channel, text, { as: o.as?.name || null, thread: reply.thread || null }), whisper: async (_, user, text) => put(`D${user}`, text),
       askOwner: async (owner, x) => put(`D${owner.id}`, x.kind === 'memory' ? `${x.bot} would like to remember: ${x.text}` : `${x.who} asked ${x.where}: ${x.question}`),
       context: async ({ channel: c, thread, ts }) => ({ kind: thread ? 'thread' : c.startsWith('D') ? 'dm' : 'channel', messages: there.filter((x) => x.channel === c && (thread ? x.thread === thread || x.ts === thread : !x.thread) && x.ts !== ts).map(({ channel: _, thread: __, ...x }) => x), pins: [] }) })
@@ -772,6 +772,25 @@ try {
       r[k] = [had, aside(kept(id)[0], { id: `${plat}:${dana.id}` }), waits(one), filesWith('Larkspur').some((f) => f.includes(id)), briefs.length === 1 && !briefs[0].includes('Larkspur')].join()
     }
     ok(Object.values(r).every((x) => x === 'true,true,true,false,true'), 'known as Dana\'s: gone from the record, given to no agent again, and what was noted in that answer is set aside', r)
+  })
+  await part('A post its record doesn\'t have, on another platform', async () => {
+    const r = {}
+    for (const k of ['slack', 'discord']) {
+      const id = bot(`Desk on both, ${k}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
+      const on = { slack: through('slack'), discord: through('discord') }
+      d.add(id, combine({ id }, { slack: on.slack.connector, discord: on.discord.connector }))
+      says = () => 'Fine.'
+      const [dana, sam] = [DANA, SAM].map((x, i) => (k === 'discord' ? { id: `900${i + 1}`, name: x.name } : x))
+      const [there, eve] = k === 'slack' ? [on.discord, { id: '9003', name: 'Eve' }] : [on.slack, EVE] // (asked on the other one)
+      await on[k].say(id, sam, 'Where are the forms?')
+      await on[k].say(id, dana, '!forget me')
+      there.put(`D${eve.id}`, 'On hold for the Larkspur surgery', { when: Date.now() - 30 * 86400000 })
+      there.put(`D${eve.id}`, 'Hello, I am here now')
+      briefs.length = 0
+      await there.say(id, eve, 'Anything new?', { dm: true })
+      r[k] = [briefs.length, briefs[0]?.includes('Larkspur'), briefs[0]?.includes('Hello, I am here now')].join()
+    }
+    ok(Object.values(r).every((x) => x === '1,false,true'), 'goes by when it went, not by its number: one from before somebody was forgotten isn\'t given, one from after is', r)
   })
   await part('What it told somebody it remembers', async () => {
     const r = {}

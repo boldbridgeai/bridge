@@ -46,7 +46,7 @@ import * as botmcp from './botmcp.js'
 import * as pointers from './pointers.js'
 import { filed, forgetDeleted, idsOf, wrote, yourReplies } from './botmemory.js'
 import { makeWhose, noteStart, postsOf, squash, withoutNote } from './botwhose.js'
-import { isThem, laterTs } from './connector.js'
+import { isThem, laterTs, timeOfTs } from './connector.js'
 import { DATA } from './paths.js'
 import { paneOfKey } from './scope.js'
 import { easing } from './trace.js'
@@ -95,6 +95,8 @@ export function makeForget(d) {
   // bot's on a shared app, or a card there: shared, this one's record can't say either.)
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
   const theirWords = (st, m) => [...st.forgot].find(([pid, f]) => isThem(m.person?.id, pid) && !laterTs(m.ts, f.ts))?.[0] || null // (who)
+  // Whether a post went after they said so, there or on another platform (whose ids can't be compared).
+  const since = (ts, f) => timeOfTs(ts) > (timeOfTs(f.ts) || Date.parse(f.at))
   // Whose of theirs one of the bot's own posts may repeat: an answer, by q.unsaid; a card, by the question or
   // the note it asks you about; what it told someone it remembers about them, by those notes. (null: its record
   // doesn't have it, or not what it's about; or a note of it says something else since, and what the post says
@@ -115,9 +117,9 @@ export function makeForget(d) {
   function unsaid(id, ctx, channel = null) {
     const st = bots.get(id)?.st
     if (!ctx || !st?.forgot.size) return ctx
-    const since = (ts) => [...st.forgot.values()].every((f) => laterTs(ts, f.ts))
-    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : since(ts) }
-    const stays = (m) => (m.you ? clean(m.ts) : m.shared ? since(m.ts) : !theirWords(st, m))
+    const newer = (ts) => [...st.forgot.values()].every((f) => since(ts, f))
+    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : newer(ts) }
+    const stays = (m) => (m.you ? clean(m.ts) : m.shared ? newer(m.ts) : !theirWords(st, m))
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
   }
   // An answer starting just after someone's !forget me was over, its brief made before: whose, where it was
@@ -132,7 +134,7 @@ export function makeForget(d) {
     for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid) }
     for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) {
       if (m.you) all(postWhose(id, channel, m.ts))
-      else if (m.shared && !m.masked) all([...st.forgot].filter(([, f]) => !laterTs(m.ts, f.ts)).map(([pid]) => pid))
+      else if (m.shared && !m.masked) all([...st.forgot].filter(([, f]) => !since(m.ts, f)).map(([pid]) => pid))
       else if (!m.masked) add(theirWords(st, m))
     }
     return out.size ? { unsaid: [...out] } : {}
