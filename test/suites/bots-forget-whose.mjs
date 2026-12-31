@@ -18,7 +18,8 @@
 //   What a scheduled post had read goes too, the bot's own earlier post among it; one from before that
 //   didn't say what is said, never "Done". So is what goes back to something the record has no more.
 //   Whatever you keep of what was noted in one of its answers that had some of theirs, it isn't given again.
-//   A post of its own that's no answer, its hello, holds nothing up; a card that asks you about something does.
+//   A post of its own that's no answer, its hello, holds nothing up; a card that asks you about something does,
+//   and is never taken for a part of the answer before it.
 //   An answer that starts just as it's over is left out like the rest. One you haven't sent says that it may
 //   repeat them, and isn't sent the first time. Who was forgotten still is once that month of the record goes.
 //   Stopped just as it was over, before they were told: they're told as Bridge AI starts again.
@@ -655,6 +656,27 @@ try {
       r[k] = [!!x && aside(x, DANA) && waits(said), said, texts(id)]
     }
     ok(Object.values(r).every(([is]) => is), 'read again where you ask it something, with Dana\'s words in it: what was noted from it is set aside, never Done', r)
+  })
+  await part('A card, after an answer', async () => {
+    const r = {}
+    for (const k of ['a question', 'something to remember', 'somebody else\'s question']) {
+      const id = talking(`Desk card after ${k}`)
+      says = () => 'In Sales.'
+      await asks(id, OWNER, 'Where are the forms?', { dm: true }) // (clean, and posted there just before the card)
+      const [who, text] = { 'a question': [DANA, 'Can we launch after my Larkspur surgery on 12 June?'], 'something to remember': [DANA, `remember that ${TEACH}`] }[k] || [SAM, 'Is the surgery on Elm Road open?']
+      await asks(id, who, text)
+      room.splice(0, room.length, ...room.filter((x) => /forms|In Sales/.test(x.text) && x.person.id !== who.id && !x.thread))
+      const ts = itself(k === 'something to remember' ? `Remember this? ${TEACH}` : `${who.name} asked #launch, held for you: ${text}`)
+      const of = events(id).findLast((e) => e.type === (k === 'something to remember' ? 'memory.proposed' : 'received'))
+      d.record(id, 'approval.asked', { ...(k === 'something to remember' ? { memory: of.item.id } : { q: of.q, conv: of.conv }), via: 'slack', channel: `D0${OWNER.id}`, ts })
+      const one = (await asks(id, DANA, '!forget me')).said
+      briefs.length = 0
+      says = (b) => (b.includes('surgery') ? 'It waits.\nREMEMBER about yourself: Something waits for the surgery' : 'Fine.')
+      await asks(id, OWNER, 'What was that about?', { dm: true })
+      r[k] = [briefs.length === 1 && briefs[0].includes('Where are the forms?'), briefs[0]?.includes('surgery'), kept(id).length, /^Done: /.test(one), /^Done: /.test((await asks(id, DANA, '!forget me')).said)]
+    }
+    ok(['a question', 'something to remember'].every((k) => r[k].join() === 'true,false,0,true,true'), 'with Dana\'s words, right after a clean answer there: once Dana is forgotten it\'s given to no agent, as that answer still is, and nothing is noted from it', r)
+    ok(r['somebody else\'s question'].join() === 'true,true,1,true,true', 'one about somebody else\'s question still is', r)
   })
   await part('An answer that starts as it\'s over', async () => {
     const id = bot('Desk late', { memory: 'auto', auto: true, answerers: ['model:test:one'], agentsStatus: true })

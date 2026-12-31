@@ -158,7 +158,7 @@ import { adapter, readOnly, keptProblem } from './agents.js'
 import { locate as findTranscript, transcript } from './transcripts.js'
 import { makeTrace, KEEP, toCsv, toMarkdown } from './trace.js'
 import { makeMemory, corrected } from './botmemory.js'
-import { makeForget, noteStart, withoutNote } from './botforget.js'
+import { makeForget, noteStart, postsOf, withoutNote } from './botforget.js'
 import { makeContext } from './botcontext.js'
 import * as changes from './botchanges.js'
 import * as botwrite from './botwrite.js'
@@ -667,11 +667,11 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // (posted: an answer it posted at the top of a channel, by its channel and ts, to the conversation
   // it's in, so a thread started under it is that conversation too.)
   // (writes: each change to files it made or proposed, by its id, as the record has it.)
-  // (own: what it posted in each channel, as [ts, question], in order.)
+  // (own: what it posted in each channel, and what each is about: botwhose.js.)
   // (forgot: each person who said !forget me, by their id: when, their question that said so, whether
   // it's still under way (open), someone else's answers it waits for (waits), and what was remembered
   // from them (items): botforget.js. A question's unsaid: whose its answer wasn't clean of.)
-  const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map(), forgot: new Map(), own: new Map() })
+  const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map(), forgot: new Map(), own: postsOf() })
   // Changes to it that aren't part of a conversation (its settings, its memory, someone's running
   // context, its record deleted): the latest, for Activity, each with who made it and on which device.
   const CHANGED = new Set(['settings.changed', 'hello', 'memory.kept', 'memory.edited', 'memory.deleted', 'memory.widened', 'context.kept', 'context.dropped', 'context.forgotten', 'forgotten', 'trace.deleted', 'history.kept'])
@@ -707,6 +707,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })
+    st.own.take(e)
     if (e.type === 'change.proposed' && c) c.branch = e.branch
     // (Handed on to another bot: the thread is that bot's from now on, connhub.js latestIn.)
     if (e.type === 'handed' && c && e.to?.id) c.handedTo = e.to.id
@@ -799,7 +800,6 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       case 'change.failed': if (q.change) q.change.failed = e.error; q.problem = oneLine(e.error, 300); break
       case 'pr.opened': if (q.change) q.change.pr = { url: e.url, number: e.number || null }; break
       case 'sent':
-        if (e.posted) { if (!st.own.has(e.channel)) st.own.set(e.channel, []); st.own.get(e.channel).push([String(e.posted), e.q]) }
         // (A thread it answered in, or told someone there their question's passed on, is one it follows.)
         if (c && (e.kind === 'answer' || e.kind === 'hold' || e.kind === 'waits')) c.answered = true
         if (e.kind === 'answer') {

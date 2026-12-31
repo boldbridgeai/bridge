@@ -45,12 +45,12 @@ import * as botfiles from './botfiles.js'
 import * as botmcp from './botmcp.js'
 import * as pointers from './pointers.js'
 import { filed, forgetDeleted, idsOf, wrote, yourReplies } from './botmemory.js'
-import { makeWhose, noteStart, postAt, squash, withoutNote } from './botwhose.js'
+import { makeWhose, noteStart, postsOf, squash, withoutNote } from './botwhose.js'
 import { laterTs } from './connector.js'
 import { DATA } from './paths.js'
 import { paneOfKey } from './scope.js'
 import { easing } from './trace.js'
-export { noteStart, withoutNote }
+export { noteStart, postsOf, withoutNote }
 
 const END_MS = 90000 // how long theirs may take to end (one starting waits for its agent to be there)
 const LAND_MS = 15000 // and someone else's, just starting, to have read what it reads
@@ -91,14 +91,23 @@ export function makeForget(d) {
 
   // What someone said before they were forgotten (when: as the record has it): never given to an agent,
   // noted or learned from again. unsaid: a conversation as the platform has it, without it, and without the
-  // bot's own answers that weren't clean of it (q.unsaid: whose), or that its record doesn't have any more.
+  // bot's own posts that weren't clean of it (postWhose), or that its record doesn't have any more.
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
   const theirWords = (st, m) => { const f = st.forgot.get(String(m.person?.id ?? '')); return !!f && !laterTs(m.ts, f.ts) }
-  const postOf = (st, channel, ts) => { const l = st.own.get(String(channel)); return st.questions.get(l?.findLast((y) => y[0] === String(ts))?.[1] || postAt(l, ts)) }
+  // Whose of theirs one of the bot's own posts may repeat: an answer, by q.unsaid; a card, by the question or
+  // the note it asks you about. (null: its record doesn't have it, or not what it's about.)
+  function postWhose(id, channel, ts) {
+    const { st, memory } = bots.get(id)
+    const { q, note } = st.own.of(channel, ts) || {}
+    if (!note) return st.questions.has(q) ? [...(st.questions.get(q).unsaid || [])] : null
+    const y = memory.get(note)
+    const l = [...st.forgot].filter(([pid, f]) => f.edits.has(note) || (y ? y.doubt?.includes(pid) : f.items.includes(note))).map(([pid]) => pid)
+    return y || l.length ? l : null
+  }
   function unsaid(id, ctx, channel = null) {
     const st = bots.get(id)?.st
     if (!ctx || !st?.forgot.size) return ctx
-    const clean = (ts) => { const q = postOf(st, channel, ts); return q ? !q.unsaid : [...st.forgot.values()].every((f) => laterTs(ts, f.ts)) }
+    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : [...st.forgot.values()].every((f) => laterTs(ts, f.ts)) }
     const stays = (m) => (m.you ? clean(m.ts) : !theirWords(st, m))
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
   }
@@ -109,10 +118,10 @@ export function makeForget(d) {
     const { st, memory } = bots.get(id)
     const out = new Set()
     const add = (pid) => { if (st.forgot.get(pid)?.open === false) out.add(pid) }
-    const answer = (q) => { for (const x of q?.unsaid || []) add(x) }
-    for (const x of turns) answer(st.questions.get(x))
+    const all = (l) => { for (const x of l || []) add(x) }
+    for (const x of turns) all(st.questions.get(x)?.unsaid)
     for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid) }
-    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) if (m.you) answer(postOf(st, channel, m.ts)); else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
+    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) if (m.you) all(postWhose(id, channel, m.ts)); else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
     return out.size ? { unsaid: [...out] } : {}
   }
   // What to look at in an answer you haven't sent yet, before it goes. (null: nothing, or you have.)

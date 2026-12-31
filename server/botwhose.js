@@ -38,10 +38,27 @@ export const withoutNote = (text, name) => { const s = String(text || ''); const
 
 // Which of its posts in a channel (l: [ts, question], as they went) one is, by its question: a part of a long
 // one, which the record doesn't have, goes by the one before it. (None: it isn't in the record.)
-export function postAt(l, ts) {
+function postAt(l, ts) {
   let [a, b] = [0, l?.length || 0]
   while (a < b) { const i = (a + b) >> 1; if (laterTs(l[i][0], ts)) b = i; else a = i + 1 }
   return l?.[a - 1]?.[1] || null
+}
+// What a bot has posted, as its record is read through (take): its answers, and its cards asking you about
+// something, which may repeat that and are never a part of the answer before them. of(channel, ts): { q },
+// the question it answered or asks you about, { note }, what it remembered that it asks you about, or null.
+export function postsOf() {
+  const answers = new Map() // by channel: [ts, question], in order
+  const each = new Map() // by channel and ts
+  return {
+    take(e) {
+      if (e.type === 'approval.asked' && e.ts) each.set(`${e.channel}:${e.ts}`, e.memory ? { note: e.memory } : { q: e.q })
+      if (e.type !== 'sent' || !e.posted) return
+      each.set(`${e.channel}:${e.posted}`, { q: e.q })
+      answers.set(e.channel, answers.get(e.channel) || [])
+      answers.get(e.channel).push([e.posted, e.q])
+    },
+    of(channel, ts) { const q = postAt(answers.get(channel), ts); return each.get(`${channel}:${ts}`) || (q ? { q } : null) },
+  }
 }
 
 // gone(st, pid, when): whether what someone said then was before they were forgotten. nameOf(id): a bot's.
@@ -79,8 +96,7 @@ export function makeWhose({ bots, gone, nameOf }) {
     const convs = new Map()
     const sids = new Map() // a question -> the sessions it's been a turn of
     const posts = new Map() // a scheduled post it ran -> whether it says what it read
-    const own = new Map() // what it posted, by channel: [ts, question], in order
-    const at = new Map() // the same, by channel and ts, and its cards: a question, or something remembered ({ note })
+    const own = postsOf() // what it posted
     let first = null // when its record begins
     const consults = new Map() // a question a Chief asked it -> that Chief's own
     const asking = new Set() // a Chief's questions that have asked another bot
@@ -105,9 +121,9 @@ export function makeWhose({ bots, gone, nameOf }) {
     // its hello, or what it says to your "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
     const byPost = (q, channel, { ts, as = null }, when) => {
-      const x = at.get(`${channel}:${ts}`) || postAt(own.get(channel), ts)
+      const x = own.of(channel, ts)
       if (x?.note) byNote(q, x.note, when)
-      else if (x) byAnswer(q, x)
+      else if (x) byAnswer(q, x.q)
       else if ((!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
     }
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(st.questions.get(e.q)?.heardAt) <= f.at)
@@ -125,7 +141,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       const about = MADE.includes(e.type) && e.item?.kind === 'person' && e.item.of === pid
       if (about) noteOf(e.item.id).about = true // (one you added yourself is in no conversation)
-      if (e.type === 'approval.asked' && e.ts) at.set(`${e.channel}:${e.ts}`, e.memory ? { note: e.memory } : e.q)
+      own.take(e)
       if (!e.conv) { if (MADE.includes(e.type) && e.item && e.item.source === 'owner') noteOf(e.item.id).else = true; return }
       if (!convs.has(e.conv)) convs.set(e.conv, { heard: 0, theirs: [], others: [] })
       const c = convs.get(e.conv)
@@ -184,11 +200,6 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       if (ENDS.has(e.type) && (e.type !== 'sent' || e.kind === 'answer')) ended.add(e.q)
       else if (e.type === 'run.started') ended.delete(e.q)
-      if (e.type === 'sent' && e.posted) {
-        at.set(`${e.channel}:${e.posted}`, e.q)
-        if (!own.has(e.channel)) own.set(e.channel, [])
-        own.get(e.channel).push([e.posted, e.q])
-      }
       if (e.type === 'consult.asked') asking.add(e.q)
       if ((e.type === 'handed' || e.type === 'consult.asked') && l && !e.refused) {
         if (l === SURE) out.cuts.set(e.prev, ['note', 'question'])
