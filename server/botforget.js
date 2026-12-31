@@ -232,6 +232,9 @@ export function makeForget(d) {
     let unsure = false
     const not = (how) => { if (how === 'unsure' || how === 'unseen') unsure = true }
     for (const s of ss) not(await d.endSession(s, { why, by, archived: false }).catch(() => 'unsure'))
+    // (The files sent to one that's over, now or before, that couldn't be deleted as it ended: tried again.)
+    const over = new Set([...ss.map((s) => s.id), ...qs.flatMap(sidsOf)])
+    if (d.sweepFolders().some((sid) => over.has(sid))) left.add('files')
     await turn()
     const runs = qs.flatMap((q) => q.runs.map((r) => ({ q, r }))).filter(({ r }) => !but.has(r.helper))
     const ids = [...new Set([...runs.map(({ r }) => r.helper), ...ss.map((s) => s.helper)].filter(Boolean))]

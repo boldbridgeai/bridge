@@ -1078,6 +1078,22 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // (A session's folder stays while it may go on: its own, not a run's.)
   botmcp.sweep({ keep: new Set(going().map((s) => s.id)) })
   botsessions.sweepTmp({ keep: new Set(going().map((s) => s.id)) })
+  // A session's own folders, once it's over: the files attached to its turns, long turns, an empty folder
+  // of its own. One that can't be deleted then (in use) is tried again as the sessions are looked at
+  // (sessionsTick), as Bridge AI starts, and as someone in it is forgotten: undeleted, by session.
+  const undeleted = new Set()
+  function dropFolders(sid) {
+    let why = null
+    for (const d of [path.join(SESSIONS, sid), path.join(ANSWERS, sid), botsessions.tmpOf(sid)].filter(Boolean)) { try { fs.rmSync(d, { recursive: true, force: true }) } catch (e) { why = e } }
+    if (why && !undeleted.has(sid)) console.log(`The files of a bot's session that's over couldn't be deleted yet (${why.code || why.message}): tried again in a while`)
+    if (why) undeleted.add(sid)
+    else undeleted.delete(sid)
+  }
+  const sweepFolders = () => { for (const sid of [...undeleted]) dropFolders(sid); return [...undeleted] }
+  {
+    const on = new Set(going().map((s) => s.id))
+    for (const dir of [SESSIONS, ANSWERS]) { try { for (const n of fs.readdirSync(dir)) if (botsessions.tmpOf(n) && !on.has(n)) dropFolders(n) } catch { /* none yet */ } }
+  }
   // A run's staging copy of the folders it changes files in (botwrite.js stage), by its helper: what
   // it was as it was made stays here, never where its agent works; gone once what changed is taken.
   const stages = new Map()
@@ -1517,7 +1533,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // the desk asks of it: whether a question is over, or someone's words are gone.
   const forget = makeForget({
     bots, sessions, delegate, record, at, apply, fresh, botOf, keptOf, sending, going, next, queue, changed, doer, safeName, nameSafe, ownerName, forgetRuns, tasks, space: SPACE, close, closeOwn, keyOfPane, kept: keptRuns,
-    dirs: { FILES, OUT, BRIEFS, WRITES, SESSIONS }, stopRun, endSession, sessionBusy: (s) => sessionBusy(s, null),
+    dirs: { FILES, OUT, BRIEFS, WRITES, SESSIONS }, stopRun, endSession, sweepFolders, sessionBusy: (s) => sessionBusy(s, null),
     refuses: (x, pid) => !!refusal(botOf(x), { id: pid }),
     abort: (q) => { for (const r of q.runs) chatRuns.get(r.helper)?.ctl.abort() },
     // (A question ended before it was answered: nothing waits for it, nor asks you about it.)
@@ -3979,8 +3995,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (s.tree) await changes.tidy(s.tree, { wait: true }).catch(() => {})
     if (s.mcpDir) botmcp.drop(s.mcpDir)
     if (s.outbox) botfiles.drop(s.outbox)
-    // (Its own folders: the files attached to its turns, long turns, an empty folder of its own.)
-    for (const d of [path.join(SESSIONS, s.id), path.join(ANSWERS, s.id), botsessions.tmpOf(s.id)].filter(Boolean)) { try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* in use: swept later */ } }
+    dropFolders(s.id)
     sessions.patch(s.id, { state: 'closed', paneId: null, ended: { at: now(), why, by } })
     if (bots.has(s.bot)) record(s.bot, 'session.ended', { sid: s.id, why, by })
     changed()
@@ -3991,7 +4006,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // used for KEEP_MS is put away.
   let tidying = false
   async function sessionsTick() {
-    if (tidying || !going().length) return
+    if (tidying) return
+    sweepFolders()
+    if (!going().length) return
     tidying = true
     try {
       const f = await fleet().catch(() => null)
