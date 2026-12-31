@@ -20,7 +20,7 @@
 import * as pointers from './pointers.js'
 import { finder } from './botnames.js'
 import { idsOf, tellers, wrote } from './botmemory.js'
-import { laterTs, timeOfTs } from './connector.js'
+import { idOf, laterTs, timeOfTs } from './connector.js'
 import { easing } from './trace.js'
 
 const SURE = 2
@@ -46,12 +46,13 @@ function postAt(l, ts) {
 // What a bot has posted, as its record is read through (take): its answers, and its cards asking you about
 // something, which may repeat that and are never a part of the answer before them. of(channel, ts): { q },
 // the question it answered or asks you about, { note }, what it remembered that it asks you about, or null.
+// (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
 export function postsOf() {
   const answers = new Map() // by channel: [ts, question], in order
   const each = new Map() // by channel and ts
   return {
     take(e) {
-      if (e.type === 'approval.asked' && e.ts) each.set(`${e.channel}:${e.ts}`, e.memory ? { note: e.memory } : { q: e.q })
+      if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, e.memory ? { note: e.memory } : { q: e.q })
       if (e.type !== 'sent' || !e.posted) return
       each.set(`${e.channel}:${e.posted}`, { q: e.q })
       answers.set(e.channel, answers.get(e.channel) || [])
