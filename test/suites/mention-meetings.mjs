@@ -266,7 +266,18 @@ try {
     await shot(p, `${tag}mention-away`)
     const was = await box.inputValue()
     await menu.locator('.slash-item.away').first().click({ force: true }) // (Playwright waits for a row that isn't aria-disabled)
-    ok(!!(await until(async () => /Desk PC isn't reachable/.test(await p.locator('.comp-note').allInnerTexts()), 3000, 50)) && await box.inputValue() === was, 'one of those, picked, puts nothing in and says why', await box.inputValue())
+    const notes = () => p.locator('.comp-note').allInnerTexts()
+    ok(!!(await until(async () => /Desk PC isn't reachable/.test(await notes()), 3000, 50)) && await box.inputValue() === was, 'one of those, picked, puts nothing in and says why', { box: await box.inputValue(), notes: await notes(), rows: await dim(), moved: await menu.evaluate((m) => 'moved' in m.dataset).catch(() => 'the list is closed') })
+    // The note stays while the list is open: going by itself after 6 s, it let the list down a line, and
+    // a row pressed just then did nothing (this check failed so now and then, the note from Old PC's
+    // meeting going as the row was clicked).
+    const top = () => menu.locator('.slash-item.away').first().boundingBox().then((x) => x?.y)
+    await p.waitForTimeout(400)
+    const before = await top()
+    await p.waitForTimeout(6300)
+    ok(before > 0 && await top() === before && /Desk PC isn't reachable/.test(await notes()), 'the list stays where it is, the note under it still there 6 seconds on', { before, now: await top(), notes: await notes() })
+    await clear()
+    ok(!!(await until(async () => !(await p.locator('.comp-note').count()), 9000, 100)), 'and the note goes by itself once the list is closed', await notes())
   }
   await clear()
   await type('@')
