@@ -825,9 +825,9 @@ try {
     }
     ok(Object.entries(r).every(([k, x]) => x === (k === 'nothing of Dana\'s' ? 'true,true,true,true,true' : 'true,false,true,false,false')), 'to Sam, about Sam, with a note from Dana\'s words in it: once Dana is forgotten it\'s given to no agent, whether you delete that note or not; one with nothing of Dana\'s is', r)
   })
+  conns.create({ platform: 'slack', name: 'Acme Helper', shared: true })
   await part('On an app the bots share', async () => {
     const [id, files] = ['Desk shared', 'Files shared'].map((x) => bot(x, { memory: 'approve', auto: true, answerers: ['model:test:one'] }))
-    conns.create({ platform: 'slack', name: 'Acme Helper', shared: true })
     const { put, connector, say } = through('slack')
     const hubs = makeHubs({ bots: () => store.live(), desk: new Proxy({}, { get: (_, k) => (...a) => d[k]?.(...a) }), make: connector })
     for (const x of [id, files]) d.add(x, combine({ id: x }, { slack: () => hubs.view(x, 'slack') }))
@@ -861,6 +861,32 @@ try {
     const was = texts(id)
     const two = await say(id, DANA, '!forget me')
     ok(about && was.length === 1 && was[0][0] === 'kept' && waits(two) && aside(kept(id)[0], DANA) && !(await asked('Foxglove', id, SAM, 'And this?', { thread: post, via: 'shortcut', about: post, channel: 'C88' })), 'the one a shortcut was used on is given; what\'s noted from it is set aside for whoever asks to be forgotten, and it isn\'t given after', [about, was, two, texts(id)])
+  })
+  await part('On a shared app, in a version before', async () => {
+    // (Which gave it a card, or another bot's post, as something a person said: as there, without shared.)
+    const r = {}
+    let n_ = 0
+    for (const k of ['a card with Dana\'s words', 'a card with Sam\'s', 'another bot\'s post']) {
+      const id = bot(`Desk before ${++n_}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
+      const { put, connector, say } = through('slack')
+      const hubs = makeHubs({ bots: () => store.live(), desk: new Proxy({}, { get: (_, x) => (...a) => d[x]?.(...a) }), make: connector })
+      const view = hubs.view(id, 'slack')
+      const read = async (a) => { const c = await view.context(a); return { ...c, messages: c.messages.map(({ shared: _, ...m }) => m) } }
+      d.add(id, combine({ id }, { slack: () => new Proxy(view, { get: (v, x) => (x === 'context' ? read : v[x]) }) }))
+      const who = k === 'a card with Sam\'s' ? SAM : DANA
+      says = () => 'Not yet.'
+      await say(id, who, 'Can we launch after the Larkspur surgery?')
+      const q = events(id).findLast((e) => e.type === 'received')
+      const c = `D${OWNER.id}`
+      if (k === 'another bot\'s post') put(c, 'On hold for the Larkspur surgery', { as: 'Files shared' })
+      else d.record(id, 'approval.asked', { q: q.q, conv: q.conv, via: 'slack', channel: c, ts: put(c, `${who.name} asked #launch: ${q.text}`).ts })
+      says = (b) => (b.includes('surgery') ? 'It waits.\nREMEMBER about yourself: Something waits for the surgery' : 'Fine.')
+      await say(id, OWNER, 'What was that about?', { dm: true })
+      const was = kept(id).map((x) => x.state).join()
+      const said = await say(id, DANA, '!forget me')
+      r[k] = [was, aside(kept(id)[0], DANA), /^Done/.test(said), /1 thing I noted had something to go by that isn't in my record/.test(said)].join()
+    }
+    ok(r['a card with Dana\'s words'] === 'kept,true,false,false' && r['a card with Sam\'s'] === 'kept,false,true,false' && r['another bot\'s post'] === 'kept,false,false,true', 'what was noted from a card goes by what the card is about; from another bot\'s post, nobody can tell, and it\'s said', r)
   })
   await part('An answer that starts as it\'s over', async () => {
     const id = bot('Desk late', { memory: 'auto', auto: true, answerers: ['model:test:one'], agentsStatus: true })

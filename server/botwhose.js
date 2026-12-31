@@ -47,7 +47,8 @@ function postAt(l, ts) {
 // you about something, which may repeat that and are never a part of the answer before them. of(channel, ts,
 // text): what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered
 // that it asks you about, or that it told someone it remembers about them ('?': which, a version before didn't
-// say; nor, on Discord, which post it was, where it told them privately: known by how it starts).
+// say; nor, on Discord, which post it was, where it told them privately: known by how it starts). at: only
+// what's in the record by its id, for one that isn't known to be this bot's.
 // (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
 const TOLD = /^Here's what I remember about you:/
 export function postsOf() {
@@ -64,6 +65,7 @@ export function postsOf() {
       answers.get(e.channel).push([e.posted, x])
     },
     of: (channel, ts, text = '') => each.get(`${channel}:${ts}`) || (TOLD.test(text) ? { notes: ['?'] } : postAt(answers.get(channel), ts)),
+    at: (channel, ts) => each.get(`${channel}:${ts}`) || null,
   }
 }
 
@@ -123,14 +125,15 @@ export function makeWhose({ bots, gone, nameOf }) {
     const byNote = (q, x, when) => { const l = levelOfNote(x, when); up(q, l); if (l === UNTOLD) untold.add(q); if (l === SURE) { out.read.add(q); out.given.add(q) } }
     // An answer given another, by its question; and one of its own posts (as: the name it went under, where
     // the bots share a connection: another bot's isn't given to it). A card asking you about something is
-    // that something's, and what it told someone it remembers is those notes' too. One the record doesn't have, and that's no older than it, says nothing anybody said:
-    // its hello, or what it says to your "approve 1".
+    // that something's, and what it told someone it remembers is those notes' too. One the record doesn't
+    // have, and that's no older than it, says nothing anybody said: its hello, or what it says to your
+    // "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
+    const byWhat = (q, x, when) => { if (x.q) byAnswer(q, x.q); for (const n of x.notes || []) byNote(q, n, when) }
     const byPost = (q, channel, { ts, text, as = null }, when) => {
       const x = own.of(channel, ts, text)
-      if (x?.q) byAnswer(q, x.q)
-      for (const n of x?.notes || []) byNote(q, n, when)
-      if (!x && (!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
+      if (x) byWhat(q, x, when)
+      else if ((!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
     }
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(st.questions.get(e.q)?.heardAt) <= f.at)
 
@@ -179,10 +182,12 @@ export function makeWhose({ bots, gone, nameOf }) {
       for (const m of [...(e.messages || []), ...(e.pins || [])]) {
         if (m?.you) byPost(e.q, e.channel, m, e.at)
         else if (isThem(m?.person?.id, pid)) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
-          other(m.text)
-          // (Another bot's, or a card, on a shared app: it's given only the one it's asked about, and what
-          // that one goes by isn't in this record: it may be theirs.)
-          if (m.shared && m.subject) up(e.q, MAY)
+          // (A card, or another bot's, on a shared app: shared, given only when it's what's asked about; or
+          // from a version before, that took it for something a person said, with only as. What another bot's
+          // goes by isn't in this record.)
+          const x = own.at(e.channel, m.ts)
+          if (!x) other(m.text)
+          if (m.shared ? m.subject : m.as !== undefined) { if (x) byWhat(e.q, x, e.at); else if (m.subject) up(e.q, MAY); else untold.add(e.q) }
         }
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)
