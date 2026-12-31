@@ -415,8 +415,9 @@ export function converse(o) {
     } else if ((reading || due || o.working()) && saysNod(words)) { carryOn(); return }
     usual = [...usual, hearing.loudness()].slice(-5)
     const at = performance.now() - quiet
+    const to = hearing.last()
     dropTurnKeep(me)
-    taken(words, me, { at, sure: quiet, text: me.ms }, no)
+    taken(words, me, { at, to, sure: quiet, text: me.ms }, no)
   }
   // The turn over, with its quick answer still on its way.
   function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(true); level = 0; last = Date.now() }
@@ -510,13 +511,17 @@ export function converse(o) {
   }
   // To the Chief of Staff, once it's sure enough to be all they had to say: they may only have stopped to think, and
   // what's said next is the rest of it (goesOn). Meanwhile all of it is heard again, where it was heard in parts.
+  // (The quiet is counted in the sound that's been heard: on a busy computer that's behind the clock, and a word already
+  // said may not have been heard yet. Nor while something may be the first of one. LATE_MS: for as long as that may take.)
+  const LATE_MS = 600
+  const quietFor = (e) => !pcm || e.mark.to == null || (hearing.at() - e.mark.to >= e.hand / 1000 * RATE && !hearing.stirs())
   async function hand(e) {
     due = e
     show()
     for (;;) {
       const left = e.mark.at + e.hand - performance.now()
       const w = e.whole
-      if (((!turn && !held) || left < -GOING_ON) && left <= 0 && (!w || w.text != null || left < -WHOLE_MS)) break
+      if (((!turn && !held) || left < -GOING_ON) && left <= 0 && (quietFor(e) || left < -LATE_MS) && (!w || w.text != null || left < -WHOLE_MS)) break
       await wait(left > 0 ? Math.min(left, 40) : 20)
       if (due !== e || over) return
     }

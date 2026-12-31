@@ -109,6 +109,14 @@ await part('hearing', async () => {
   ok(f4 > 1.9, 'what the microphone has left of the answer itself: not a part of it', f4)
   const f5 = from(soft, { before: (() => { let was = false; return (h, t) => { if (t >= 1.8 && !was) { was = true; h.reset() } } })() })
   ok(f5 >= 1.78, 'nor anything from before it was listening', f5)
+  {
+    const h = H.makeHearing()
+    const x = Float32Array.from([...room, ...voice(1)])
+    let first = null
+    let start = null
+    for (let i = 0; i + 320 <= x.length && start == null; i += 320) { if (h.push(x.subarray(i, i + 320)).started) start = i / R * 1000; if (first == null && h.stirs()) first = i / R * 1000 }
+    ok(first != null && first - 1000 <= 70 && start - first >= 40, 'the first of a word is known of before it\'s sure to be a voice', [first, start])
+  }
   ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
 })
 
@@ -810,6 +818,12 @@ try {
     const s = (await T.p.evaluate(() => window.__talk.sent)).at(-1)
     ok(s.at - a.to < 1900, `and it's there ${Math.round(s.at - a.to)} ms after the last word`)
     ok(await T.you().then((x) => /its cache/.test(x)), 'the card has those words too', await T.you())
+    await T.hush(await T.now()); await sleep(1500)
+    // The next word starts just as it would go (1.4 s): not yet heard as a voice, but it's there.
+    c0 = chiefGot().length
+    await T.say('restart the docs agent [1310] and clear its cache')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === 'Restart the docs agent and clear its cache.', 'going on just as the first half would go: still one message', told(c0))
     await T.hush(await T.now()); await sleep(1500)
     // Longer than that, and the first of it is on its way already.
     c0 = chiefGot().length

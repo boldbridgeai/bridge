@@ -56,6 +56,7 @@ function voiceOf(x, energy) {
 // their words, while talking.
 // so far(): what they've said since their first word (or since cut), with a moment from before it, as samples;
 // cut(at): the start of it moved up to there (a time of at()); at(): the sound's own time, in samples.
+// stirs(): nobody's talking yet, but the last moment had some of a voice in it: it may be the first of a word.
 // voiced(): how long they've had a voice since they started, ms; loudness(): how loud they've been, on the whole.
 // over(all): done with: nobody's talking till the next start. all: it was what they said, so none of its sound is part
 // of the next.
@@ -121,6 +122,7 @@ export function makeHearing() {
     },
     at: () => n,
     last: () => turn?.last ?? n,
+    stirs: () => !turn && hits.filter((h) => h.voice).length > 1,
     voiced: () => (turn ? turn.voiced * HOP / RATE * 1000 : 0),
     loudness: () => (turn?.count ? turn.sum / turn.count : 0),
     soFar() {
