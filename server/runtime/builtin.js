@@ -266,7 +266,7 @@ async function typeOpening(p, text) {
     if (statusOf(p) === 'blocked') throw Object.assign(new Error('asks something first'), { code: 'not_at_prompt' })
     await typeIn({ read, input, prompt, look, press }, p.paneId, text, { kind: p.kind }, { tell: false })
   } catch (e) {
-    if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text)
+    if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text, e)
     else console.log(`${p.paneId} didn't get its first message: ${e.message}`)
   }
 }

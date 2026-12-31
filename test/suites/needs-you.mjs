@@ -75,6 +75,19 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(old.length === 2 && old[0].type === 'question' && !old[0].answers && old[1].type === 'review', 'a device on an older Bridge AI: who waits on you and what finished, with nothing to answer from here', old)
   // What's proposed to memory, waiting in To Keep: one quiet item with the count, none at zero.
   ok(ny.memoryItem(0) === null && ny.memoryItem(undefined) === null && JSON.stringify(ny.memoryItem(6)) === JSON.stringify({ id: 'memory', type: 'memory', count: 6 }), 'memory to keep: one item with the count (never one per proposal), none at zero', ny.memoryItem(6))
+  // A message that waits to go to one that's free, for what its screen says (queue.js stuck): said in its own item, by why.
+  const wait = ny.itemOf(agent({ paneId: 'h1', status: 'idle' }), { held: { id: 'm1', text: 'Run the nightly check', why: 'it may be asking you something' } })
+  ok(wait?.type === 'question' && wait.held === true && wait.id === 'h1@held-m1' && wait.text === 'A message is waiting to go to it: it may be asking you something. Open it to answer, or to send the message anyway.' && wait.about === 'Run the nightly check' && !wait.answers && !wait.qid, 'a message that can\'t go to an agent: a question for you, which says why', wait)
+  ok(!ny.itemOf(agent({ status: 'idle' }), {}), 'one that\'s free with nothing waiting isn\'t listed')
+  const back = ny.itemOf(agent({ paneId: 'h1', status: 'idle' }), { held: { id: 'm1', text: 'Run the nightly check', why: 'Not sent: Claude Code has begun a new conversation since you wrote this.', back: true } })
+  ok(back?.held === true && back.text === 'Not sent: Claude Code has begun a new conversation since you wrote this.', 'one that came back to you says why itself', back)
+  {
+    // Beside what else its agent has: its finished work, or its usage limit, is still there.
+    const list = [agent({ paneId: 'h2', status: 'done', seq: 4 }), agent({ paneId: 'h3', status: 'idle', seq: 2 })]
+    const both = await ny.make({ rt: { read: async () => '' }, fleet: async () => ({ agents: list }), exhaustedOf: (id) => (id === 'h3' ? { exhausted: true } : null), heldFor: (l) => l.map((x) => ({ a: x, id: `m-${x.paneId}`, text: 'Run it', why: 'it may be asking you something' })) }).items()
+    const of = (id) => both.filter((i) => i.paneId === id).map((i) => (i.held ? 'message' : i.limit ? 'limit' : i.type)).sort().join()
+    ok(both.length === 4 && of('h2') === 'message,review' && of('h3') === 'limit,message' && new Set(both.map((i) => i.id)).size === 4, 'a message waiting for one that finished, or is out of its limit, is listed beside that', both.map((i) => [i.id, i.type]))
+  }
   // A needs-you notification: it opens the inbox at its agent, and says what else waits.
   ok(new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('inbox') === '1' && new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('agent') === 'w1:p3', "a needs-you notification's link opens the inbox at its agent (and the agent, in an app too old for the inbox)", notify.linkTo('w1:p3'))
   const fleet = [agent({ paneId: 'x1' }), agent({ paneId: 'x2' }), agent({ paneId: 'x3', status: 'working' }), agent({ paneId: 'x4' })]

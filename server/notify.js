@@ -343,6 +343,20 @@ export function onFleet(fleet, cfg = {}) {
   primed = true
 }
 
+// A message that has waited a while to go to an agent, for what its screen says (queue.js stuck): said once,
+// as its sender may be a bot, a routine or Chief of Staff, with nobody at its chat to see it there.
+export function heldUp({ a, text, why, back = false }, cfg = {}) {
+  if (cfg.notify?.needsYou === false || isMuted(a.paneId) || a.helper?.list) return
+  const says = String(why).replace(/[.]$/, '')
+  send({ kind: 'needs-you', title: back ? `A message to ${labelOf(a)} wasn't sent` : `${labelOf(a)} needs you`, body: `${back ? says : `A message is waiting to go to it: ${says}`}. \u201c${clip(String(text).replace(/\s+/g, ' '), 100)}\u201d`, paneId: a.paneId, url: linkTo(a.paneId), tag: `agent-${a.paneId}`, ...reach(cfg) })
+}
+
+// What was still held for an agent that has closed (queue.js onLost): its words, as there's no chat left to say it.
+export function closedWith(texts, cfg = {}) {
+  if (cfg.notify?.needsYou === false) return
+  for (const text of texts.slice(0, 3)) send({ kind: 'needs-you', title: 'A message wasn\'t sent', body: `Its agent was closed first. \u201c${clip(String(text).replace(/\s+/g, ' '), 300)}\u201d`, url: '/', tag: `closed-${Date.now()}`, ...reach(cfg) })
+}
+
 // ---------- Tools ----------
 // A long tool job ended (tools/index.js, one of 10 seconds or more; a quick one you're watching
 // needs no word): what it made, or why it couldn't, opening Tools. Not one you stopped. With

@@ -116,18 +116,21 @@ const bare = (s) => String(s || '').replace(/[\s│┃|>❯›→█▉▊▋▌
 const SIGN = /^[\s│┃|]*(?:(?:\(\s?o\)|\w{0,12})[>❯›→](?=\s|$))?/i
 // Where a message that was typed in stands in its box: its first line and its last, all of it, or what
 // shows of a long one. Null where it isn't there, or where it can't be told from a list's own answers.
+const further = (l) => l.replace(/^(\s*):::(?=\s|$)/, '$1') // (Crush's lines after its first begin ":::".)
 function placeOf(rows, text) {
   const all = bare(text)
   if (!all) return null
   for (let j = rows.length - 1; j >= 0; j--) {
-    if (!bare(rows[j].l) || isEdge(rows[j].l)) continue
+    if (!bare(further(rows[j].l)) || isEdge(rows[j].l)) continue
     let got = ''
     for (let i = j; i >= 0 && !isEdge(rows[i].l); i--) {
-      const { l } = rows[i], framed = i > 0 && isEdge(rows[i - 1].l)
+      const l = further(rows[i].l), framed = i > 0 && isEdge(rows[i - 1].l)
       // (Its box's own sign can have letters: Goose's "( O)>", Aider's "architect>".)
       const signed = bare(l.replace(SIGN, '')) + got
       got = signed === all ? signed : bare(l) + got
       if (!all.endsWith(got)) break
+      // (All of a longer one, word for word: that's it, however its box is drawn.)
+      if (got === all && all.length >= 20) return { i, j }
       if (got !== all && !((framed || i === 0) && got.length >= 40)) continue
       if (!framed && i > 0 && !BOX_LINE.test(l) && !/^\s*[│┃]/.test(l)) continue
       return (ROW.test(l) || NUMBERED.test(l)) && answersBy(rows, i, j) ? null : { i, j }
@@ -162,6 +165,77 @@ export function asking(kind, screen, mine = null) {
   return !!a.waits?.test(over) || (!!box.open && /[[(]y\/n\b[^\])\n]{0,20}[\])]:\s*$/i.test(over))
 }
 
+// ---------- a live question, of a shape none of its own says ----------
+// The last thing on its screen is a choice between a yes and a no, set out as one: a menu with one picked, buttons
+// in a row, a letter for each, numbers under what's asked, or "(yes/no)" with nothing after it. In any of the
+// languages below. Whatever is drawn after it, its message box say, and it's only what the agent said.
+const either = (l) => new RegExp(`^(?:${l})(?![\\p{L}])`, 'iu')
+const YES = either('yes|allow|approve|accept|always|trust|run (?:once|it|command)|oui|autoriser|accepter|approuver|toujours|ja|(?:einmal |immer )?(?:erlauben|zulassen|genehmigen|ausführen)|immer|s[ií]|permitir|aceptar|aprobar|siempre|sim|aceitar|aprovar|sempre|consenti|accetta|approva|toestaan|altijd|tak|zezwól|zawsze|да|разрешить|всегда|evet|izin ver')
+const YES_CJK = /^(?:允许|允許|同意|批准|接受|总是|總是|始终|是(?!否)|はい|許可|承認|常に|예|네|허용|승인|항상)/
+const NO_ALONE = /^(?:no|non|nein|n[ãa]o|nee|nie|нет|hayır|否|不)(?=\s*(?:$|[,.;:(（[，、]))/iu
+const NO_WORD = either('deny|reject|decline|refuse|cancel|don[\'’]t allow|refuser|annuler|rejeter|ablehnen|verweigern|abbrechen|denegar|rechazar|cancelar|negar|recusar|rejeitar|rifiuta|nega|annulla|weigeren|annuleren|odmów|anuluj|отклонить|запретить|отмена|reddet|iptal')
+const NO_CJK = /^(?:拒绝|拒絕|取消|不允许|不允許|不同意|いいえ|拒否|キャンセル|아니요|거부|취소)/
+const ONCE_CJK = /^.{0,6}(?:允许|允許|許可(?:する)?|허용)$/ // ("This time only", then it: 今回のみ許可, 한 번 허용.)
+const no = (s) => NO_ALONE.test(s) || NO_WORD.test(s) || NO_CJK.test(s), yes = (s) => !no(s) && (YES.test(s) || YES_CJK.test(s) || ONCE_CJK.test(s.trim()))
+const both = (l) => l.some(yes) && l.some(no)
+// "(yes/no)" to type an answer to, or npm's "(y)".
+const TO_TYPE = /(?:[[(（]\s*(?:y(?:es)?\s*[/|]\s*no?|o(?:ui)?\s*\/\s*n(?:on)?|j(?:a)?\s*\/\s*n(?:ein|ee)?|s(?:[ií]|im)?\s*\/\s*n(?:o|ão)?|是\s*\/\s*否|はい\s*\/\s*いいえ|예\s*\/\s*아니요?|да\s*\/\s*нет)\s*[\])）]|[?？]\s*[[(](?:y|yes)[\])])\s*[:：?？]?$/iu
+const KEYS = /[↑↓←→⏎↵]|\b(?:enter|return|esc|tab|space)\b/gi
+const PICKED = /^([\s│┃|]*)((?:[❯›>▶▸●◉→]\s*)?)((?:\[[ x*]?\]\s*|\d+[.)\]]\s*|[[(]\p{L}[\])]\s*)?)(.*?)[\s│┃|]*$/iu
+// eslint-disable-next-line no-control-regex
+const COLOURED = /\x1b\[(?:[\d;]*;)?(?:7|4[0-7]|10[0-7]|48;[\d;]+)m[^\x1b\n]/
+// What's drawn on each line, a space on a colour too: a box can be only that.
+const drawn = (raw) => ({ l: plain(raw), any: !!plain(raw).trim() || COLOURED.test(raw), lit: COLOURED.test(raw) })
+// The choices in a row: [ Allow ] [ Deny ], [a]llow [d]eny, or on a colour with the others beside it.
+function inRow(r, keys) {
+  const l = r.l.replace(/[│┃|]/g, ' ').trim()
+  const letters = [...l.matchAll(/[[(](\p{L})[\])](\p{L}[\p{L}'’]*)/gu)].map((m) => m[1] + m[2])
+  if (letters.length > 1) return letters
+  const buttons = [...l.matchAll(/\[\s*([^[\]]{1,24}?)\s*\]|<\s*([^<>]{1,24}?)\s*>/g)].map((m) => m[1] || m[2])
+  if (buttons.length > 1 && !l.replace(/\[[^[\]]*\]|<[^<>]*>/g, '').trim()) return buttons
+  const words = l.split(/\s{2,}/)
+  return words.length > 1 && (r.lit || keys) && words.every((w) => yes(w) || no(w)) ? words : []
+}
+// Or one on each line, up from j: [{ sign, mark, text }].
+function inList(rows, j) {
+  const out = []
+  let at = null, form = null
+  for (let i = j; i >= 0 && out.length < 9 && rows[i].any && !isEdge(rows[i].l); i--) {
+    const [, before, sign, mark, rest] = PICKED.exec(rows[i].l)
+    const letter = /^[[(]\p{L}[\])]$/u.test(mark)
+    const x = { i, sign: !!sign, form: letter ? 'letter' : /^\d/.test(mark) ? 'number' : '', text: (letter ? mark[1] : '') + rest, lit: rows[i].lit }
+    if (!rest || x.text.length > 60) break
+    if (at == null) { at = before.length + sign.length; form = x.form } else if (before.length + sign.length !== at || x.form !== form) break
+    out.unshift(x)
+  }
+  return out
+}
+// screen: as read, with its colours. text: a message that was typed in since, whose own words ask nothing.
+export function asksNow(screen, text = null) {
+  const rows = String(screen || '').replace(/\r/g, '').split('\n').map(drawn)
+  const at = text && placeOf(rows, text)
+  if (at) rows.splice(at.i, at.j - at.i + 1, drawn('its message box'))
+  const end = rows.findLastIndex((r) => r.any)
+  if (end < 0) return false
+  // (Under its choices: the edge they're framed with, and a line of the keys that pick one.)
+  let j = end, keys = false
+  for (; j > Math.max(0, end - 4); j--) {
+    const { l, any } = rows[j]
+    if (any && !isEdge(l) && !(/\S/.test(l) && (l.match(KEYS) || []).length > 1 && !both(inRow(rows[j])))) break
+    if (any && !isEdge(l)) keys = true
+  }
+  let from = j
+  if (!(j === end && TO_TYPE.test(rows[j].l.trim())) && !both(inRow(rows[j], keys))) {
+    const l = inList(rows, j), of = l.map((x) => x.text)
+    const signs = l.filter((x) => x.sign).length, lit = l.filter((x) => x.lit).length
+    const asked = l.length && rows.slice(Math.max(0, l[0].i - 3), l[0].i).some((r) => /[?？]\s*$/.test(r.l.replace(/[│┃|]/g, '')))
+    if (!both(of) || !(signs === 1 || (!signs && (lit === 1 || l[0].form === 'letter' || (l[0].form === 'number' && asked))))) return false
+    from = l.find((x) => yes(x.text) || no(x.text)).i
+  }
+  // (The message's own words, as they are in it.)
+  return !text || !bare(text).includes(bare(rows.slice(from, j + 1).map((r, i) => (i ? r.l : r.l.replace(SIGN, ''))).join('')).slice(-60))
+}
+
 // Its message box, and nothing asked under it: what's typed is a message. For Antigravity CLI, whose
 // questions are read as its card is (promptUp).
 export const boxFree = (kind, screen) => { const { box } = look(kind, screen); return !!box && !box.open && !asks(words(box.under)) && !promptUp(screen) }
@@ -170,3 +244,14 @@ export const footOf = (kind, screen) => { const { rows, box } = look(kind, scree
 // Whether a message that was typed in and not sent is still in its box: true, false (its box is there
 // without it), or null (no box to be seen).
 export const boxHas = (kind, screen, text) => { const { box, has } = look(kind, screen, text); return !box ? null : has }
+// Whether it's the whole of what's in its box, seen to be: anything else, or a box that can't be told, and it isn't.
+export function boxIs(kind, screen, text) {
+  const all = rowsOf(screen), at = text && placeOf(all, text)
+  if (!at) return false
+  const rows = without(all, at), box = boxOf(kind, rows)
+  const empty = (l) => l.every((r) => !bare(further(r.l))), next = rows[at.i + 1]
+  // (Nothing right under it: one with no edge there, or whose edge isn't known.)
+  const ends = !next || next.gap || isEdge(next.l) || empty([next])
+  if (!box || box.signs) return !!box && BOX_LINE.test(all[at.i].l) && ends
+  return box.at <= at.i && empty(rows.slice(box.at, at.i)) && empty(box.inside) && (!(box.open || adapter(kind).drawn) || ends)
+}

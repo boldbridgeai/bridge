@@ -19,6 +19,8 @@ export function heldWhy(reason) {
   let m
   if (s === 'a question is waiting for your answer') return t('a question is waiting for your answer')
   if (s === 'a question came up for your answer') return t('a question came up for your answer')
+  if (s === 'it may be asking you something') return t('it may be asking you something')
+  if (s === 'there\'s something typed in its box') return t('there\'s something typed in its box')
   if (s === 'its screen can\'t be read just now') return t('its screen can\'t be read just now')
   if (s === 'its screen keeps changing') return t('its screen keeps changing')
   if (s === 'a menu or dialog is open') return t('a menu or dialog is open')

@@ -231,7 +231,11 @@ const pieces = (t) => { const cs = Array.from(t); const out = []; for (let i = 0
 // box still looks empty, as if the message had gone; read together, the Enter is a newline in it.
 // pressesEnter: whether it's herdr that does, which refuses an agent waiting on an answer (agent_blocked).
 export const pressesEnter = (paneId) => !isOwn(paneId)
-export async function prompt(paneId, t, { enterAfter = 120, enter = true } = {}) {
+// maybe: an error that leaves it unknown whether it was typed in (herdr's own answers have a code).
+export async function prompt(paneId, t, o) {
+  try { return await typeIt(paneId, t, o) } catch (e) { throw e.code && !/^E[A-Z]+$/.test(e.code) ? e : Object.assign(e, { maybe: true }) }
+}
+async function typeIt(paneId, t, { enterAfter = 120, enter = true } = {}) {
   if (!isOwn(paneId) && enter) { await cli.prompt(paneId, t); return { ok: true, entered: true } }
   await sock.input(paneId, pieces(String(t).replace(/\r\n?/g, '\n')).map((text) => ({ text })))
   if (!enter) return { ok: true, entered: false }
