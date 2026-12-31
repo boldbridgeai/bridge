@@ -52,7 +52,7 @@ const PAUSE = 150 // ms of quiet before what's been said so far is turned into t
 const SAME = 0.12 * RATE // a sound this short after a pause (a breath, lips) isn't more words
 const LONG = 12 * RATE // the text of a stretch this long is kept at its next pause, and the next look goes on from there
 const WHOLE_AT = 400 // ms of quiet before what was heard in parts is heard again as one
-const WHOLE_MS = 700 // the most that's waited for, past when it would have gone to the Chief of Staff
+const WHOLE_MS = 1000 // the most that's waited for, past when it would have gone to the Chief of Staff
 const VOICED = 250 // ms of a voice that comes out as no words is still something said: it's waited on...
 const NONE_MS = 950 // ...this long, and what's said next is heard with it
 const MORE_THAN_YEAH = 700 // ms of a voice are more than a "yeah": a few words the model couldn't make out come out as one
@@ -474,7 +474,7 @@ export function converse(o) {
       if (read) voice.stop(); else if (cut || voice.busy()) o.stopVoice(); else voice.go()
     } else if (cut) { cutOff(); o.stopVoice() } else voice.go()
     // (hand: how long a quiet after it before the Chief of Staff has it. Talk let go: it's all said.)
-    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null, joins: had, sounds: [...(was?.sounds || []), ...(me.missed?.sounds || []), me.sound.id], hand: me.done ? 0 : handAfter(words) }
+    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null, joins: had, sounds: [...(was?.sounds || []), ...(me.missed?.sounds || []), me.sound.id], hand: me.done ? 0 : handAfter(words, /[?？]/.test(talked.at(-1)?.it || '')) }
     if (me.whole && me.whole.on === was) e.whole = me.whole
     else { me.whole?.look.drop(); if (inParts(me, was)) e.whole = hearWhole(me, was) }
     // (Its sound, for Dictations: with the first half of it.)

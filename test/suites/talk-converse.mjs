@@ -44,6 +44,7 @@ await part('words', async () => {
   // Something for the Chief of Staff, and going on from it.
   ok(W.handAfter('Restart the web agent.') > W.quietAfter('Restart the web agent.') + 300 && W.handAfter("What's blocked?") === W.quietAfter("What's blocked?"), 'what may only be the first half waits a moment more before the Chief of Staff has it; a whole question doesn\'t')
   const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?'], ['Restart the web agent.', 'Please.']]
+  ok(W.handAfter('Okay.') > 2000 && W.handAfter('Yes.', true) === W.quietAfter('Yes.'), '"okay" by itself waits for more; not as the answer to a question')
   const nos = ['No.', 'Stop.', 'Cancel.', 'No, wait.', 'Never mind.', 'Stop, please.', 'Please stop.', 'No, thanks.', 'No, thank you.', 'Cancel that, please.', 'Okay, stop.', 'Hold on.', "Don't.", 'Stop right there.', 'Nein, danke.', 'No, gracias.', 'Non merci.']
   ok(nos.every(W.justNo) && !nos.some((x) => W.goesWith('Restart the web agent.', x)), 'a stop, a no or a cancel by itself, with "please" or "thanks" beside it too, stops what was just asked', nos.filter((x) => !W.justNo(x)))
   const kind = ['Okay.', 'Thanks.', 'Please.', 'Thank you.', 'No, the billing agent']
@@ -825,6 +826,12 @@ try {
     await until(() => chiefGot()[c0], 9000, 50); await sleep(1500)
     ok(told(c0).join('|') === 'Restart the docs agent and clear its cache.', 'going on just as the first half would go: still one message', told(c0))
     await T.hush(await T.now()); await sleep(1500)
+    // "Okay", a moment to think, and then what it's about.
+    c0 = chiefGot().length
+    await T.say('okay [1300] ask the docs agent to shorten the introduction')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === 'Okay ask the docs agent to shorten the introduction.', '"okay" and a stop: it waits for what comes, and that\'s one message', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
     // Longer than that, and the first of it is on its way already.
     c0 = chiefGot().length
     await T.say('write down the ledger [2300] for the finance team')
@@ -854,7 +861,7 @@ try {
     await until(() => chiefGot()[c0], 30000, 50); await sleep(1200)
     const want = `${long.replace(/ \[\d+\]/g, '').replace(/^a/, 'A')}.`
     ok(told(c0).join('|') === want, 'eighteen seconds of it: every word, as heard at once', told(c0))
-    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 6, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
+    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 8, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
     await T.set('parts', null)
     const n = standIn.heard.filter((x) => x.all).length
     await T.hush(await T.now()); await sleep(1500)

@@ -81,7 +81,8 @@ export const quietAfter = (s) => ({ done: 550, maybe: 950, more: 2300 })[howDone
 // How long a quiet after it is before the Chief of Staff has it. A moment more where it may only be the first half:
 // people stop for longer than 950 ms in the middle of what they're saying about once in ten times, longer than this
 // about once in fifty (pauses of one speaker: half are under 450 to 600 ms, and they spread as a log-normal does).
-export const handAfter = (s) => ({ done: 550, maybe: 1400, more: 2300 })[howDone(s)]
+// ("Okay" or "yes" by itself is mostly how something begins; not as an answer to what it asked.)
+export const handAfter = (s, asked = false) => ({ done: 550, maybe: 1400, more: 2300 })[saysNod(s) && !asked ? 'more' : howDone(s)]
 // ...and going on this soon after the last word is still the same thing said, with the first of it at the Chief of
 // Staff's already.
 export const SAME_MS = 4000
