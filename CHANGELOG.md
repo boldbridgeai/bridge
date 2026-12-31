@@ -2,6 +2,29 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.3
+
+Needs You shows only what's still being asked, Talk has a new card and a more human voice, and messages to agents and changes in Studio are kept when a computer is slow to answer.
+
+### Changes
+
+- **Talk's card** has the same look as the meetings card, in Bridge AI's window and over other apps. Minimize makes it one line while the conversation goes on. It can be pinned and dragged, and stays where you left it. One shape moves with your voice as it listens and with the answer as it speaks, and keeps still with Reduce Motion. Mute is in the card's header, and Open its chat is at the bottom.
+- **Talk in the menu bar** starts a conversation on that card over the app you're in, also with Bridge AI's window closed. When Talk can't start, or can't read an answer aloud, the card says why and what to do.
+- **A voice that sounds like a person**, for answers in English: 29 to choose from, one 72 MB download, made on your computer. Hear each one first in Settings › Meetings & Voice › Spoken Answers. Reading starts as soon as the first sound is made. Other languages keep the voices they had, and a voice you picked stays.
+- **Undo for memory**: Tidy Up, merging two names, and what you keep from the nightly tidy can be undone, and wait in Recently Deleted for 30 days.
+
+### Fixes
+
+- **Needs You**: a question answered in its terminal, on your phone or on another computer leaves the menu bar card, its icon, Home, the sidebar and the window's title within about two seconds, also for agents on your other computers. If it was answered somewhere else while you looked at it, the card says so, takes away Yes and No, and shows what the agent asks now.
+- **Answering an agent**: empty lines at the end of a command aren't shown and don't have to be scrolled. When the command isn't on the agent's screen, only its description, Bridge AI opens the agent instead of offering Yes. After you answer in Chat, the next question reaches Needs You in a moment.
+- **Notifications**: the desktop app's notification for a question goes once the question is answered.
+- **Messages to agents**: messages waiting for an agent are kept when the computer sleeps, or the agent is restarted, moved or reopened. One that couldn't be sent goes back in the message box, with the reason. A question that an agent asks just as your message goes in isn't answered by it, for the questions Bridge AI knows. Chat says when your computer hasn't answered yet, and keeps the message.
+- **Talk on two devices**: when you start Talk on another device, the first one stops listening, and what you say is sent once.
+- **Talk**: Stop on the card over other apps stops a message that's about to be sent. Versions, money, times, pull requests and file names are read as words.
+- **Chief of Staff**: a playbook change made on your message counts as yours on a slow computer too. One made on a program's message just after your turn waits for your OK.
+- **Studio**: what you type while a save is on its way is kept when you leave the file, also if the window closes before the save is answered. A new file that's slow to be made no longer opens over another file you went on to.
+- **The @ list** stays in its place while it's open.
+
 ## 3.31.2
 
 Files, Changes and Preview are tabs of an agent again, and Insights is a tab of Meetings again.
