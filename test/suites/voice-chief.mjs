@@ -457,7 +457,7 @@ try {
     ok(!!(await until(async () => /The voice is ready\. What comes next is read aloud\./.test(await card(p).innerText()), 6000, 100)) && !(await card(p).locator('.talk-voice').count()) && !(await sounds(p)).length, 'ready: said, and what was already answered isn\'t read all of a sudden', await card(p).innerText())
     const from = logLines().length
     await hold(p, p.locator('.ask-btn'))
-    ok(!!(await until(async () => (await sounds(p)).length >= 2, 10000, 100)) && !(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && spoken(from).every((x) => x.sid === 'zoey'), 'the next answer is read with it, never the basic one', spoken(from))
+    ok(!!(await until(async () => (await sounds(p)).length >= 2, 10000, 100)) && !(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && spoken(from).every((x) => x.sid === 'micah'), 'the next answer is read with it, never the basic one', spoken(from))
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   }
@@ -466,16 +466,16 @@ try {
   {
     const { ctx, p, errors } = await open(LOCAL)
     const sec = await toSettings(p)
-    ok(JSON.stringify(await names(sec)) === '["Zoey","Juniper","Maeve","Easton","Micah","Hugh"]' && await picked(sec) === 'Zoey', 'the natural voices by name, six of them, the first one read with', await names(sec))
+    ok(JSON.stringify(await names(sec)) === '["Micah","Easton","Everly","Zoey","Maeve","Imogen"]' && await picked(sec) === 'Micah', 'the natural voices by name, six of them, the first one read with', await names(sec))
     await sec.locator('.voice-more > summary').click()
     const rest = await sec.locator('.voice-more .voice-name').allInnerTexts()
-    ok(rest.length === 24 && rest[0] === 'Everly' && rest.at(-1) === 'Samantha', 'the other 23 and this device\'s basic one under More voices', rest)
+    ok(rest.length === 24 && rest[0] === 'Juniper' && rest.at(-1) === 'Samantha', 'the other 23 and this device\'s basic one under More voices', rest)
     const from = logLines().length
     await sec.locator('.voice-play[aria-label="Play Easton"]').click()
     ok(await sec.locator('.voice-play[aria-label="Stop Easton"]').count() === 1, 'playing: its button is Stop')
     const heard = await until(() => (spoken(from).length && spoken(from)), 8000, 100)
     ok(!!(await until(async () => (await sounds(p)).length > 0, 8000, 50)) && heard[0].tts.startsWith('Good morning.') && heard[0].sid === 'easton' && heard[0].speed === 0, 'made on the computer, played here, at the usual pace', heard)
-    ok(await picked(sec) === 'Zoey', 'playing one doesn\'t pick it')
+    ok(await picked(sec) === 'Micah', 'playing one doesn\'t pick it')
     await sec.locator('.voice-row', { hasText: 'Easton' }).locator('input').check()
     await sec.locator('.voice-pace select').selectOption('1.15')
     ok(await picked(sec) === 'Easton' && await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('cc-voice')); return v.voice === 'natural' && v.natural === 'phonon:easton' && v.rate === 1.15 }), 'picked, with the pace', await p.evaluate(() => localStorage.getItem('cc-voice')))

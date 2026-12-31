@@ -1,83 +1,94 @@
-// The Talk card's shape (Shape.jsx): one soft body, told apart by its form in each state, and moving from one to the
-// next. A ring, open to you, while it listens; gathered small and turning over while it thinks; a full body with two
-// softer ones round it while it speaks; crossed out when it's muted; parted in two when it's paused.
+// The Talk card's wave (Shape.jsx): dictation's line of bars (dictation/Pill.jsx Wave), grown for a conversation, so
+// talking looks the same wherever you talk. While it listens the bars are your voice, the newest on the right, going
+// left, as dictation's do; while it speaks they are its own, out from the middle to both sides; while it thinks they
+// rock gently in a wave. Muted, they lie down as a row of dots; paused, two of them stand in the middle.
 //
-// It moves with the real sound (levels.js): quick to rise and slow to fall, the softer bodies later than the first, so
-// it reads as breath and not as a meter. Only numbers and paths here, no page: shape(state) gives a body to step().
-const N = 36 // points round it: as many as a curve this small needs
+// It moves with the real sound (levels.js): each bar quick to rise and slower to fall, so it reads as a voice and not as
+// a meter. Only numbers and a path here, no page: shape(state) gives a wave to step().
+export const BARS = 27 // as many as it ever has; span says how many of them show, the others gone from its two ends
+const MID = (BARS - 1) / 2
+const PAST = 40 // how much of the sound is kept, a TICK each
+const TICK = .06
 
-// size: of half the box. hole: how thick its ring is, less than 1 (0: full). lobes: how three-cornered it is, turning
-// at spin. alive: how uneven its edge is by itself; up: how much of the sound it takes. near and far: the two softer
-// bodies, soft: how much of them shows. cut: a gap across it, at turn (in turns of the circle). bar: a line in that gap.
+// Each state's bars, i from the middle, at t seconds, with what has been heard, newest first: 0 (a dot) to 1.
+const near = (past, k) => { const a = Math.floor(k), f = k - a; return (past[a] || 0) * (1 - f) + (past[a + 1] || 0) * f }
+// (Not every bar takes the same of it, or a steady voice would be a block.)
+const own = (i) => .86 + .14 * Math.sin(i * 2.4 + .8)
+const breath = (i, t) => .035 * (1 + Math.sin(t * 2.1 - i * .55))
+// (While it listens it's never quite still, so you see it does; while it speaks it moves with what's heard and nothing
+// else.)
+// (Lower towards its two ends, so it fades out there and isn't cut off.)
+const ends = (i, half) => Math.min(1, .3 + .7 * (half + 1 - Math.abs(i)) / Math.min(5, half + 1))
 const FORMS = {
-  ready: { size: .46, hole: 0, lobes: 0, spin: 0, alive: 0, up: 0, near: .46, far: .46, soft: 0, cut: 0, turn: .125, bar: 0 },
-  listening: { size: .56, hole: .8, lobes: 0, spin: 0, alive: .012, up: 1, near: .68, far: .68, soft: .7, cut: 0, turn: .125, bar: 0 },
-  thinking: { size: .36, hole: 0, lobes: .1, spin: 1.8, alive: 0, up: 0, near: .54, far: .54, soft: .7, cut: 0, turn: .125, bar: 0 },
-  speaking: { size: .5, hole: 0, lobes: 0, spin: 0, alive: .018, up: 1, near: .64, far: .76, soft: 1, cut: 0, turn: .125, bar: 0 },
-  muted: { size: .52, hole: .8, lobes: 0, spin: 0, alive: 0, up: 0, near: .52, far: .52, soft: 0, cut: .17, turn: .125, bar: 1 },
-  paused: { size: .52, hole: 0, lobes: 0, spin: 0, alive: 0, up: 0, near: .52, far: .52, soft: 0, cut: .24, turn: .25, bar: 0 },
+  ready: () => 0,
+  listening: (i, t, past, half) => Math.max(breath(i, t), near(past, Math.max(0, half - i)) * own(i) * ends(i, half)),
+  speaking: (i, t, past, half) => { const far = Math.abs(i); return near(past, far * .7) * own(far) * (1 - .7 * (far / (half + 1)) ** 2) },
+  thinking: (i, t) => .2 * (1 - Math.cos(t * 5.2 - i * .42)),
+  muted: () => 0,
+  paused: (i) => (Math.abs(i) === 1 ? .62 : 0),
 }
-// The others are one of these: no microphone, no computer and over are crossed out; a moment's drop waits, as opening
-// does, as a ring that isn't open to you yet.
-const AS = { opening: 'listening', away: 'listening', lost: 'muted', far: 'muted', ended: 'muted', error: 'muted' }
+// With less motion, one still form of each.
+const STILL = {
+  ...FORMS,
+  listening: (i, t, past, half) => .5 * Math.abs(Math.sin(i * 1.9 + 1)) * ends(i, half),
+  speaking: (i, t, past, half) => .85 * own(Math.abs(i) * 1.7) * Math.max(.1, 1 - (Math.abs(i) / (half + 1)) ** 1.4),
+  thinking: (i) => .2 * (1 - Math.cos(i * .8)),
+}
+// The others are one of these: no microphone, no computer and over lie down as muted does; a moment's drop waits, as
+// opening does, as a wave with nothing in it yet.
+const AS = { opening: 'ready', away: 'ready', lost: 'muted', far: 'muted', ended: 'muted', error: 'muted' }
 export const formOf = (state) => AS[state] || (FORMS[state] ? state : 'ready')
 // Whether it moves by itself, and so is drawn again and again; the others are drawn till they've come to rest.
 export const moves = (state) => ['listening', 'speaking', 'thinking'].includes(state)
 
-// A closed curve round the middle, r points out, each harmonic [corners, how much, where] added to it.
-function curve(r, harm) {
-  const x = [], y = []
-  for (let i = 0; i < N; i++) {
-    const a = i / N * Math.PI * 2
-    let k = 1
-    for (const [n, much, at] of harm) k += much * Math.cos(n * a + at)
-    x.push(r * k * Math.cos(a)); y.push(r * k * Math.sin(a))
-  }
-  const f = (v) => Math.round(v * 100) / 100
-  let d = `M${f(x[0])} ${f(y[0])}`
-  for (let i = 0; i < N; i++) {
-    const p = (i + N - 1) % N, n = (i + 1) % N, m = (i + 2) % N
-    d += `C${f(x[i] + (x[n] - x[p]) / 6)} ${f(y[i] + (y[n] - y[p]) / 6)} ${f(x[n] - (x[m] - x[i]) / 6)} ${f(y[n] - (y[m] - y[i]) / 6)} ${f(x[n])} ${f(y[n])}`
-  }
-  return `${d}Z`
-}
+const f2 = (v) => Math.round(v * 100) / 100
 const toward = (dt, speed) => 1 - Math.exp(-dt * speed)
 
-// One, in a box 100 across with its middle at 0,0. step(dt seconds, loud 0 to 1): what to draw now: { core, near, far
-// (paths), soft (how much of the softer two shows), cut (the gap's width), line ([x, y] half of it), bar (how much of the
-// line across shows) }. still(): as it is at rest in this state, for less motion. rest(): whether it has come to rest.
-export function shape(first = 'ready') {
-  let to = FORMS[formOf(first)]
-  const p = { ...to }
-  let t = 0, turned = 0
-  let loud = 0, late = 0, later = 0 // the sound, as the body has it, and the two round it
+// One, its middle at 0,0: bars `wide` across, `gap` from one to the next, `tall` at most. span: how many of them show.
+// step(dt seconds, loud 0 to 1): what to draw now, { d (a path), bars (each one's height, 0 to 1, from the left) }.
+// size(span, tall): more or fewer of them, taller or lower, from here on. still(): as it is at rest in this state, for
+// less motion. rest(): whether it has come to rest.
+export function shape(first = 'ready', { span = BARS, tall = 44, wide = 3, gap = 5.5 } = {}) {
+  let state = formOf(first)
+  let to = { span, tall }
+  const now = { span, tall }
+  const past = Array(PAST).fill(0)
+  const bars = Array(BARS).fill(0)
+  let t = 0, due = 0, most = 0
   const draw = () => {
-    const l = loud * p.up, l1 = late * p.up, l2 = later * p.up
-    const alive = p.alive + l * .024
-    const edge = [[2, alive, t * 1.3], [3, alive * .55, 1.1 - t * 1.7], [5, alive * .25, 2.2 + t * 2.3], [3, p.lobes, turned * 3]]
-    const R = 50 * (p.size + l * .13)
-    const a = p.turn * Math.PI * 2
-    const round = (at, k) => [[2, alive * 1.3, at - t * .9], [3, alive, 2 + at + t * 1.2], [3, p.lobes * k, turned * 3 - .5]]
-    return {
-      core: curve(R, edge) + (p.hole > .02 ? curve(Math.max(0, R - 28 * (1 - p.hole)), edge) : ''),
-      near: curve(50 * (p.near + l1 * .16), round(.7, .7)), far: curve(50 * (p.far + l2 * .2), round(2.1, .5)),
-      soft: p.soft, cut: p.cut * 50, line: [Math.cos(a) * 50 * (p.size + .14), Math.sin(a) * 50 * (p.size + .14)], bar: p.bar, reach: p.size / (p.size + .14),
+    let d = ''
+    const half = now.span / 2
+    for (let n = 0; n < BARS; n++) {
+      // (The ones at its ends come and go by their size. With nothing in it, a bar is a dot.)
+      const k = Math.max(0, Math.min(1, half - Math.abs(n - MID) + .5))
+      if (k < .03) continue
+      const w = wide * k, h = w + Math.max(0, now.tall * k - w) * bars[n], r = w / 2
+      const x = f2((n - MID) * gap - r), y = f2(-h / 2 + r), v = f2(h - w)
+      d += `M${x} ${y}a${f2(r)} ${f2(r)} 0 0 1 ${f2(w)} 0v${v}a${f2(r)} ${f2(r)} 0 0 1 ${f2(-w)} 0z`
     }
+    return { d: d || 'M0 0', bars: bars.slice() }
   }
+  const half = () => (to.span - 1) / 2
   return {
-    set(state) { to = FORMS[formOf(state)] },
+    set(s) { const was = state; state = formOf(s); if (was !== state) { past.fill(0); due = 0; most = 0 } },
+    size(s, h) { to = { span: s, tall: h } },
     step(dt, sound = 0) {
       const d = Math.min(dt, .1) // (a page that was away: on from where it was)
       t += d
-      const want = to.up ? Math.max(0, Math.min(1, sound)) : 0
-      loud += (want - loud) * toward(d, want > loud ? 12 : 4.5)
-      late += (loud - late) * toward(d, 8)
-      later += (late - later) * toward(d, 5)
-      for (const k in p) p[k] += (to[k] - p[k]) * toward(d, 9)
-      turned += p.spin * d
+      // (A quiet voice shows too: the square root of it, as dictation's bars are.)
+      most = Math.max(most, moves(state) ? Math.sqrt(Math.max(0, Math.min(1, sound))) : 0)
+      // (The newest bar follows the sound at once; what it was goes on to the next each tick.)
+      past[0] = Math.max(most, past[0] * (1 - toward(d, 9)))
+      due += d
+      while (due >= TICK) { due -= TICK; past.pop(); past.splice(1, 0, past[0]); most = 0 }
+      for (let n = 0; n < BARS; n++) {
+        const want = Math.min(1, FORMS[state](n - MID, t, past, half()))
+        bars[n] += (want - bars[n]) * toward(d, want > bars[n] ? 22 : 10)
+      }
+      for (const k in now) now[k] += (to[k] - now[k]) * toward(d, 9)
       return draw()
     },
-    still() { Object.assign(p, to); t = 0; turned = 0; loud = late = later = to.up ? .35 : 0; return draw() },
-    rest: () => loud < .004 && later < .004 && Object.keys(to).every((k) => Math.abs(p[k] - to[k]) < .004),
+    still() { Object.assign(now, to); t = 0; past.fill(0); for (let n = 0; n < BARS; n++) bars[n] = STILL[state](n - MID, 0, past, half()); return draw() },
+    rest: () => !moves(state) && bars.every((v, n) => Math.abs(v - FORMS[state](n - MID, t, past, half())) < .004) && Object.keys(to).every((k) => Math.abs(now[k] - to[k]) < .05),
   }
 }

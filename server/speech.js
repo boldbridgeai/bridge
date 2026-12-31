@@ -174,8 +174,8 @@ export const NATURAL = {
 // FIRST_VOICE: the one it reads with till another is picked. Changing the default is changing this name.
 // Its voices are files of their own (a repository beside the model's), 0.26 MB each, and come with it. BEST: the
 // short list in Settings; the rest are under More voices.
-export const FIRST_VOICE = 'zoey'
-const BEST = ['zoey', 'juniper', 'maeve', 'easton', 'micah', 'hugh']
+export const FIRST_VOICE = 'micah'
+const BEST = ['micah', 'easton', 'everly', 'zoey', 'maeve', 'imogen']
 const PHONON_VOICES = [ // name, its file there, its SHA-256, British
   ['zoey', 'NbpkqMVS3CJeq2j8', '97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23'],
   ['juniper', 'NIWIOv5vTi5eRMj8', '444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35'],

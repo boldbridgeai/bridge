@@ -8,7 +8,7 @@ Needs You shows only what's still being asked, Talk has a new card and a more hu
 
 ### Changes
 
-- **Talk's card** has the same look as the meetings card, in Bridge AI's window and over other apps. Minimize makes it one line while the conversation goes on. It can be pinned and dragged, and stays where you left it. One shape moves with your voice as it listens and with the answer as it speaks, and keeps still with Reduce Motion. Mute is in the card's header, and Open its chat is at the bottom.
+- **Talk's card** has the same look as the meetings card, in Bridge AI's window and over other apps. Minimize makes it one line while the conversation goes on. It can be pinned and dragged, and stays where you left it. A line of bars, as in dictation, moves with your voice as it listens and with the answer as it speaks, and keeps still with Reduce Motion. Mute is in the card's header, and Open its chat is at the bottom.
 - **Talk in the menu bar** starts a conversation on that card over the app you're in, also with Bridge AI's window closed. When Talk can't start, or can't read an answer aloud, the card says why and what to do.
 - **A voice that sounds like a person**, for answers in English: 29 to choose from, one 72 MB download, made on your computer. Hear each one first in Settings › Meetings & Voice › Spoken Answers. Reading starts as soon as the first sound is made. Other languages keep the voices they had, and a voice you picked stays.
 - **Undo for memory**: Tidy Up, merging two names, and what you keep from the nightly tidy can be undone, and wait in Recently Deleted for 30 days.

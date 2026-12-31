@@ -289,24 +289,33 @@ await part('the card over other apps, its window', async () => {
   ok(again && told[0]?.type === 'unseen' && wins.at(-1).gone, 'its page crashed: gone, and the conversation is told', [again, told])
 })
 
-// The card's shape (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
+// The card's wave (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
 await part('the shape', async () => {
   const S = await import('../../src/voice/shape.js')
-  const all = ['ready', 'listening', 'thinking', 'speaking', 'muted', 'paused']
-  const still = all.map((x) => { const f = S.shape(x).still(); return JSON.stringify([f.core, f.near, f.soft, f.cut, f.bar]) })
-  ok(new Set(still).size === all.length, 'with less motion, each state is a form of its own')
-  const wide = (f) => Math.max(...f.core.match(/-?[\d.]+/g).map(Number))
-  const run = (x, sound, secs) => { const out = []; for (let i = 0; i < secs * 60; i++) out.push(wide(x.step(1 / 60, sound))); return out }
+  const still = ['muted', 'listening', 'thinking', 'speaking', 'paused'].map((x) => S.shape(x).still().d)
+  ok(new Set(still).size === still.length, 'with less motion, each state is a form of its own')
+  const sum = (f) => f.bars.reduce((a, x) => a + x, 0)
+  // Each frame's bars: the most any one of them moved since the last, and how much of them there is.
+  const run = (x, sound, secs) => { const out = []; let was = null; for (let i = 0; i < secs * 60; i++) { const f = x.step(1 / 60, sound); out.push({ all: sum(f), most: was ? Math.max(...f.bars.map((v, n) => Math.abs(v - was[n]))) : 0, bars: f.bars }); was = f.bars } return out }
   for (const state of ['listening', 'speaking']) {
     const x = S.shape(state)
-    const quiet = run(x, 0, 1).at(-1), up = run(x, 1, 1), down = run(x, 0, 2)
-    const most = Math.max(...up.map((v, i) => Math.abs(v - (up[i - 1] ?? quiet))))
-    const half = (l, from, to) => l.findIndex((v) => Math.abs(v - to) < Math.abs(from - to) / 2)
-    ok(up.at(-1) > quiet + 4 && most < 3 && half(down, up.at(-1), quiet) > half(up, quiet, up.at(-1)) * 1.5, `${state}: it grows with the sound, never in a jump, and falls slower than it rises`, { quiet, loud: up.at(-1), most, rise: half(up, quiet, up.at(-1)), fall: half(down, up.at(-1), quiet) })
+    const quiet = run(x, 0, 1).at(-1).all, up = run(x, .6, 2), down = run(x, 0, 2.5)
+    ok(up.at(-1).all > quiet + 8 && Math.max(...up.map((f) => f.most)) < .35 && Math.max(...down.map((f) => f.most)) < .2 && Math.abs(down.at(-1).all - quiet) < .8, `${state}: it grows with the sound, no bar in a jump, and goes back to a line`, { quiet, loud: up.at(-1).all, most: Math.max(...up.map((f) => f.most)), after: down.at(-1).all })
   }
+  // A word, then quiet: where its bars are a moment later.
+  const word = (state, after) => { const x = S.shape(state); run(x, 0, 1); run(x, .8, .15); return run(x, 0, after).at(-1).bars }
+  const top = (b) => b.indexOf(Math.max(...b))
+  const [a, b] = [top(word('listening', .1)), top(word('listening', .8))]
+  ok(a > 20 && b < a - 6, 'your voice comes in on the right and goes left, as in dictation', [a, b])
+  const its = word('speaking', .4)
+  ok(its.every((v, n) => Math.abs(v - its[its.length - 1 - n]) < .001) && Math.max(...its) > .2, 'its own goes out from the middle, the same to both sides', its.map((v) => v.toFixed(2)).join(' '))
   const m = S.shape('speaking'); run(m, 1, 1); m.set('muted')
   const last = run(m, 1, 2)
-  ok(Math.max(...last.map((v, i) => Math.abs(v - (last[i - 1] ?? v)))) < 3 && m.rest(), 'from one state to the next with no jump, and then at rest: nothing more to draw')
+  ok(Math.max(...last.map((f) => f.most)) < .2 && m.rest() && !last.at(-1).all.toFixed(1).replace('0.0', ''), 'muted: it lies down with no jump, whatever is heard, and then at rest: nothing more to draw', last.at(-1).all)
+  // Aside for an answer: fewer bars, in the room there is.
+  const wide = (f) => { const x = [...f.d.matchAll(/M(-?[\d.]+) /g)].map((q) => Number(q[1])); return Math.max(...x) - Math.min(...x) }
+  const w = S.shape('speaking'); const before = wide(w.step(1 / 60, 0)); w.size(11, 32); run(w, .5, 2)
+  ok(before > 130 && wide(w.step(1 / 60, .5)) <= 57, 'beside an answer it takes no more than its place', [before, wide(w.step(1 / 60, .5))])
 })
 // Dragged, remembered, and clear of the meetings card.
 await part('the card over other apps, its place', async () => {
@@ -1561,11 +1570,11 @@ try {
     const away = () => T.p.mouse.move(900, 400)
     const mics = () => T.p.evaluate(() => window.__talk.micsOn())
     // How often the shape is drawn, in a moment.
-    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(Math.round(n / 3)) }, x) }), ms)
+    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(n) }, x) }), ms)
     ok(await T.tap(), 'a conversation, open')
     const at = await box()
     ok(at.width === 300 && Math.round(1440 - at.x - at.width) === 16, 'at the top right, as wide as the meetings card', at)
-    ok(await drawn() > 10, 'listening: its shape moves', await drawn())
+    ok(await drawn() > 10, 'listening: its wave moves', await drawn())
     const less = await T.p.evaluate(() => { const c = document.querySelector('.talk-card'); return { controls: [...c.querySelectorAll('button')].filter((x) => !x.getAttribute('aria-label') && !x.innerText.trim()).length, hidden: c.querySelector('.tkf-shape').getAttribute('aria-hidden'), live: c.querySelector('.tk-state').getAttribute('role') } })
     ok(!less.controls && less.hidden === 'true' && less.live === 'status', 'to a screen reader: every button has a name, and the state is said as it changes', less)
     await press('Minimize'); await sleep(200)
