@@ -203,6 +203,12 @@ try {
   const w = await page(b, kit.url, { width: 1400, height: 900, before: async (ctx) => { await noServiceWorker(ctx); await ctx.route('**/api/studio/file?**', (r) => (diskFull && r.request().method() === 'PUT' ? r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full' }) }) : r.fallback())) } })
   pages.push(w)
   const p = w.p
+  // What the computer answered to a save or a draft, and what a box on the page said, for a check about
+  // a file saved as it's left to say why it wasn't.
+  const answers = []
+  p.on('response', (r) => { const q = r.request(); const m = /\/api\/studio\/(file|draft|new)(\?|$)/.exec(q.url()); if (m && q.method() !== 'GET') answers.push(`${q.method()} ${m[1]} ${new URL(q.url()).searchParams.get('path') || ''}: ${r.status()}`) })
+  p.on('dialog', (d) => { answers.push(`said: ${d.message() || d.type()}`); (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}) })
+  const shownFile = () => p.evaluate(() => document.querySelector('.sd-file .pane-head h2 .mid-name')?.getAttribute('title') || null)
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
   // Settings › About & Updates: no switch for Studio under Beta Features, and every button there one
   // size. Studio is in the sidebar.
@@ -557,28 +563,33 @@ try {
     await p.locator('.sd-new-form input').fill(name)
     await p.locator('.sd-new-form select').selectOption(root)
     await p.locator('.sd-new-form button', { hasText: 'Make it' }).click()
+    // It's on the disk a moment before the page has its answer and opens it: gone on in that moment,
+    // it opened over the next one, which was typed in instead.
+    return until(async () => (await shownFile())?.startsWith(`${name}.`), 15000, 50)
   }
-  await make('Document', 'Brief')
+  ok(!!(await make('Document', 'Brief')), 'a new document opens once it\'s made', await shownFile())
   const brief = await until(async () => fs.existsSync(path.join(dir, 'Brief.docx')) && stylesOf(path.join(dir, 'Brief.docx')), 10000)
   ok(!!brief && /w:ascii="Georgia"/.test(brief) && /w:val="FF8800"/.test(brief) && /w:ascii="Inter"/.test(brief) && !/EEEEEE/.test(brief), "a new document: your design pack's fonts and accent, and a text colour that reads on white", brief && brief.slice(0, 300))
-  await make('Page', 'Pulse')
+  ok(!!(await make('Page', 'Pulse')), 'a new page too', await shownFile())
   const pulse = await until(() => fs.existsSync(path.join(dir, 'Pulse.html')) && fs.readFileSync(path.join(dir, 'Pulse.html'), 'utf8'), 10000)
   ok(!!pulse && /--accent: #ff8800/.test(pulse) && /--bg: #101418/.test(pulse) && /font-family: 'Georgia'/.test(pulse) && /<h1>Pulse<\/h1>/.test(pulse), "a new page: your design pack's colours as CSS variables, and its fonts", pulse)
   // A page, drawn as it's typed.
   await open('dash.html')
   const code = p.locator('.sd-code')
-  await code.waitFor({ timeout: 15000 })
+  await until(async () => (await shownFile()) === 'dash.html' && await code.count() > 0, 15000, 50)
   await code.fill('<!doctype html><title>Dash</title><h1 id="h">Revenue</h1><script>document.title = "ran"</script>')
   ok(!!(await until(async () => /Revenue/.test(await p.frameLocator('iframe.sd-page-view').locator('#h').innerText({ timeout: 1000 }).catch(() => '')), 8000)) && !!(await until(async () => (await p.frameLocator('iframe.sd-page-view').locator('title').innerText({ timeout: 1000 }).catch(() => '')) === 'ran', 5000)) && /^\/api\/frames\/~/.test(new URL(await p.locator('iframe.sd-page-view').getAttribute('src'), kit.url).pathname), 'a page is drawn as you type it, its own scripts running (from an address of its own, in its sandbox, not under the app\'s script policy)')
   ok(!!(await until(async () => { const x = await p.locator('.sd-status').innerText(); return /HTML page/.test(x) && /Unsaved changes/.test(x) }, 5000)) && !(await bare(p)).length, 'its status line: an HTML page, with unsaved changes; no bare controls', { status: await p.locator('.sd-status').innerText(), bare: await bare(p) })
   // Left with them unsaved (another file opened here): saved as it goes, as a document is (a page,
   // a sheet or a deck, which don't save themselves, lost them without a word).
   const dashWas = fs.readFileSync(path.join(dir, 'dash.html'), 'utf8')
+  const left = await shownFile()
+  answers.length = 0
   // A PDF: drawn in the page by pdf.js, in every browser (studio-pdf.mjs has the rest). Nothing to
   // save, and it says so.
   await open('report.pdf')
   const leftSaved = await until(() => /<h1 id="h">Revenue<\/h1>/.test(fs.readFileSync(path.join(dir, 'dash.html'), 'utf8')), 10000, 200)
-  ok(!!leftSaved && /Dashboard/.test(dashWas), 'a page left with unsaved changes (another file opened): what was typed is saved, not lost', fs.readFileSync(path.join(dir, 'dash.html'), 'utf8').slice(0, 120))
+  ok(!!leftSaved && /Dashboard/.test(dashWas), 'a page left with unsaved changes (another file opened): what was typed is saved, not lost', { left, disk: fs.readFileSync(path.join(dir, 'dash.html'), 'utf8').slice(0, 120), answers })
   const pdf = await until(async () => (await p.locator('.sd-pdf .pdfViewer .page canvas').count()) > 0, 15000)
   ok(!!pdf && !!(await until(async () => /Read-only/.test(await p.locator('.sd-status').innerText()), 5000)) && (await p.locator('.pane-head button', { hasText: 'Save' }).count()) === 0 && !(await bare(p)).length, 'a PDF: drawn in the page; read only, no Save', { pdf, status: await p.locator('.sd-status').innerText().catch(() => ''), bare: await bare(p) })
   await shot(p, `${tag}studio-pdf`)
