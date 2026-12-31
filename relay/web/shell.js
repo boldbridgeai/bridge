@@ -722,19 +722,76 @@ function activity(agents, view) {
   if (state.ended) lock.agents.clear() // the next one starts a new card
 }
 
+// Bridge AI's window once it has loaded, to be told something: not the blank one before it, nor one
+// still loading, which hear nothing. Until then what's to be told waits for it (showApp, and its onload).
+const upWindow = () => {
+  try {
+    const w = appShown && $('app').contentWindow
+    return w && w.location.href !== 'about:blank' && w.document.readyState === 'complete' ? w : null
+  } catch { return null }
+}
 // The lock screen card was tapped: show that agent.
 let openOnLoad = null
 let talkOnLoad = false
 window.bridgeOpenAgent = (paneId) => {
-  const w = appShown && $('app').contentWindow
-  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
   else openOnLoad = paneId
 }
 // Talk, listening at once (bridgeai://talk: a widget, the lock screen, a shortcut).
 window.bridgeOpenTalk = () => {
-  const w = appShown && $('app').contentWindow
-  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-talk'))
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-talk'))
   else talkOnLoad = true
+}
+
+// A notification was tapped (the phone apps, push/README.md): Bridge AI at what it's about, now or as
+// it opens. Only an address of its own page's (/?agent=…).
+let linkOnLoad = null
+window.bridgeOpenLink = (url) => {
+  if (typeof url !== 'string' || !/^\/(?:\?[^#]*)?$/.test(url)) return
+  const w = upWindow()
+  if (w) w.dispatchEvent(new CustomEvent('bridge-open-link', { detail: { url } }))
+  else linkOnLoad = url
+}
+// Said while Bridge AI was loading, after it was sent to its address.
+function sayLate() {
+  const [link, agent, talk] = [linkOnLoad, openOnLoad, talkOnLoad]
+  linkOnLoad = openOnLoad = null
+  talkOnLoad = false
+  if (link) window.bridgeOpenLink(link)
+  else if (agent) window.bridgeOpenAgent(agent)
+  else if (talk) window.bridgeOpenTalk()
+}
+// One of its buttons, on Android, where this phone's key for your computer is this page's (the iPhone
+// app has it, and answers by itself). Its token goes to the computer, which types the answer if the
+// agent still asks that; what came of it goes back to the app, and anything but a yes opens it.
+window.bridgeAnswerNote = (id, token, url) => {
+  const parts = []
+  let status = 0
+  const over = (r, how) => {
+    const why = how === 'offline' && !paired?.hostKey ? 'unpaired' : how
+    try { window.bridgeAndroid.noteAnswered(JSON.stringify({ id, ok: r?.ok === true, ...(why ? { why } : {}), ...(typeof r?.said === 'string' ? { said: r.said.slice(0, 200) } : {}) })) } catch { /* an app from before */ }
+    if (r?.ok !== true) window.bridgeOpenLink(r?.url || url || '/')
+  }
+  const heard = {
+    postMessage: (x) => {
+      if (x.head) status = x.head.s
+      else if (x.chunk) parts.push(text(new Uint8Array(x.chunk)))
+      else if (x.end) {
+        let r = null
+        try { r = JSON.parse(parts.join('')) } catch { /* not an answer */ }
+        // no: the computer's word that it wasn't taken. offline: it never went (whileAway), or unpaired: nor could
+        // it, with this phone's pairing gone (removed on the computer, say). Neither: nobody here knows.
+        if (status === 200 && r) over(r, r.ok === true ? null : 'no')
+        else over(null, r?.offline ? 'offline' : status >= 400 && status < 500 ? 'no' : null)
+      } else if (x.error) over(null)
+    },
+  }
+  const ask = { m: 'POST', u: '/api/notify/answer', h: [['content-type', 'application/json']], body: utf8(JSON.stringify({ token: String(token) })) }
+  // With no link to it, it never goes, and it says so: a question answered later may not be the same one.
+  Promise.resolve(loaded).catch(() => {}).then(() => (paired?.hostKey ? ready() : Promise.reject(new Error('not paired'))))
+    .then(() => tunnel(ask, heard), () => over(null, 'offline')).catch(() => over(null))
 }
 
 // ---------- the link ----------
@@ -782,6 +839,8 @@ const ready = (ms = away ? 0 : 15000) => (session ? Promise.resolve() : ws?.read
   readyWaiters.push(w)
   setTimeout(() => { readyWaiters = readyWaiters.filter((x) => x !== w); no(new Error(offlineText())) }, ms)
 }))
+// The pairing's gone, so there's no link to wait for.
+const noLink = () => { for (const w of readyWaiters.splice(0)) w.no(new Error('This phone isn\'t paired with your computer any more.')) }
 let hostSeen = null
 let hostOnline = false
 const offlineText = () => (silent ? 'Your computer isn\'t answering right now.' : hostOnline ? 'Reconnecting to your computer…' : hostSeen ? `Your computer is offline (since ${new Date(hostSeen).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}).` : 'Your computer isn\'t connected to the relay right now.')
@@ -1280,6 +1339,7 @@ async function removedThere(why) {
   await pairing.del()
   await offline.clear()
   paired = null
+  noLink()
   code = null
   unchecked = false
   appShown = false
@@ -1946,7 +2006,8 @@ function showApp() {
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
-  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
+  const src = linkOnLoad ? linkOnLoad : openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
+  linkOnLoad = null
   openOnLoad = null
   talkOnLoad = false
   const n = ++shown
@@ -1964,6 +2025,7 @@ function showApp() {
   // Match the app's background and bar colour around it (the notch and the Home indicator area).
   f.onload = () => {
     if (appShown && n === shown && frameSrc && frameBlank(f)) { recoverFrame(n); return }
+    if (upWindow()) sayLate()
     // (Bridge AI there takes what you shared, or this says it can't.)
     sharedHeard = false
     if (shared) watchShared()

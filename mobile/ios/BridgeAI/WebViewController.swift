@@ -71,6 +71,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { PushCenter.shared.controller = self } // (however it opens: a tapped notification comes here)
         // Shared from another app before the app opened (the extension couldn't open it): it opens with
         // them; with no computer paired, in the phone's own tools.
         if shared.take(nil), relay == nil, BundledUI.has("tools") { return openBundled("tools") }
@@ -107,7 +108,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         // a bridgeNative of its own, and says through it when a meeting is recording (the only message
         // the app takes from a frame).
         ucc.addUserScript(WKUserScript(source: """
-            if (window !== window.top && location.protocol === '\(Self.scheme):' && !window.bridgeNative) window.bridgeNative = { platform: 'ios', post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
+            if (window !== window.top && location.protocol === '\(Self.scheme):' && !window.bridgeNative) window.bridgeNative = { platform: 'ios', push: true, post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // Bodies that are Blobs (a photo, a voice note) don't reach an app's own handler, so send
         // their bytes instead.
@@ -168,11 +169,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         guard let m = message.body as? [String: Any], let type = m["type"] as? String, message.webView === web else { return }
         // Only the app's own page, not a frame in it (an HTML file shown in Files, say): a frame could
         // otherwise forget the pairing, move the app to another relay or answer the app's requests.
-        // Bridge AI's frame can only say a meeting is recording, save one of the computer's files, and
-        // read the phone's clipboard on a tap in Pass It.
+        // Bridge AI's frame can only say a meeting is recording, save one of the computer's files, read the
+        // phone's clipboard on a tap in Pass It, and turn that computer's notifications on or off.
         let origin = message.frameInfo.securityOrigin
         let page = message.frameInfo.isMainFrame && [Self.scheme, BundledUI.scheme].contains(origin.protocol)
-        guard type == "log" || page || ((type == "recording" || type == "save" || type == "clipboard") && origin.protocol == Self.scheme) else { return }
+        guard type == "log" || page || ((type == "recording" || type == "save" || type == "clipboard" || type == "push") && origin.protocol == Self.scheme) else { return }
         // A bundled UI can only go back to the start, and the phone's own tools say what you shared
         // went to one of them, or you let it go.
         let toolsSaid = type == "shared-done" && bundledName == "tools" && origin.protocol == BundledUI.scheme && origin.host == "tools"
@@ -194,6 +195,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         // What you shared went where you picked, or you let it go: deleted.
         case "shared-done": if let id = m["id"] as? String { shared.done(id) }
         case "clipboard": clipboard(m, from: message.frameInfo)
+        case "push": if !message.frameInfo.isMainFrame { push(m, from: message.frameInfo) }
         #if DEBUG
         case "log": NSLog("[page] %@", m["text"] as? String ?? "")
         #endif
@@ -346,7 +348,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // The page paired with the computer showing now (or forgot it, when it refused this phone).
     private func keep(_ pairing: Any?) {
         guard let url = relay else { return }
-        var list = Keychain.computers()
+        let was = Keychain.computers()
+        var list = was
         let i = list.firstIndex(where: { $0["relay"] as? String == url })
         if let pairing {
             if let i { list[i]["pairing"] = pairing } else { list.append(["relay": url, "pairing": pairing]) }
@@ -354,11 +357,14 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             list.remove(at: i)
         }
         Keychain.save(list)
+        PushCenter.shared.follow(list, was: was)
         updateList()
     }
 
     private func forget(_ url: String) {
-        Keychain.save(Keychain.computers().filter { $0["relay"] as? String != url })
+        let was = Keychain.computers()
+        Keychain.save(was.filter { $0["relay"] as? String != url })
+        PushCenter.shared.follow(Keychain.computers(), was: was)
         OfflineStore.forget(url)
         guard url == relay else { return updateList() }
         relay = Keychain.computers().first?["relay"] as? String
@@ -471,10 +477,45 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         takeShared(nil)
     }
 
+    // ---------- notifications (PushCenter) ----------
+    // On the screen now: that computer's own page, with the app in front.
+    func showing(_ relay: String?) -> Bool {
+        relay != nil && relay == self.relay && !showingBundled && view.window?.windowScene?.activationState == .foregroundActive
+    }
+
+    // One was tapped: its computer, then what it's about, once its page is there (bridgeOpenLink in
+    // relay/web/shell.js holds it until Bridge AI is up).
+    func openNote(_ from: String, _ url: String) {
+        guard PushNote.isPlace(url), Keychain.computers().contains(where: { $0["relay"] as? String == from }) else { return }
+        noteWhenReady = (from, url)
+        if from != relay || showingBundled { relay = from; load(fragment: nil) } else if pageReady { openWaitingNote() }
+    }
+
+    private var noteWhenReady: (relay: String, url: String)?
+    private func openWaitingNote() {
+        guard let (from, url) = noteWhenReady else { return }
+        noteWhenReady = nil
+        guard from == relay else { return } // (another computer was chosen since)
+        web.evaluateJavaScript("window.bridgeOpenLink && window.bridgeOpenLink(\(Self.js(url)))")
+    }
+
+    // Settings › Notifications asks, in Bridge AI's frame: for the computer showing, whatever it says.
+    private func push(_ m: [String: Any], from frame: WKFrameInfo) {
+        guard let id = m["id"] as? String, id.count <= 80, let what = m["do"] as? String, let key = m["key"] as? String, key.count <= 200, let relay,
+              let c = Keychain.computers().first(where: { $0["relay"] as? String == relay }), let host = (c["pairing"] as? [String: Any])?["hostKey"] as? String else { return }
+        Task { @MainActor [weak self] in
+            var out = await PushCenter.shared.answer(what, key: key, relay: relay, name: c["name"] as? String, host: host)
+            out["id"] = id
+            guard let self, self.relay == relay, let json = try? JSONSerialization.data(withJSONObject: out), let arg = String(data: json, encoding: .utf8) else { return }
+            self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('bridge-push', { detail: \(arg) }))", in: frame, in: .page)
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === web, !showingBundled {
             pageReady = true
             if talkWhenReady { talkWhenReady = false; openTalk() }
+            openWaitingNote()
         }
     }
 

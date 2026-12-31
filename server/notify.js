@@ -3,7 +3,8 @@
 // way). Each channel is { name, ready(), send(note) }.
 //
 // A note is { kind: 'needs-you' | 'finished' | 'quota' | 'routine' | 'screen' | 'tool' | 'week' | 'test', title, body, paneId?,
-// url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token }); onlyHere
+// url, tag, actions?, onlyHere?, skip? }. actions are answer buttons ({ action, title, token, safe? };
+// safe: it lets nothing happen, so a phone app takes it on a locked phone too); onlyHere
 // means you're at the computer, so only its own devices get it; skip, devices left out (push.js).
 // Settings: "notify": { "needsYou": true, "finished": true, "quotaBelow": 15 (percent left; 0 = off),
 // "phoneAtComputer": false, "actions": true, "inbox": true (files landed in Bridge AI Inbox, said by
@@ -15,7 +16,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { askRead } from './askread.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
-import { parseScreen, markOf, steady, lets, leftOut } from '../src/components/questionParse.js'
+import { parseScreen, markOf, steady, lets, leftOut, turnsDown } from '../src/components/questionParse.js'
 import { shown, hasUnseen } from '../shared/unseen.js'
 
 const channels = new Set()
@@ -85,8 +86,13 @@ const yesNo = (label) => {
   const l = tidy(label).replace(/\s*\((?:[a-z]|esc|enter|shift\+tab)\)$/i, '')
   // "No, and tell Claude what to do differently (esc)": No. A Yes that does more than say yes says so
   // ("Yes, and auto-accept edits"); "Yes, proceed" doesn't.
-  return /^yes\b/i.test(l) && !/^yes(?:, proceed)?$/i.test(l) ? l : l.split(/[,(]/)[0].trim()
+  if (/^yes\b/i.test(l)) return /^yes(?:, proceed)?$/i.test(l) ? 'Yes' : l
+  // And a No that does more than say no says so too ("No, run it without the sandbox").
+  return /^no\b/i.test(l) && !(NO.test(l) && turnsDown({}, { label: l })) ? l : l.split(/[,(]/)[0].trim()
 }
+// The ways agents say a plain No: alone, or with what happens next, which is nothing. Any other says all of
+// its words, and isn't one here: a notification's No is pressed at a glance, on a locked phone too.
+const NO = /^no(?:,? (?:(?:and )?tell \w[\w .-]{0,30} what to do differently|keep planning|suggest changes|exit|quit|cancel|go back|not now|don['’]t (?:trust|run|allow) (?:it|this)|reject (?:it|this|this change)))?$/i
 // A plain No, which lets nothing happen: not "No sandbox", nor "Don't ask again".
 const isNo = (title) => /^(?:no|deny|cancel|reject|decline)$/i.test(String(title || '').trim())
 const arrowSteps = (q, o) => { const d = o.i - Math.max(0, q.at); return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['enter'] }] }
@@ -175,7 +181,7 @@ function claimsOf(t) {
 function buttons(a, q) {
   if (!q?.simple || !q.brief) return []
   const claims = { p: a.paneId, s: a.seq, h: q.id, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + TOKEN_MS }
-  return q.simple.map((o, j) => ({ action: `a${j}`, title: o.title, token: token({ ...claims, k: o.n }) }))
+  return q.simple.map((o, j) => ({ action: `a${j}`, title: o.title, token: token({ ...claims, k: o.n }), ...(o.no ? { safe: true } : {}) }))
 }
 // The app opens its needs-you inbox at that agent's question (older apps open the agent).
 export const linkTo = (paneId) => `/?agent=${encodeURIComponent(paneId)}&ask=1&inbox=1`
@@ -191,7 +197,7 @@ export function alsoWaiting(agents, a) {
 // kind (onButton: fn(args, { by }) gives { ok, said }), once, within its time.
 const doers = new Map()
 export const onButton = (kind, fn) => { doers.set(kind, fn) }
-export const button = (kind, args, { action, title, ms = 12 * 3600 * 1000 }) => ({ action, title, token: token({ b: kind, a: args, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + ms }) })
+export const button = (kind, args, { action, title, safe = false, ms = 12 * 3600 * 1000 }) => ({ action, title, ...(safe ? { safe: true } : {}), token: token({ b: kind, a: args, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + ms }) })
 async function pressed(c, ctx) {
   const now = Date.now()
   for (const [k, x] of used) if (x < now) used.delete(k)

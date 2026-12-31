@@ -421,7 +421,7 @@ async function backUp(how) {
     counts.add(full ? 'backups.failed.space' : away ? 'backups.failed.folder' : 'backups.failed.other')
     console.log(`Back Up to a Folder didn't back up (${[/^[a-z]{2,20}$/.test(e.code || '') ? e.code : null, failures.codesLine(failures.codes(e))].filter(Boolean).join(', ') || 'no code'})`)
     // Told, when it went by itself (once for each reason, not every hour it tries again).
-    if (how === 'scheduled' && !(before && !before.ok && before.code === rec.code)) h.notify?.({ kind: 'backup', title: 'Bridge AI couldn\'t back up your meetings', body: [rec.error, rec.fix].filter(Boolean).join(' '), url: '/#settings/backup-folder', tag: 'backup-folder' })
+    if (how === 'scheduled' && !(before && !before.ok && before.code === rec.code)) h.notify?.({ kind: 'backup', title: 'Bridge AI couldn\'t back up your meetings', body: [rec.error, rec.fix].filter(Boolean).join(' '), url: '/?settings=backup-folder', tag: 'backup-folder' })
   }
   rec.ms = Date.now() - t0
   state.last = rec

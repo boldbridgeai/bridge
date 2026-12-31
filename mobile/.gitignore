@@ -3,6 +3,7 @@ ios/BridgeAI.xcodeproj/
 # (XcodeGen writes each target's entitlements from project.yml, as it makes the project.)
 ios/BridgeAI/BridgeAI.entitlements
 ios/Share/Share.entitlements
+ios/Notify/Notify.entitlements
 ios/build/
 android/.gradle/
 android/.kotlin/

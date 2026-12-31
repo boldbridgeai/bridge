@@ -11,8 +11,7 @@ for hours, whatever happened since. A Mac paired with the iPhone shows its Live 
 bar, so the same old news sat beside Bridge AI's own icon.
 
 One thing went with it. In the moments after the app was left, while it could still run, the card lit up
-the phone when an agent came to need you. The iPhone app says nothing then now; the Home Screen app's
-notifications do, and so will the app's own (below).
+the phone when an agent came to need you. The app's notifications do that now (below).
 
 What Apple gives, and doesn't:
 
@@ -32,10 +31,8 @@ What Apple gives, and doesn't:
 
 ## First: notifications in the app
 
-The iPhone app has none while it's closed (Settings › Notifications says so, and points to the Home
-Screen app, which has them through Web Push). The same keys and the same path below carry them, they
-matter more than the card, and a phone that turned the card off still hears that something needs you.
-So they come first, and the card after.
+Built: [push/README.md](../push/README.md), and Notifications while the app is closed in
+[README.md](README.md). The same Apple key, service and phone keys carry the card, which comes after.
 
 ## What the card shows
 
@@ -63,8 +60,8 @@ ones that fit, each button is an app intent that sends the notification's own on
    you, finishes or starts, and an end when all are done or you're back. So a card never sits in the menu
    bar of the Mac you're working on.
 3. Apple takes a push only from the app's own developer keys. Those can't be on people's computers, so
-   one small service of Bold Bridge's holds them and passes on what a computer hands it. It keeps
-   nothing.
+   one small service of Bold Bridge's holds them and passes on what a computer hands it (`push/`). It
+   keeps nothing. It would take the card's messages beside the notifications'.
 4. That service and Apple must not be able to read it. The state is sealed on the computer to a key the
    phone made; what's outside the seal is only what iOS needs (which card, start, update or end, when it
    goes stale). The widget opens it with the key, in a keychain group it shares with the app. A sealed
@@ -76,8 +73,7 @@ the rest wait up to a minute and go together.
 
 ## Needed from the owner
 
-- An Apple push key (.p8) for the app's bundle, and the Push Notifications capability on the app.
-- Whether that service runs beside the hosted relay, and a line in PRIVACY.md about it.
+- The Apple push key the notifications use, and the service running (push/README.md › Going live).
 - An App Store update: the capability, the tokens, the widget's key and the intents are all in the app.
 
 ## Checks it needs

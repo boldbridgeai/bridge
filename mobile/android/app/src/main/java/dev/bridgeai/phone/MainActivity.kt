@@ -37,6 +37,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.JavaScriptReplyProxy
@@ -49,6 +50,8 @@ import com.google.zxing.integration.android.IntentIntegrator
 import com.journeyapps.barcodescanner.CaptureActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 // The Android app: the phone page (relay/web) in a WebView, at your relay's address but from the
 // app's own copy (RelayPage), so the code that does the encrypting never comes from the relay.
@@ -68,6 +71,10 @@ import org.json.JSONObject
 // What you share to Bridge AI from another app (ShareActivity) is held by the app (SharedFiles) and
 // given to the phone page, which hands it to Bridge AI to say where it goes; with no computer paired,
 // to the phone's own tools instead, when the app has them (bundled: assets/tools).
+//
+// While it's closed, your computer's notifications come through Google, sealed for this phone (Push,
+// BridgeMessages). Bridge AI's page turns them on; a tap on one opens that computer's page at it, and
+// an answer button has the page give the answer (tellTap).
 class MainActivity : Activity() {
     private var web: PageView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -77,6 +84,7 @@ class MainActivity : Activity() {
     private var fullDone: WebChromeClient.CustomViewCallback? = null
 
     private val prefs by lazy { getSharedPreferences("bridge", MODE_PRIVATE) }
+    private val push by lazy { Push(this) }
     // The computer showing now, by its relay.
     private var relay: String?
         get() = prefs.getString("relay", null)
@@ -102,6 +110,8 @@ class MainActivity : Activity() {
         // ...and --es cloudMock 127.0.0.1 points Cloud agents at stand-in providers (TestHosts).
         if (BuildConfig.DEBUG) TestHosts.remember(this, intent)
         CloudCheck.schedule(this)
+        // A notification from your computer, tapped.
+        if (takeTap()) return
         // A pairing link on Bridge AI's relay, opened from the camera or a browser (an App Link).
         pairingLinkIn(intent)?.let { return openLink(it) }
         // A cloud agent's notification, or the Cloud agents shortcut; the Tools shortcut.
@@ -121,6 +131,7 @@ class MainActivity : Activity() {
     // A tap on the agents notification while the app is open.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (takeTap()) return
         if (intent.hasExtra(SHARED)) return sharedCame()
         pairingLinkIn(intent)?.let { return openLink(it) }
         if (intent.hasExtra(CLOUD_AGENT) || intent.action == CLOUD_ACTION) return openCloud(intent.getStringExtra(CLOUD_AGENT))
@@ -132,6 +143,89 @@ class MainActivity : Activity() {
 
     // ...or that opened it: shown once the page is there.
     private var pendingAgent: String? = null
+
+    // ---------- a notification from your computer, tapped ----------
+    // NoteActivity says what was tapped (tapped, never an intent's word for it). The app shows that
+    // computer's own page, and tells it once it's there: where to go, or an answer to give, which it
+    // sends over its link to that computer. True when there was one.
+    private var pendingTap: NoteActivity.Tap? = null
+    private val answering = mutableMapOf<String, NoteActivity.Tap>() // told, and nothing heard of them yet
+    private fun takeTap(): Boolean {
+        val t = tapped ?: return false
+        tapped = null
+        val at = t.relay.takeIf(::isKnown) ?: return false
+        dropTap()
+        pendingTap = t
+        if (relay == at && web != null && !showingBundled) tellTap()
+        else {
+            relay = at
+            openPage(at)
+        }
+        return true
+    }
+
+    // Asked again as each page is there, until it's told; the page keeps which it had, so none is told
+    // twice. Only that computer's own page: with another one chosen meanwhile, it goes no further. The
+    // page may be showing another of your computers, reached through this one: it goes back to its own
+    // first, which loads it again.
+    private fun tellTap() {
+        val t = pendingTap ?: return
+        val at = t.relay
+        if (at != relay || showingBundled) return dropTap()
+        val url = JSONObject.quote(t.url)
+        val id = JSONObject.quote(t.id)
+        val tell = if (t.token == null) "window.bridgeOpenLink($url)" else "window.bridgeAnswerNote($id, ${JSONObject.quote(t.token)}, $url)"
+        if (t.token != null) answering[t.id] = t
+        web?.evaluateJavascript("""
+            (() => {
+              const b = window.bridgeRelay
+              if (location.origin !== ${JSONObject.quote(at)} || !b || !window.bridgeOpenLink || !window.bridgeAnswerNote) return false
+              if (window.bridgeTapped === $id) return true
+              if (b.relay() !== location.origin) { b.computers.open(location.origin); return false }
+              window.bridgeTapped = $id
+              $tell
+              return true
+            })()
+        """.trimIndent()) {
+            // Not that page yet, or it went before it could say: a place to go to is told to the next one.
+            // An answer isn't, unless the page said it hadn't given it.
+            if (it == "false" || (it != "true" && t.token == null)) {
+                answering.remove(t.id)
+                return@evaluateJavascript
+            }
+            if (pendingTap === t) pendingTap = null
+            // The page says what came of an answer (answered). If it went, or says nothing for long, nobody knows.
+            window.decorView.postDelayed({ answered(JSONObject().put("id", t.id).toString()) }, if (it == "true") 45_000 else 0)
+        }
+    }
+
+    // One that won't be told: another was tapped, or another computer chosen, before its page was there.
+    private fun dropTap() {
+        val t = pendingTap ?: return
+        pendingTap = null
+        if (t.token != null && t.id !in answering) say("That wasn't answered: another computer or notification was opened first.")
+    }
+
+    // What came of an answer (NoteAnswer), said briefly. Not taken, the page opens at the question.
+    private fun answered(json: String) {
+        val m = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val t = answering.remove(m.optString("id")) ?: return
+        say(NoteAnswer.words(m, t.label))
+    }
+    // (Android cuts a toast after two lines, so what may not fit in them waits for your OK instead.)
+    private fun say(words: String) {
+        if (isFinishing || isDestroyed || words.length <= 60 / resources.configuration.fontScale) Toast.makeText(applicationContext, words, Toast.LENGTH_LONG).show()
+        else AlertDialog.Builder(this).setMessage(words).setPositiveButton("OK", null).show()
+    }
+
+    // Whether the page shows its own computer, not another of yours reached through it, and (up) is
+    // connected to it now.
+    fun showsOwn(up: Boolean = false, then: (Boolean) -> Unit) {
+        val at = relay
+        val w = web
+        if (at == null || w == null || showingBundled) return then(false)
+        w.evaluateJavascript("(() => { const b = window.bridgeRelay; return location.origin === ${JSONObject.quote(at)} && !!b && b.relay() === location.origin && (${!up} || b.link.up()) })()") { then(it == "true") }
+    }
 
     // A pairing link Android handed the app (AndroidManifest.xml): https://<id>.<hosted domain>/ with
     // #pair=…, only on Bridge AI's relay, which says the app may open them (/.well-known/assetlinks.json).
@@ -495,6 +589,7 @@ class MainActivity : Activity() {
                         view.clearHistory()
                         updateBack()
                     }
+                    tellTap()
                     val id = pendingAgent ?: return
                     pendingAgent = null
                     view.evaluateJavascript("window.bridgeOpenAgent && window.bridgeOpenAgent(${JSONObject.quote(id)})", null)
@@ -566,9 +661,11 @@ class MainActivity : Activity() {
     // bundled in the app. WebView gives a message channel (a WebMessageListener) to those addresses
     // alone, and a small script there (bridgeJs) makes it the calls the page knows (relay/web/shell.js).
     // The app answers the phone page only in its main frame: a frame inside it (Bridge AI from your
-    // computer, an agent's page, another computer's) can only say a meeting is recording, and a page
-    // anywhere else gets nothing at all. A bundled UI can only go back to the start screen. Needs a
-    // WebView from the last few years; on an older one the page works as it does in Chrome.
+    // computer, an agent's page, another computer's) can only say a meeting is recording, and Bridge
+    // AI's own, at the relay's address, read the clipboard on a tap (clip) and turn notifications from
+    // that computer on or off (push); a page anywhere else gets nothing at all. A bundled UI can only
+    // go back to the start screen. Needs a WebView from the last few years; on an older one the page
+    // works as it does in Chrome.
     private var bridgeAt: String? = null // the relay the channel is offered to now ("" for none)
     private var bridgeScript: ScriptHandler? = null
     private var pageReply: JavaScriptReplyProxy? = null // the phone page showing now, to tell it of changes
@@ -609,13 +706,14 @@ class MainActivity : Activity() {
               const post = (type, more) => port.postMessage(JSON.stringify(Object.assign({ type }, more)))
               const recording = (on) => post('recording', { on: !!on })
               // Bridge AI's frame (the relay's own address): Pass It reads the phone's clipboard on a tap
-              // (clip), and hears back what the app read (bridge-clipboard).
+              // (clip), and hears back what the app read (bridge-clipboard). Settings › Notifications
+              // turns them on for this phone (push), and hears how it went (bridge-push).
               if (window !== window.top) {
                 if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { recording }; return }
                 port.addEventListener('message', (e) => {
-                  try { const m = JSON.parse(e.data); if (m.clip) window.dispatchEvent(new CustomEvent('bridge-clipboard', { detail: m.clip })) } catch (_) {}
+                  try { const m = JSON.parse(e.data); if (m.clip) window.dispatchEvent(new CustomEvent('bridge-clipboard', { detail: m.clip })); if (m.push) window.dispatchEvent(new CustomEvent('bridge-push', { detail: m.push })) } catch (_) {}
                 })
-                window.bridgeAndroid = { recording, clip: (id) => post('clip', { id: String(id) }) }
+                window.bridgeAndroid = { recording, clip: (id) => post('clip', { id: String(id) }), push: (ask) => post('push', { ask: String(ask) }) }
                 return
               }
               // The phone's own tools (bundled): home, and what you shared from another app, for one of
@@ -648,6 +746,8 @@ class MainActivity : Activity() {
                 // What you shared from another app (SharedFiles), and that it's sent or let go.
                 shared: () => JSON.stringify(shared),
                 sharedDone: (id) => post('sharedDone', { id: String(id) }),
+                // What came of a notification's answer button (tellTap).
+                noteAnswered: (json) => post('noteAnswered', { json: String(json) }),
                 recording,
               }
               post('hello')
@@ -677,6 +777,13 @@ class MainActivity : Activity() {
                 if (origin != null && origin == relay) runCatching { reply.postMessage(JSONObject().put("clip", readClip(m.optString("id").take(80))).toString()) }
                 return
             }
+            // Notifications from the computer at the relay showing now, on or off, as Bridge AI's frame
+            // there asks. (A page in a sandbox, an agent's or a file's, has no address, so it can't; nor
+            // can another site's.)
+            if (type == "push") {
+                if (origin != null && origin == relay) push.ask(origin, m.optString("ask")) { a -> runCatching { reply.postMessage(JSONObject().put("push", a).toString()) } }
+                return
+            }
             if (!isMainFrame) return
             // Back to the start screen (or your computer's page), from a bundled UI: the demo's
             // "Pair a computer", Cloud agents' computer button.
@@ -698,6 +805,7 @@ class MainActivity : Activity() {
                 "pair" -> usePairingLink(m.optString("link"))
                 "activity" -> activity(m.optString("state"))
                 "forget" -> forget(m.optString("url"))
+                "noteAnswered" -> answered(m.optString("json"))
                 // The UIs bundled in the app that the phone page can open (Cloud agents and the
                 // phone's tools; the demo is on the app's own start screen).
                 "openBundled" -> when (m.optString("name")) {
@@ -736,15 +844,21 @@ class MainActivity : Activity() {
         }
         lastActivity = state
         AgentsService.show(applicationContext, state)
+        val at = relay
+        showsOwn { AgentsService.answered(applicationContext, if (it) at else null, state) }
         // While agents are on the lock screen, the page keeps running so it stays current.
         web?.keepRunning = !runCatching { JSONObject(state).optBoolean("ended") }.getOrDefault(true)
     }
 
-    // Forget a computer: off the list, and its relay's pairing off this phone.
+    // Forget a computer: off the list, and its relay's pairing off this phone, with its notifications.
     private fun forget(url: String) {
         computers = without(url)
+        Push.letGo(applicationContext, url)
+        if (pendingTap?.relay == url) pendingTap = null
         WebStorage.getInstance().deleteOrigin(url)
         if (url != relay) return tellPage()
+        AgentsService.forget(this)
+        lastActivity = null
         val next = computers.optJSONObject(0)?.optString("relay")
         relay = next
         if (next != null) openPage(next) else showStart(null)
@@ -789,7 +903,8 @@ class MainActivity : Activity() {
             if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) p?.grant(p.resources) else p?.deny()
         }
         // Allowed: the notification Android held back until now.
-        if (requestCode == NOTIFY && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) lastActivity?.let { AgentsService.show(applicationContext, it) }
+        if (requestCode == NOTIFY || requestCode == Push.PERMISSION || requestCode == CLOUD_NOTIFY) push.permissionAnswered(requestCode, results)
+        if ((requestCode == NOTIFY || requestCode == Push.PERMISSION) && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) lastActivity?.let { AgentsService.show(applicationContext, it) }
         if (requestCode == CLOUD_NOTIFY) CloudCheck.schedule(this)
     }
 
@@ -848,11 +963,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        front = this
         updateCloudShowing()
     }
 
     override fun onPause() {
         resumed = false
+        if (front === this) front = null
         updateCloudShowing()
         super.onPause()
     }
@@ -871,6 +988,18 @@ class MainActivity : Activity() {
         private const val TOOLS = "tools"
         private const val TOOLS_ACTION = "dev.bridgeai.phone.TOOLS"
         @Volatile var cloudShowing = false
+        // A notification tapped, on its way here (NoteActivity).
+        @Volatile var tapped: NoteActivity.Tap? = null
+
+        // Whether that computer is what you're looking at: the app in front, connected to it. (Asked by
+        // BridgeMessages from another thread; the page says, within a second.)
+        @Volatile private var front: MainActivity? = null
+        fun looking(at: String): Boolean {
+            val a = front ?: return false
+            val said = CompletableFuture<Boolean>()
+            a.runOnUiThread { if (a.relay == at) a.showsOwn(up = true) { said.complete(it) } else said.complete(false) }
+            return runCatching { said.get(1, TimeUnit.SECONDS) }.getOrDefault(false)
+        }
         private const val FILES = 1
         private const val MIC = 2
         private const val NOTIFY = 3

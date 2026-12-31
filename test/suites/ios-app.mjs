@@ -5,7 +5,7 @@
 // notes, meetings) and so does PRIVACY.md; the start screen links to the privacy policy; and its
 // pairing steps name a Settings section and a button the computer has. And what sends it to the App
 // Store (npm run mobile:ios:release, scripts/ios-release.js): export compliance answered in
-// Info.plist, both targets signed by the team, the upload's options, a build number that only goes up,
+// Info.plist, every target signed by the team, the upload's options, a build number that only goes up,
 // and an App Store Connect API key in place of an Xcode sign-in. The app itself is built for the iPhone
 // Simulator in CI (.github/workflows/test.yml), where Xcode is.
 import fs from 'node:fs'
@@ -64,7 +64,7 @@ try {
   const fits = (code, declared) => code.every((k) => declared[k]?.length && declared[k].every((r) => KINDS[k].reasons.includes(r))) && Object.keys(declared).every((k) => code.includes(k))
   // The app (UserDefaults: which computer is showing), and the widget and the share extension, each a
   // bundle of its own, which would need a manifest of its own for any it used (they use none).
-  const app = used(swift('BridgeAI', 'Shared', 'Sharing'))
+  const app = used(swift('BridgeAI', 'Shared', 'Sharing', 'Push'))
   const declared = reasons(m)
   const widget = used(swift('Widgets', 'Shared'))
   const wAt = path.join(IOS, 'Widgets', 'PrivacyInfo.xcprivacy')
@@ -72,7 +72,8 @@ try {
   const share = used(swift('Share', 'Sharing'))
   const sAt = path.join(IOS, 'Share', 'PrivacyInfo.xcprivacy')
   const sDeclared = fs.existsSync(sAt) ? reasons(plist(fs.readFileSync(sAt, 'utf8'))) : {}
-  ok(app.includes('NSPrivacyAccessedAPICategoryUserDefaults') && fits(app, declared) && fits(widget, wDeclared) && fits(share, sDeclared),
+  const notify = used(swift('Notify', 'Push'))
+  ok(app.includes('NSPrivacyAccessedAPICategoryUserDefaults') && fits(app, declared) && fits(widget, wDeclared) && fits(share, sDeclared) && !notify.length,
     `each kind of required reason API the app's code uses (${app.map((k) => k.replace('NSPrivacyAccessedAPICategory', '')).join(', ')}) has an approved reason in its manifest, and only those; the widget's (${widget.length ? widget.join(', ') : 'none'}) and the share extension's (${share.length ? share.join(', ') : 'none'}) in their own`, { app, declared, widget, wDeclared, share, sDeclared })
 
   // ---------- The share extension (Bridge AI in other apps' share sheets) ----------
@@ -122,10 +123,10 @@ try {
   ok(pkg.scripts['mobile:ios:release'] === 'node scripts/ios-release.js', 'npm run mobile:ios:release runs it', pkg.scripts['mobile:ios:release'])
   // Without the script, a stand-in whose answers fail each check below, rather than skip them.
   const R = rel || { project: () => ({ version: '', targets: {} }), exportOptions: () => '<plist version="1.0"><dict/></plist>', commands: () => ({ archive: [], upload: [] }), buildNumber: () => '', apiKey: () => undefined, xcodeTeams: () => [], XCODEGEN: {} }
-  // Both targets signed by the project's team, with Xcode making the certificates and profiles.
+  // Every target signed by the project's team, with Xcode making the certificates and profiles.
   const { version, targets } = R.project(read(IOS, 'project.yml'))
-  ok(Object.keys(targets).sort().join() === 'BridgeAI,Share,Widgets' && Object.values(targets).every((t) => /^[A-Z0-9]{10}$/.test(t.team) && t.team === targets.BridgeAI?.team && t.style === 'Automatic'),
-    `project.yml gives the app, the widget and the share extension the same team (${targets.BridgeAI?.team}), with Automatic signing`, targets)
+  ok(Object.keys(targets).sort().join() === 'BridgeAI,Notify,Share,Widgets' && Object.values(targets).every((t) => /^[A-Z0-9]{10}$/.test(t.team) && t.team === targets.BridgeAI?.team && t.style === 'Automatic'),
+    `project.yml gives the app, the widget and the two extensions the same team (${targets.BridgeAI?.team}), with Automatic signing`, targets)
   ok(version === read(IOS, 'project.yml').match(/MARKETING_VERSION: "([\d.]+)"/)?.[1], `and the release reads its version (${version})`)
   // Uploaded to App Store Connect, signed by that team.
   const opts = plist(R.exportOptions(targets.BridgeAI?.team))
