@@ -2263,12 +2263,12 @@ export async function merge(id, otherId, { allowed = null } = {}) {
   const yours = []
   for (const f of b.savedFiles || []) {
     const text = await fs.promises.readFile(f, 'utf8').catch(() => null)
-    if (text == null) continue
+    if (text == null || !(await ownNote(f, b).catch(() => false))) continue
     if (b.savedHashes?.[f] && untouchedNote(text, b.savedHashes[f], b.id)) await fs.promises.rm(f, { force: true }).catch(() => {})
     else yours.push(f)
   }
   goneNote(b.id, { at: now.toISOString(), title: b.title, into: a.id, merged: true })
-  if (yours.length) await markGone(yours, 'bridge_merged')
+  if (yours.length) await markGone(yours, 'bridge_merged', b.id)
   if (auto && transcriptText(a.id) && !meta(a.id).waits) summarize(a.id, { allowed }).catch(() => {})
   else resave(a.id, 500)
   return get(a.id)
@@ -2329,7 +2329,7 @@ export async function separate(id, bid) {
   // As it was, with what you changed since that's its own: its name, folder, kind, archive, where
   // it's saved, and the pictures that were its own.
   const old = readJSON(before('meeting.json'), null) || a
-  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedHashes', 'savedKinds', 'savedPics', 'savedHeld', 'savedKept', 'savedAt', 'saveError', 'saveErrorAt', 'exported', 'exports']
+  const own = ['title', 'renamed', 'folder', 'kind', 'kindPicked', 'archived', 'archivedAt', 'saved', 'savedFiles', 'savedNumber', 'savedHashes', 'savedKinds', 'savedPics', 'savedHeld', 'savedKept', 'savedAt', 'saveError', 'saveErrorAt', 'exported', 'exports']
   saveMeta({ ...old, ...Object.fromEntries(own.filter((k) => k in now).map((k) => [k, now[k]])), captures: (now.captures || []).filter((c) => !theirs.has(c.id)), status: 'done' })
   writeFileAtomic(path.join(was, 'meeting.json'), JSON.stringify({ ...b, captures: capsB, partOf: null, mergeDismissed: [...new Set([...(b.mergeDismissed || []), a.id])] }, null, 2))
   fs.renameSync(was, dirOf(rec.id))
@@ -2789,7 +2789,7 @@ function gone(m, e = null) {
   goneNote(m.id, { at: e?.at || new Date().toISOString(), ...(e ? { title: m.title } : {}) })
   marked(m.id, async () => {
     await (writing.get(m.id) || Promise.resolve()).catch(() => {})
-    if (m.saved.length) await markGone(m.saved, 'bridge_deleted')
+    if (m.saved.length) await markGone(m.saved, 'bridge_deleted', m.id)
     if (e && all) trash.finished(e.id)
   })
 }
@@ -2859,7 +2859,7 @@ async function comeBack(e, dir) {
     if (m.parts) together(m, free({ id, parts: [...new Set([...m.parts, ...e.data.parts])] }))
     else await rejoin(m, e)
     helpers.manyBack?.(dir)
-    await marked(id, () => unmark(e.data.saved || []))
+    await marked(id, () => unmark(e.data.saved || [], id))
   }
   // Deleted while it was being transcribed or written up: carried on with, as after a restart.
   if (!waiting(id) && !decoding.has(id) && !summarizing.has(id) && !cleaning.has(id)) recover([meta(id)])
@@ -5023,6 +5023,74 @@ export function target(m, o = saving()) {
   const tr = o.what === 'both' || o.what === 'transcript' ? path.join(o.transcriptFolder, fill(o.transcriptSub, m, { dir: true }), `${fill(o.transcriptName, m)}.md`) : null
   return { note, transcript: tr === note ? null : tr }
 }
+// ---------- One meeting, one file (BR-496) ----------
+// Notes and exports are named by their meeting, so two meetings with one name on one day would have
+// the same file, and a file of yours can have that name already. The first keeps it, the next has the
+// first number free ("Weekly sync-summary 2.md", its transcript 2 as well), as Bridge AI Sync names
+// them (notesync.js freePath), and goes to the same file again each time it's saved.
+const sameFile = (p) => (IS_MAC || IS_WIN ? String(p).normalize('NFC').toLowerCase() : String(p)) // (as the disk tells names apart)
+const numbered = (file, n) => { if (!file || n < 2) return file; const ext = path.extname(file); return `${file.slice(0, -ext.length)} ${n}${ext}` }
+// The number a file has after the name it would have (1: that name itself), or 0 when it's another
+// name's. An export's "(updated)" is of the number before it.
+function numberOf(file, want) {
+  if (!file || !want) return 0
+  const ext = path.extname(want), stem = sameFile(want.slice(0, -ext.length)), f = sameFile(file)
+  const n = f.startsWith(stem) && f.endsWith(ext) ? /^(?: ([2-9]|[1-9]\d{1,2}))?(?: \(updated(?: \d+)?\))?$/.exec(f.slice(stem.length, -ext.length)) : null
+  return n ? Number(n[1] || 1) : 0
+}
+// The number its saved notes were given (savedNumber), or 0 when there are none under the name Settings
+// gives them now ("Phase 2" renamed "Phase" has no number).
+const noteNumber = (m, t) => ((m.savedFiles || []).some((f) => (numberOf(f, t.note) || numberOf(f, t.transcript)) === (m.savedNumber || 1)) ? m.savedNumber || 1 : 0)
+const hashAt = (m, file) => m.savedHashes?.[file] ?? Object.entries(m.savedHashes || {}).find(([f]) => sameFile(f) === sameFile(file))?.[1]
+// Whether the note at file is this meeting's: null when nothing's there, false when it's another
+// meeting's or a file of yours. Its front matter says; without any (Settings), the meetings that say
+// they saved it do, and when two do (one written over the other, before 3.31.4) it's the one's whose
+// words are in it, else the one's saved last.
+async function ownNote(file, m) {
+  let text
+  try { text = await readNote(file) } catch (e) { if (e.code === 'EISDIR') return false; throw e }
+  if (text == null) return null
+  const { front } = notesync.split(text)
+  const id = notesync.valueOf(front, 'meeting_id')
+  if (id) return id === m.id && !notesync.valueOf(front, 'bridge_kept')
+  const wrote = (x) => (x.savedFiles || []).some((f) => sameFile(f) === sameFile(file))
+  const fits = (x) => untouchedNote(text, hashAt(x, file), x.id)
+  if (!wrote(m)) return false
+  return fits(m) || !list().some((x) => x.id !== m.id && wrote(x) && (fits(x) || String(x.savedAt) > String(m.savedAt)))
+}
+// Where a meeting's notes go: target's names, with the number it has already or the first that's free
+// for its note and its transcript both.
+async function placeNotes(m, t) {
+  const free = async (f) => !f || (await ownNote(f, m)) !== false
+  for (let n = noteNumber(m, t) || 1, next = 1; next < 1000; n = next++) {
+    const at = { note: numbered(t.note, n), transcript: numbered(t.transcript, n) }
+    if (await free(at.note) && await free(at.transcript)) return { ...at, n }
+  }
+  throw new Error('There are 1,000 notes with this name already. Rename the meeting, then save it again.')
+}
+// The number an export has beside the note (want: exportFile, textFile): the one its last had, or else
+// the note's, and never one that names another meeting's export.
+function exportNumber(m, want, format) {
+  const theirs = new Set(list().filter((x) => x.id !== m.id).flatMap((x) => Object.values(x.exported || {}).map(sameFile)))
+  const last = m.exported?.[format]
+  const had = m.exports?.[format]?.n || 1
+  if (last && numberOf(last, want) === had && !theirs.has(sameFile(last))) return had
+  let n = Math.max(1, noteNumber(m, target(m)))
+  while (theirs.has(sameFile(numbered(want, n)))) n++
+  return n
+}
+// One file is chosen and written at a time: two meetings saved at once would both find one name free.
+let turn = Promise.resolve()
+const inTurn = (fn) => { const run = turn.then(fn); turn = run.catch(() => {}); return run }
+// As Bridge AI starts: the meetings whose saved notes an earlier version wrote another's over (one name,
+// one day) are saved again, each to a file of its own. Only files two meetings name are looked at.
+export function startApart(ms = Number(process.env.BRIDGE_TEST_SAVE_APART_MS) || 30_000) {
+  setTimeout(async () => {
+    const by = new Map()
+    for (const m of list()) for (const f of m.savedFiles || []) by.set(sameFile(f), [...(by.get(sameFile(f)) || []), [m, f]])
+    for (const [m, f] of [...by.values()].filter((x) => x.length > 1).flat()) if (await ownNote(f, m).catch(() => null) === false) resave(m.id)
+  }, ms).unref?.()
+}
 // auto: a save by itself (Keep saved notes up to date), which leaves alone a note you've changed
 // in your notes app since it was saved. Save, asked for, writes it as Bridge AI has it.
 // One that can't be written says why on the meeting, until a save works. One meeting's saves are
@@ -5031,7 +5099,7 @@ export function target(m, o = saving()) {
 // up to date again.
 const writing = new Map() // id -> its save being written
 export async function save(id, opts = {}) {
-  const run = (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => writeNotes(id, opts))
+  const run = (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => inTurn(() => writeNotes(id, opts)))
   writing.set(id, run)
   try {
     const r = await run
@@ -5217,8 +5285,9 @@ async function keepYours(file, text) {
 async function writeNotes(id, { auto = false } = {}) {
   const m = meta(id)
   const o = saving()
-  const t = target(m, o)
-  if (!t.note && !t.transcript) throw new Error(`A combined meeting has no transcript of its own, and only transcripts are saved (${placeEn('save-notes')}). Its meetings are saved one by one.`)
+  const named = target(m, o)
+  if (!named.note && !named.transcript) throw new Error(`A combined meeting has no transcript of its own, and only transcripts are saved (${placeEn('save-notes')}). Its meetings are saved one by one.`)
+  const t = await placeNotes(m, named)
   const vault = await vaultOf(path.dirname(t.note || t.transcript))
   // Its notes written before under another name or folder (renamed, or Settings changed): gone when
   // they're as Bridge AI left them. One you've changed stays where it is rather than a second copy
@@ -5228,9 +5297,12 @@ async function writeNotes(id, { auto = false } = {}) {
   const stay = {}
   const gone = []
   const keepOld = []
-  for (const old of (m.savedFiles || []).filter((f) => f !== t.note && f !== t.transcript)) {
+  for (const old of m.savedFiles || []) {
+    const now = [t.note, t.transcript].find((f) => f && sameFile(f) === sameFile(old))
+    // (Only its capitals changed: the same file on this disk, under its new name.)
+    if (now) { if (now !== old) await fs.promises.rename(old, now).catch(() => {}); continue }
     const text = await readNote(old).catch(() => null)
-    if (text == null) continue
+    if (text == null || !(await ownNote(old, m).catch(() => false))) continue
     if (untouchedNote(text, m.savedHashes?.[old], m.id)) { gone.push(old); continue }
     const kind = notesync.valueOf(notesync.split(text).front, 'type') || m.savedKinds?.[old] || 'note'
     if (!want[kind] || stay[kind]) continue
@@ -5272,7 +5344,7 @@ async function writeNotes(id, { auto = false } = {}) {
     const file = where[n.type]
     files.push(file)
     kinds[file] = n.type
-    const stored = m.savedHashes?.[file]
+    const stored = hashAt(m, file)
     if (stay[n.type]) { held.push(file); if (stored) hashes[file] = stored; continue }
     const front = n.front && n.front.map(([k, v]) => [k, withLinks(v, to)])
     const block = withLinks(n.block, to).split(`${PIC_AT}/`).join('attachments/')
@@ -5301,7 +5373,7 @@ async function writeNotes(id, { auto = false } = {}) {
   }
   const newly = held.filter((f) => !(m.savedHeld || []).includes(f))
   patchMeta(id, {
-    saved: where.note || where.transcript, savedFiles: files, savedHashes: hashes, savedKinds: kinds, savedPics: pics, saveError: null, savedAt: new Date().toISOString(),
+    saved: where.note || where.transcript, savedFiles: files, savedNumber: t.n, savedHashes: hashes, savedKinds: kinds, savedPics: pics, saveError: null, savedAt: new Date().toISOString(),
     savedHeld: held.length ? held : null, savedKept: kept.length ? [...new Set([...kept, ...(m.savedKept || [])])].slice(0, 10) : m.savedKept || null, noteRev: r.rev,
   })
   return { file: where.note || where.transcript, files, held, kept, newlyHeld: newly.length }
@@ -5309,7 +5381,7 @@ async function writeNotes(id, { auto = false } = {}) {
 // Meetings saved before, somewhere Settings wouldn't put them now (a folder or pattern changed).
 export function misplaced() {
   const o = saving()
-  return list().filter((m) => m.saved && (() => { const t = target(m, o); return [t.note, t.transcript].filter(Boolean).sort().join('|') !== [...(m.savedFiles || [])].sort().join('|') })())
+  return list().filter((m) => m.saved && (() => { const t = target(m, o); const n = noteNumber(m, t); return [t.note, t.transcript].filter(Boolean).map((f) => numbered(f, n)).sort().join('|') !== [...(m.savedFiles || [])].sort().join('|') })())
 }
 // Save them again where Settings says now; their old notes go (when unchanged since).
 export async function moveSaved() {
@@ -5370,20 +5442,21 @@ function backNote(id) {
   const all = { ...backs.all, [id]: new Date().toISOString() }
   try { writeFileAtomic(BACK, JSON.stringify(Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => (a < b ? 1 : -1)).slice(0, 2000)))) } catch { /* its note then stays marked in the vault */ }
 }
-async function markGone(files, key) {
+// (Not a note that's another meeting's: ownNote.)
+async function markGone(files, key, id) {
   const day = dayOf()
   for (const f of files) {
     const text = await readNote(f).catch(() => null)
-    if (text == null || /^> (Deleted|Merged into another meeting) in Bridge AI on /.test(text)) continue
+    if (text == null || !(await ownNote(f, { id, savedFiles: files }).catch(() => false)) || /^> (Deleted|Merged into another meeting) in Bridge AI on /.test(text)) continue
     const marked = notesync.mark(text, [[key, day], ['bridge_update', null]]) ?? `> ${key === 'bridge_merged' ? 'Merged into another meeting' : 'Deleted'} in Bridge AI on ${day}.\n\n${text}`
     if (marked !== text) await writeWhole(f, marked).catch(() => {})
   }
 }
 // And taken off again, for one put back.
-async function unmark(files) {
+async function unmark(files, id) {
   for (const f of files) {
     const text = await readNote(f).catch(() => null)
-    if (text == null) continue
+    if (text == null || !(await ownNote(f, { id, savedFiles: files }).catch(() => false))) continue
     const clear = (notesync.mark(text, [['bridge_deleted', null]]) ?? text).replace(/^> Deleted in Bridge AI on \d{4}-\d{2}-\d{2}\.\n\n/, '')
     if (clear !== text) await writeWhole(f, clear).catch(() => {})
   }
@@ -5639,24 +5712,33 @@ export function exportOf(id, { parts = null, smart = null, keep = (x) => x } = {
 // auto: made again by itself (the page's freshen), written only over the file this last wrote,
 // unchanged and not open in Word or LibreOffice, else refused (code held) and nothing written.
 export async function saveExport(id, format, buf, { rev = null, auto = false } = {}) {
-  const m = meta(id)
+  meta(id) // (or there's no such meeting)
   if (!exportable(format)) throw new Error('A meeting is exported as a Word file (docx) or a PDF')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  const want = exportFile(m, format)
+  return inTurn(() => writeExport(id, exportFile, format, buf, { rev, auto }))
+}
+// nameOf(m, format): the file's name, before the number that tells it from another meeting's.
+async function writeExport(id, nameOf, format, buf, { rev = null, auto = false } = {}) {
+  const m = meta(id)
+  const name = nameOf(m, format)
+  const what = exportName[format] || TEXTS[format].name
+  const n = exportNumber(m, name, format)
+  const want = numbered(name, n)
   const mark = m.exports?.[format]
+  const sha = sha256(buf)
   let file = null
-  for (let n = 0; n <= 20 && !file; n++) {
-    const f = n ? updatedName(want, n) : want
-    if (!(await exists(f)) || (await exportAsWritten(f, mark) && !openNow(f))) file = f
+  for (let i = 0; i <= 20 && !file; i++) {
+    const f = i ? updatedName(want, i) : want
+    if (!(await exists(f)) || ((await exportAsWritten(f, mark) || await exportAsWritten(f, { file: f, sha })) && !openNow(f))) file = f
   }
-  if (!file) throw new Error(`There are 20 updated copies of the ${exportName[format]} beside your notes already. Move some away, then save it again.`)
-  if (auto && !(file === mark?.file && await exportAsWritten(file, mark))) throw Object.assign(new Error(`The ${exportName[format]} may have changed since it was made, so it isn't made again by itself`), { status: 409, code: 'held' })
+  if (!file) throw new Error(`There are 20 updated copies of the ${what} beside your notes already. Move some away, then save it again.`)
+  if (auto && !(file === mark?.file && await exportAsWritten(file, mark))) throw Object.assign(new Error(`The ${what} may have changed since it was made, so it isn't made again by itself`), { status: 409, code: 'held' })
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true })
     await writeWhole(file, buf)
   } catch (e) { throw new Error(savingError(e)) }
   const now = meta(id)
-  const made = { file, sha: sha256(buf), rev: typeof rev === 'string' && /^\d+\.[0-9a-f]{16}$/.test(rev) ? rev : null, at: new Date().toISOString() }
+  const made = { file, sha, n, rev: typeof rev === 'string' && /^\d+\.[0-9a-f]{16}$/.test(rev) ? rev : null, at: new Date().toISOString() }
   patchMeta(id, { exported: { ...(now.exported || {}), [format]: file }, exports: { ...(now.exports || {}), [format]: made } })
   return { file, kept: file === want ? null : want }
 }
@@ -5785,22 +5867,31 @@ export async function markdownMany(ids, { doc = null } = {}) {
   const x = await (doc ? doc(keep) : exportManySoon(ids, { keep }))
   return { name: `${x.name}.md`, text: manyMarkdown(x, keep).text }
 }
-// Saved on this computer: in the notes folder (Settings › Meetings & Voice › Meetings › Save notes), over
-// the one saved before under the same name. The one saved last of each kind is kept, for Show in
-// Finder and for an iPhone app to take it from here.
-// fresh: never over a file that's there ("… 2.docx" beside it), as the export dialog saves.
+// Saved on this computer: in the notes folder (Settings › Meetings & Voice › Meetings › Save notes), never
+// over a file that's there ("… 2.docx" beside it: other meetings of the same days, or one you changed),
+// but for the Smart Summary of the same meetings, over the one saved before while it's as it was written
+// (together.json: { file, ids, sha }). The one saved last of each kind is kept, for Show in Finder and
+// for an iPhone app to take it from here.
 const keptMany = {}
-async function placeFor(name, format, fresh) {
-  let file = path.join(saving().folder, `${fileSafe(name)}.${format}`)
-  for (let n = 2; fresh && n < 1000 && await exists(file); n++) file = path.join(saving().folder, `${fileSafe(name)} ${n}.${format}`)
-  return file
+const TOGETHER = path.join(DIR, 'together.json')
+async function placeMany(name, format, ids = null) {
+  const file = path.join(saving().folder, `${fileSafe(name)}.${format}`)
+  const marks = ids ? readJSON(TOGETHER, []) : []
+  for (let n = 1; n < 1000; n++) {
+    const f = numbered(file, n)
+    if (!(await exists(f))) return f
+    const mark = marks.find((x) => x.file === f && x.ids === ids)
+    if (mark && await exportAsWritten(f, mark) && !openNow(f)) return f
+  }
+  throw new Error('There are 1,000 files with this name already. Move some away, then save it again.')
 }
-async function keepMany(name, format, write, { fresh = false } = {}) {
-  const file = await placeFor(name, format, fresh)
+async function keepMany(name, format, write, { ids = null } = {}) {
+  const file = await placeMany(name, format, ids)
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true })
     await write(file)
   } catch (e) { throw new Error(savingError(e)) }
+  if (ids) try { writeFileAtomic(TOGETHER, JSON.stringify([{ file, ids, sha: sha256(await fs.promises.readFile(file)) }, ...readJSON(TOGETHER, []).filter((x) => x.file !== file)].slice(0, 500))) } catch { /* the next goes beside it */ }
   keptMany[format] = file
   return file
 }
@@ -5808,7 +5899,7 @@ export async function saveMarkdownMany(ids, { doc = null } = {}) {
   const keep = keeper()
   const x = await (doc ? doc(keep) : exportManySoon(ids, { keep }))
   // (Its pictures' folder named as it is, "… 2 pictures" beside "… 2.md".)
-  const stem = path.basename(await placeFor(x.name, 'md', !!doc), '.md')
+  const stem = path.basename(await placeMany(x.name, 'md'), '.md')
   const at = `${stem} pictures`
   const { text, pics } = manyMarkdown(x, keep, at)
   const file = await keepMany(stem, 'md', async (f) => {
@@ -5827,11 +5918,13 @@ export async function saveMarkdownMany(ids, { doc = null } = {}) {
 }
 // Word or PDF, made by the page.
 // smart: their Smart Summary alone (meetsmart.js), "… Smart Summary.docx" beside it. name: the export
-// dialog's, by its topic (meetexport.js), never over a file that's there.
+// dialog's, by its topic (meetexport.js).
 export async function saveExportMany(ids, format, buf, { name = null, smart = false } = {}) {
   if (!['docx', 'pdf'].includes(format)) throw new Error('Meetings are exported together as a Word file (docx), a PDF or Markdown (md)')
   if (!Buffer.isBuffer(buf) || !EXPORTS[format](buf)) throw new Error(`What came isn't a ${exportName[format]}`)
-  return { file: await keepMany(name || `${manyName(manyOf(ids))}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf), { fresh: !!name }) }
+  if (name) return { file: await inTurn(() => keepMany(name, format, (f) => writeWhole(f, buf))) }
+  const ms = manyOf(ids)
+  return { file: await inTurn(() => keepMany(`${manyName(ms)}${smart ? ' Smart Summary' : ''}`, format, (f) => writeWhole(f, buf), { ids: ms.map((m) => m.id).join() })) }
 }
 export function exportedMany(format) {
   const file = keptMany[String(format)]
@@ -5952,7 +6045,7 @@ export function transcriptFile(id, format) {
 }
 // Saved on this computer, beside where its transcript note goes (named as the meeting's notes are,
 // "Interview.srt", Markdown "Interview (transcript).md" so it's never a note itself), over the one
-// saved before: { file }.
+// saved before, as a Word file is (writeExport): { file, kept }.
 function textFile(m, format) {
   const o = saving()
   const t = target(m, o)
@@ -5962,14 +6055,7 @@ function textFile(m, format) {
 }
 export async function saveTranscriptFile(id, format) {
   const r = transcriptFile(id, format)
-  const m = meta(id)
-  const file = textFile(m, format)
-  try {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true })
-    await writeWhole(file, r.text)
-  } catch (e) { throw new Error(savingError(e)) }
-  patchMeta(id, { exported: { ...(meta(id).exported || {}), [format]: file } })
-  return { file }
+  return inTurn(() => writeExport(id, textFile, format, Buffer.from(r.text)))
 }
 const resaving = new Map()
 // (Also once your notes are filled in, or put back from History: meetnotes.js.)

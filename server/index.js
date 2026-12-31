@@ -12251,6 +12251,7 @@ server.on('upgrade', onUpgrade)
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes. (Here, once every kind of thing kept there is known.)
 trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
+meetings.startApart()
 server.listen(cfg.port, cfg.host, () => {
   console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes
