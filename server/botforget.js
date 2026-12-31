@@ -516,7 +516,7 @@ export function makeForget(d) {
       const each = (k, is, tail = '') => (Array.isArray(e[k]) ? e[k] : []).forEach((x, i) => { if (is(x)) out.push(`${k}.${i}${tail}`) })
       if (e.person?.id === pid) { out.push('text', 'before', 'after'); each('files', () => e.type === 'received', '.name'); each('notRead', () => e.type === 'received') }
       for (const k of ['messages', 'pins']) each(k, (x) => isThem(x?.person?.id, pid) && !laterTs(x.ts, f.ts), '.text')
-      out.push(...(cuts.get(e.prev) || []))
+      out.push(...(cuts.get(e.prev) || []), ...its.quotes(e)) // (and what it repeated of them, in what it read: a card that asked you about it)
       if (e.type === 'pointer.learned' && its.points.has(e.pointer)) out.push('words') // (one you've deleted since, too)
       if (asked.has(e.q) && e.type === 'sent' && e.kind === 'command' && e.q !== f.cmd) out.push('text') // (what it said it remembers of them)
       if (asked.has(e.q) || joined.has(e.q)) {

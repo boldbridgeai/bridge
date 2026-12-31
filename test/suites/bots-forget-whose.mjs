@@ -21,7 +21,8 @@
 //   A post of its own that's no answer, its hello, holds nothing up; a card that asks you about something does,
 //   and is never taken for a part of the answer before it. On an app the bots share, neither is given as
 //   something a person said, nor is what another bot posted, but where a shortcut was used on it. What it told
-//   somebody it remembers about them goes by the notes it told.
+//   somebody it remembers about them goes by the notes it told. What any of these says again of theirs is
+//   blanked in the record of the answers that read it, too.
 //   An answer that starts just as it's over is left out like the rest. One you haven't sent says that it may
 //   repeat them, and isn't sent the first time. Who was forgotten still is once that month of the record goes.
 //   Stopped just as it was over, before they were told: they're told as Bridge AI starts again.
@@ -887,6 +888,56 @@ try {
       r[k] = [was, aside(kept(id)[0], DANA), /^Done/.test(said), /1 thing I noted had something to go by that isn't in my record/.test(said)].join()
     }
     ok(r['a card with Dana\'s words'] === 'kept,true,false,false' && r['a card with Sam\'s'] === 'kept,false,true,false' && r['another bot\'s post'] === 'kept,false,false,true', 'what was noted from a card goes by what the card is about; from another bot\'s post, nobody can tell, and it\'s said', r)
+  })
+  await part('What it read of its own, in its record', async () => {
+    // (What a card, or what it told Dana it remembers, says again: in the record of the answers that read it.)
+    const r = {}
+    let n_ = 0
+    for (const k of ['a card about a question', 'about a note', 'about a note, on a shared app', 'what it told Dana', 'told on Discord by a version before', 'a card about Sam\'s question']) {
+      const id = bot(`Desk again ${++n_}`, { memory: /told/.test(k) ? 'auto' : 'approve', auto: true, answerers: ['model:test:one'] })
+      const plat = /Discord/.test(k) ? 'discord' : 'slack'
+      const { there, put, connector, say } = through(plat)
+      const [dana, sam, you] = [DANA, SAM, OWNER].map((x, i) => (plat === 'discord' ? { id: `900${i + 1}`, name: x.name } : x))
+      const hubs = makeHubs({ bots: () => store.live(), desk: new Proxy({}, { get: (_, x) => (...a) => d[x]?.(...a) }), make: connector })
+      d.add(id, combine({ id }, { [plat]: /shared/.test(k) ? () => hubs.view(id, 'slack') : connector }))
+      says = () => (/told/.test(k) ? 'Noted.\nREMEMBER about Dana: Has Larkspur surgery on 12 June' : 'Not yet.')
+      const who = /Sam/.test(k) ? sam : dana
+      await say(id, who, /told/.test(k) ? 'I have Larkspur surgery on 12 June' : /question/.test(k) ? 'Can we launch after the Larkspur surgery?' : `remember that ${TEACH}`)
+      if (/question/.test(k)) {
+        const q = events(id).findLast((e) => e.type === 'received')
+        d.record(id, 'approval.asked', { q: q.q, conv: q.conv, via: 'slack', channel: `D${OWNER.id}`, ts: put(`D${OWNER.id}`, `${who.name} asked #launch: ${q.text}`).ts })
+      } else if (/before/.test(k)) {
+        const text = `Here's what I remember about you:\n• ${kept(id)[0].text}`
+        put(`D${dana.id}`, text)
+        d.record(id, 'sent', { ...at(id, 1), kind: 'command', how: 'told', text, channel: 'discord:C77', privately: true })
+      } else if (/told/.test(k)) await say(id, dana, '!what do you know about me', { dm: true })
+      says = () => 'Not yet.'
+      const reader = /told/.test(k) ? dana : you
+      await say(id, reader, 'What was that about?', { dm: true })
+      const had = events(id).filter((e) => e.type === 'context' && e.messages?.some((m) => /Larkspur/.test(m.text) && m.person.id === 'U0APP')).length
+      const said = await say(id, dana, '!forget me')
+      r[k] = [had, /^Done: /.test(said), there.some((x) => /Larkspur/.test(x.text)), filesWith('Larkspur').filter((f) => f.includes(`${id}${path.sep}`)).length > 0, traceOf(id).check().ok].join()
+    }
+    ok(Object.entries(r).every(([k, x]) => x === `1,true,true,${/Sam/.test(k)},true`), 'a card with Dana\'s words, or what it told Dana it remembers: blanked in every answer that read it, in the record and its copies; one with Sam\'s stays', r)
+    // (An answer with Full Access is given none of the bot's own posts, so its copies and its session stay.)
+    const id = bot('Desk with Full Access', { memory: 'auto', auto: true })
+    const t = traceOf(id)
+    got(t, id, 1, DANA, 'Can we launch after the Larkspur surgery?')
+    t.append('sent', { ...at(id, 1), kind: 'answer', how: 'auto', text: 'Not yet.', posted: '1002.0' })
+    t.append('approval.asked', { ...at(id, 1), via: 'slack', channel: 'D0U0OWNER', ts: '1003.0' })
+    const runs = path.join(dirOf(id), 'trace', 'runs', new Date().toISOString().slice(0, 7))
+    fs.mkdirSync(runs, { recursive: true })
+    for (const [q, more] of [[2, {}], [3, { full: { folders: [], repo: null } }]]) {
+      const of = { ...at(id, q, `D0U0OWNER:${q}.0`), channel: 'D0U0OWNER' }
+      got(t, id, q, OWNER, 'What was that about?', of)
+      t.append('context', { ...of, kind: 'dm', messages: [{ ts: '1003.0', you: true, person: { id: 'UBOT', name: 'Bot' }, text: 'Dana asked #launch: Can we launch after the Larkspur surgery?' }], pins: [] })
+      t.append('run.started', { ...of, agent: 'claude', memory: [], ...more })
+      t.append('sent', { ...of, kind: 'answer', how: 'auto', text: 'The launch.', posted: `100${2 + q}.0` })
+      fs.writeFileSync(path.join(runs, `${id}-q${q}-m1.jsonl`), '{}\n')
+    }
+    d.add(id, channel(id))
+    await say(id, DANA, '!forget me')
+    ok(!fs.existsSync(path.join(runs, `${id}-q2-m1.jsonl`)) && fs.existsSync(path.join(runs, `${id}-q3-m1.jsonl`)) && !filesWith('Larkspur').some((f) => f.includes(`${id}${path.sep}`)), 'the copies of an answer that was given one go; one with Full Access, that wasn\'t, keeps its own, and both are blanked', [fs.readdirSync(runs), filesWith('Larkspur')])
   })
   await part('An answer that starts as it\'s over', async () => {
     const id = bot('Desk late', { memory: 'auto', auto: true, answerers: ['model:test:one'], agentsStatus: true })

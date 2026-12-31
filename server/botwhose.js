@@ -47,8 +47,9 @@ function postAt(l, ts) {
 // you about something, which may repeat that and are never a part of the answer before them. of(channel, ts,
 // text): what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered
 // that it asks you about, or that it told someone it remembers about them ('?': which, a version before didn't
-// say; nor, on Discord, which post it was, where it told them privately: known by how it starts). at: only
-// what's in the record by its id, for one that isn't known to be this bot's.
+// say; nor, on Discord, which post it was, where it told them privately: known by how it starts). A card's, or
+// one with notes, says it word for word. at: only what's in the record by its id, for one that isn't known to
+// be this bot's.
 // (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
 const TOLD = /^Here's what I remember about you:/
 export function postsOf() {
@@ -56,7 +57,7 @@ export function postsOf() {
   const each = new Map() // by channel and ts
   return {
     take(e) {
-      if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, e.memory ? { notes: [e.memory] } : { q: e.q })
+      if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, { card: true, ...(e.memory ? { notes: [e.memory] } : { q: e.q }) })
       if (e.type !== 'sent' || !e.posted) return
       const notes = e.notes || (e.kind === 'command' && TOLD.test(e.text) ? ['?'] : null)
       const x = { q: e.q, ...(notes ? { notes } : {}) }
@@ -110,6 +111,8 @@ export function makeWhose({ bots, gone, nameOf }) {
     const asking = new Set() // a Chief's questions that have asked another bot
     const ended = new Set() // those that are over
     const asks = new Map() // what it looked up in passed, and how clean it was then
+    const quoted = new Map() // what it read, by the event's place in the chain: [where in it, a post of its own that repeats something]
+    const quoting = new Map() // a question that read one repeating them, not started yet -> whether that's a note of theirs
     const level = (k) => out.levels.get(k) || 0
     const up = (k, l) => { if (l > level(k)) out.levels.set(k, l) }
     const pass = (k, l) => { if (l > (passed.get(k)?.l || 0)) passed.set(k, { l, bot: id }) }
@@ -129,9 +132,17 @@ export function makeWhose({ bots, gone, nameOf }) {
     // have, and that's no older than it, says nothing anybody said: its hello, or what it says to your
     // "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
-    const byWhat = (q, x, when) => { if (x.q) byAnswer(q, x.q); for (const n of x.notes || []) byNote(q, n, when) }
-    const byPost = (q, channel, { ts, text, as = null }, when) => {
-      const x = own.of(channel, ts, text)
+    // (One that says their words again was read once its agent starts: none is given it with Full Access.)
+    // (What it told somebody and the record can't place was told whoever asks where it's read: privately.)
+    const quotes = (x, q) => { const of = x.q || (x.card ? null : q); return (x.card || !!x.notes) && (out.asked.has(of) || out.joined.has(of)) }
+    const byWhat = (q, x, when) => {
+      if (x.q) byAnswer(q, x.q)
+      const l = (x.notes || []).map((n) => levelOfNote(n, when))
+      up(q, Math.max(0, ...l.filter((y) => y !== UNTOLD)))
+      if (l.includes(UNTOLD)) untold.add(q)
+      if (l.includes(SURE) || quotes(x, q)) quoting.set(q, quoting.get(q) || l.includes(SURE))
+    }
+    const byPost = (q, channel, { ts, as = null }, when, x = own.of(channel, ts)) => {
       if (x) byWhat(q, x, when)
       else if ((!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
     }
@@ -179,13 +190,15 @@ export function makeWhose({ bots, gone, nameOf }) {
         } else other(e.text)
         c.heard = Math.max(c.heard, l)
       }
-      for (const m of [...(e.messages || []), ...(e.pins || [])]) {
-        if (m?.you) byPost(e.q, e.channel, m, e.at)
+      for (const [k, i, m] of ['messages', 'pins'].flatMap((k) => (e[k] || []).map((m, i) => [k, i, m]))) {
+        // (Its own: one on a shared app that isn't known to be is, where the record has it.)
+        const x = !m ? null : m.you ? own.of(e.channel, m.ts, m.text) : own.at(e.channel, m.ts)
+        if (x?.card || x?.notes) quoted.set(e.prev, [...(quoted.get(e.prev) || []), [`${k}.${i}.text`, x]])
+        if (m?.you) byPost(e.q, e.channel, m, e.at, x)
         else if (isThem(m?.person?.id, pid)) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
           // (A card, or another bot's, on a shared app: shared, given only when it's what's asked about; or
           // from a version before, that took it for something a person said, with only as. What another bot's
           // goes by isn't in this record.)
-          const x = own.at(e.channel, m.ts)
           if (!x) other(m.text)
           if (m.shared ? m.subject : m.as !== undefined) { if (x) byWhat(e.q, x, e.at); else if (m.subject) up(e.q, MAY); else untold.add(e.q) }
         }
@@ -196,6 +209,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       if (e.type === 'run.started') {
         if (e.sid && !sids.get(e.q)?.includes(e.sid)) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
         for (const x of e.memory || []) byNote(e.q, x, e.at)
+        if (quoting.has(e.q) && !e.full) { up(e.q, SURE); out.read.add(e.q); if (quoting.get(e.q)) out.given.add(e.q) }
         for (const x of e.pointers || []) { const l = called.has(x) || out.points.has(x) ? SURE : out.maybePoints.has(x) ? MAY : 0; up(e.q, l); if (l === SURE) out.read.add(e.q) }
         // (Its earlier answers: which ones; or in a version before, that didn't say, any it may have been.)
         if (e.earlier?.of) for (const x of e.earlier.of) byAnswer(e.q, x)
@@ -255,6 +269,8 @@ export function makeWhose({ bots, gone, nameOf }) {
     }
     // (One by id, as the record has it.)
     out.theirs = (x, when) => { const n = notes.get(x); return items.has(x) || when <= edits.get(x) || !!n?.about || !!(n?.theirs && !n.else) }
+    // Where in something it read there's a post of its own that repeats them word for word.
+    out.quotes = (e) => (quoted.get(e.prev) || []).filter(([, x]) => quotes(x, e.q) || x.notes?.some((n) => out.theirs(n, e.at))).map(([k]) => k)
     // (Your own words, said by somebody else's question too, are never deleted by themselves.)
     out.goes = (x) => from(x) === 'theirs' && !(wrote(x) && tellers(x).length > 1)
     let named = null
