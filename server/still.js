@@ -9,9 +9,10 @@
 //   with no time limit: subagents.js lasts) isn't waited for at all: the task is done with it running.
 // - Any other command is waited for MOST_MS after the agent stopped, then it's told as finished, saying
 //   what still runs (runsOn), and that command isn't waited for again.
-// - A subagent counts until it says it's over, or its log has been quiet for 20 minutes (subagents.js):
-//   stopped, crashed, or its log never closed. One that only waits for a command of its own, as long as
-//   that command is waited for.
+// - A subagent counts until it says it's over. Stopped, crashed, or its log never closed: until its row is
+//   gone from the terminal's footer (off), or, with no footer to tell by, its log has been quiet for 20
+//   minutes (subagents.js). One that only waits for a command of its own, as long as that command is waited
+//   for.
 // - What's not known is looked at first (a subagent can have been started a moment before the turn ended),
 //   for LOOK_MS at most.
 // One that ends its turn by asking you something, or with an error, is told at once.
@@ -74,12 +75,15 @@ export function make({ on, others = () => 0, asks = () => false, file = cacheFil
       const own = o.tasks.filter((y) => y.by === x.id)
       return own.length ? own.some((y) => waited.includes(y)) : t - x.at < QUIET_MS
     }
-    const agents = (o?.agents || []).filter(atWork).length + more
+    const list = (o?.agents || []).filter(atWork)
+    const agents = list.filter((x) => !x.off).length + more
     if ((agents || waited.length) && !asks(a)) {
       Object.assign(s, { ran: true, subs: agents, none: 0 })
       keep(k, a.seq)
       return { agents, commands: waited.length }
     }
+    // (Gone from its terminal with nothing said: over, once that has held for as long as a turn for it takes.)
+    if (!s.ran && !s.first && list.some((x) => x.off) && !asks(a)) { Object.assign(s, { ran: true, subs: 1 }); keep(k, a.seq) }
     const capped = !agents && !waited.length ? open.length : 0
     // (The last one ended, not only the wait for it: it's about to be woken.)
     if (s.ran && !agents && !waited.length && (!capped || s.subs)) {

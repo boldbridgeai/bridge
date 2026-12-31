@@ -251,7 +251,9 @@ export function footerOf(screen) {
       rows.push({ type: m[1], doing: m[2], elapsed: m[3] || null, tokens: m[4] || null })
     }
   }
-  return { shells: n(/(\d+) shells?\b/), monitors: n(/(\d+) monitors?\b/), rows }
+  // (bare: all of it there, with no rows, and no word of any in another way: a count, or a list put away)
+  const bare = !!mode && mode === lines.at(-1) && !/\b\d+ (?:[\w-]+ ){0,2}(?:agents?|tasks?|team(?:mate)?s?|workflows?)\b|\b(?:show|view|manage) (?:tasks|agents)\b/i.test(mode)
+  return { shells: n(/(\d+) shells?\b/), monitors: n(/(\d+) monitors?\b/), rows, bare }
 }
 
 // Shells and monitors from one transcript (c, from scan), with what's known of each. open: only those
@@ -770,7 +772,7 @@ export async function listSubagents(mainFile, screen = '', kind = 'claude') {
 // Kept beside the fleet and brought up to date in the background, so the fleet never waits on the
 // logs: every few seconds while it works or has any running, on a change of state, else now and then.
 const JUST_MS = 3 * 60 * 1000
-const looks = new Map() // paneId -> { key, when, busy, v, on (onNow's), saw (the state it was last looked at in) }
+const looks = new Map() // paneId -> { key, when, busy, v, on (onNow's), saw (the state it was last looked at in), drew (its subagents have had rows in its footer) }
 
 // A command that goes on until it's stopped (a server, a watcher, a log being followed), told by the
 // command or by what it has printed, where it's being served. Not one that waits for something: a
@@ -793,20 +795,31 @@ export function lasts({ kind = 'shell', command = '', persistent = false }, outp
 }
 
 // What goes on now that its turn is over, for whether its work is finished (still.js): { at (ms, when
-// its own log was last written), agents: [{ id, at, waits, seen (only on its screen) }], tasks: [{ id,
+// its own log was last written), agents: [{ id, at, waits, seen (only on its screen), off }], tasks: [{ id,
 // by (the subagent whose it is), lasts }] }. Not what's from before its program was started (since, ms):
 // that ended with the one before it, and nothing says so in its log. Nor a subagent it waited for
 // itself, which can't go on once the turn is over (stopped by you, its log can stay open) unless it's
 // said to be in the background. One started by a subagent has its end in that one's log.
+// One that ended with nothing to say so in any log (it crashed, or was stopped where Claude Code doesn't
+// note it) is off: its footer has no row for it, where it had rows before (drew), or for BARE_MS with
+// nothing written either.
 const NOTHING = { at: 0, agents: [], tasks: [] }
-async function onNow({ c, subs, foot, at, since, now }) {
+const BARE_MS = 2 * 60 * 1000
+async function onNow({ c, subs, foot, at, since, now, drew }) {
   const theirs = await Promise.all(subs.map(async (s) => ({ ...s, name: s.item.id.replace(/^agent-/, ''), c: await scan(s.file).catch(() => null) })))
   const logs = [c, ...theirs.map((s) => s.c)].filter(Boolean)
   const over = (s, wrote) => theirs.some(({ c: x }) => [s.name, s.use].some((k) => k && x?.ends.has(k) && !(x.endAt.get(k) && wrote > x.endAt.get(k) + 5000)))
   const agents = theirs.filter((s) => {
     const wrote = Date.parse(s.item.updatedAt)
     return s.item.status === 'running' && wrote >= since && (s.item.background || logs.some((x) => x.away.has(s.use))) && !over(s, wrote)
-  }).map((s) => ({ id: s.name, at: Date.parse(s.item.updatedAt), waits: s.waits }))
+  }).map((s) => {
+    const wrote = Date.parse(s.item.updatedAt)
+    const off = foot.bare && !s.waits && (drew || now - wrote > BARE_MS)
+    if (off) s.item.status = 'stopped'
+    return { id: s.name, at: wrote, waits: s.waits, ...(off ? { off: true } : {}) }
+  })
+  // (And none that can't go on, or is off, is shown as at work.)
+  for (const s of theirs) if (s.item.status === 'running' && !agents.some((x) => x.id === s.name)) s.item.status = 'stopped'
   if (!subs.length) for (const [i] of foot.rows.entries()) agents.push({ id: `screen-${i}`, at: now, seen: true })
   const open = [...(c ? await tasksOf(c, now, null, true) : []), ...(await Promise.all(theirs.map((s) => (s.c ? tasksOf(s.c, now, s.name, true) : [])))).flat()]
   const tasks = counted(open, foot, now).filter((x) => x.status === 'running' && x.started >= since)
@@ -831,12 +844,12 @@ const doingOf = (it) => {
   return (last.kind === 'tool' ? `${last.tool} ${last.hint || ''}` : last.text.split('\n')[0]).trim().slice(0, 140) || null
 }
 
-// stopped: its turn is over, so what goes on is looked at too (since: onNow's). { v, on }
-async function summaryOf(file, screen, kind = 'claude', { stopped = false, since = 0 } = {}) {
+// stopped: its turn is over, so what goes on is looked at too (since, drew: onNow's). { v, on, rows }
+async function summaryOf(file, screen, kind = 'claude', { stopped = false, since = 0, drew = false } = {}) {
   const now = Date.now()
   const at = stopped && file ? (await fs.promises.stat(file).catch(() => null))?.mtimeMs || 0 : 0
   let items = []
-  let on = NOTHING
+  let on = NOTHING, rows = false
   if (kind === 'agy' || kind === 'gemini') {
     const r = await listSubagents(file, screen, kind)
     items = r.items || []
@@ -845,10 +858,11 @@ async function summaryOf(file, screen, kind = 'claude', { stopped = false, since
     const c = file ? await scan(file) : null
     const subs = c ? await subagents(file, c, now) : []
     const foot = footerOf(await screenOf(screen))
-    if (stopped) on = await onNow({ c, subs, foot, at, since, now })
+    rows = foot.rows.length > 0
+    if (stopped) on = await onNow({ c, subs, foot, at, since, now, drew })
     items = withFooter(subs.map((s) => s.item), foot).sort(byState)
   }
-  return { v: shownOf(items, now), on }
+  return { v: shownOf(items, now), on, rows }
 }
 function shownOf(items, now) {
   const on = items.filter((i) => i.status === 'running' || i.status === 'waiting')
@@ -874,14 +888,15 @@ export function runningFor(a, { locate, read, threads = null, since = () => 0, k
   if (!known) { looks.delete(a.paneId); return null }
   const key = stateKey(a)
   let s = looks.get(a.paneId)
-  if (!s) looks.set(a.paneId, (s = { key: null, when: 0, busy: null, v: null, on: null, saw: null }))
+  if (!s) looks.set(a.paneId, (s = { key: null, when: 0, busy: null, v: null, on: null, saw: null, drew: false }))
   const due = s.key !== key || Date.now() - s.when > (a.status === 'working' || a.status === 'blocked' || s.v || keen(a) ? 3000 : 30000)
   if (due && !s.busy) {
     s.key = key
     s.busy = (async () => {
       if (codex) { s.on = threads(a, since(a)); return }
-      const r = await summaryOf(a.sessionId ? locate(a) : null, () => read(a.paneId).catch(() => ''), a.kind, { stopped: stoppedNow(a), since: since(a) })
+      const r = await summaryOf(a.sessionId ? locate(a) : null, () => read(a.paneId).catch(() => ''), a.kind, { stopped: stoppedNow(a), since: since(a), drew: s.drew })
       s.v = r.v
+      s.drew ||= r.rows
       s.on = r.on
     })()
       .catch(() => { s.on = null /* its logs aren't readable now: shown as it was */ })

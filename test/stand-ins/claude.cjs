@@ -7,7 +7,8 @@
 //                                           at a usage limit (the 5-hour one carries on by itself);
 //                                           "stuck weekly limit" logs the weekly one with its
 //                                           working line still on screen, as Claude Code can leave it;
-//                                           "table" ends it with a reply holding a wide table,
+//                                           "table" ends it with a reply holding a wide table
+//                                           ("table on": with its subagent still at work),
 //                                           "formatting" with a long failed notice and a reply in
 //                                           Markdown (a table, a heading, a list, code, a link),
 //                                           "diagram" with one holding a Mermaid flowchart,
@@ -438,6 +439,9 @@ const w = (o) => {
 const use = (minAgo, blocks) => w({ type: 'assistant', timestamp: at(minAgo), message: { role: 'assistant', content: blocks } })
 const result = (minAgo, toolUseId, content, toolUseResult) => w({ type: 'user', timestamp: at(minAgo), toolUseResult, message: { role: 'user', content: [{ tool_use_id: toolUseId, type: 'tool_result', content }] } })
 const notice = (minAgo, body) => w({ type: 'user', timestamp: at(minAgo), origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n${body}\n</task-notification>` } })
+// Its subagent is over by the time it's done: in its log, as Claude Code says it. (But for "table on".)
+const subagentOver = () => !screenOnly && fs.appendFileSync(path.join(project, `${id}.jsonl`), JSON.stringify({ sessionId: id, cwd: process.cwd(), type: 'user', timestamp: at(0), origin: { kind: 'task-notification' }, message: { role: 'user', content: OVER } }) + '\n')
+const OVER = '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_A1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Look for rounding" completed</summary>\n</task-notification>'
 const started = (task) => `Command running in background with ID: ${task}. Output is being written to: ${path.join(tasks, `${task}.output`)}. You will be notified when it completes.`
 // What newer versions log for every request they make: big lines that aren't the conversation.
 const padding = (mb) => { const line = JSON.stringify({ type: 'api-request-blob', message: { role: 'system', content: [{ type: 'text', text: 'x'.repeat(256 * 1024) }] } }) + '\n'; for (let i = 0; i < mb * 4; i++) fs.writeSync(log, line) }
@@ -445,6 +449,7 @@ const padding = (mb) => { const line = JSON.stringify({ type: 'api-request-blob'
 // Its screen first, so its footer is up before the log is done.
 const limited = /limit$/.test(message)
 const stuck = message === 'stuck weekly limit'
+const rests = ['idle', 'table', 'table on', 'diagram'].includes(message) || (limited && !stuck) // drawn done from the start
 const asks = /^ask\b(?!-)/.test(message) ? message.slice(3).trim() || 'npm run deploy' : null
 const each = /^ask-each\b/.test(message) ? message.slice(8).split('|').map((x) => x.trim()) : null
 if (each) {
@@ -455,6 +460,7 @@ if (each) {
     for (const k of String(d).match(/[123]|\x1b/g) || []) {
       if (!each.length) return
       fs.appendFileSync(path.join(os.homedir(), 'claude-answers.log'), JSON.stringify({ key: k === '\x1b' ? 'esc' : k, command: each.shift(), each: true }) + '\n')
+      if (!each.length) subagentOver()
     }
     show()
   })
@@ -473,14 +479,14 @@ if (each) {
     fs.appendFileSync(path.join(os.homedir(), 'claude-answers.log'), JSON.stringify({ key: k[0] === '\x1b' ? 'esc' : k[0], command: asks }) + '\n')
     const go = k[0] === '1' || k[0] === '2'
     process.stdout.write(`\x1b[2J\x1b[H${go ? `⏺ Bash(${asks})` : '⏺ Stopped: you said no'}\r\n\r\n✻ Deploying… (2s · esc to interrupt)\r\n`)
-    setTimeout(() => process.stdout.write(`\x1b[2J\x1b[H${go ? `Ran ${asks}. Everything is up.` : 'Stopped, as you asked.'}\r\n\r\n✻ Brewed for 9s\r\n${rule}\r\n❯ \x1b[7m \x1b[27m\r\n${rule}\r\n`), 2500)
+    setTimeout(() => { subagentOver(); process.stdout.write(`\x1b[2J\x1b[H${go ? `Ran ${asks}. Everything is up.` : 'Stopped, as you asked.'}\r\n\r\n✻ Brewed for 9s\r\n${rule}\r\n❯ \x1b[7m \x1b[27m\r\n${rule}\r\n`) }, 2500)
   })
   setInterval(() => {}, 1 << 30)
 } else if (message === 'formatting') {
   // At work a moment, then done: finished work to look at (Home, Needs You).
   draw(true)
-  setTimeout(() => { process.stdout.write('\x1b[2J\x1b[H'); draw(false) }, 5000)
-} else draw((message !== 'idle' && message !== 'table' && message !== 'diagram' && !limited) || stuck)
+  setTimeout(() => { subagentOver(); process.stdout.write('\x1b[2J\x1b[H'); draw(false) }, 5000)
+} else draw(!rests)
 
 // Then the shells' output and the subagent's own files, so the log's last notice is the last thing written.
 fs.writeFileSync(path.join(tasks, 'bsh0.output'), 'ready on :5173\n')
@@ -524,8 +530,9 @@ result(9, 'toolu_S2', started('bsh2'), { backgroundTaskId: 'bsh2' })
 padding(2)
 notice(6, '<task-id>bsh2</task-id>\n<tool-use-id>toolu_S2</tool-use-id>\n<status>completed</status>\n<summary>Background command "Build the app" completed (exit code 0)</summary>')
 notice(5, '<task-id>bmon1</task-id>\n<summary>Monitor event: "Watch the deploy"</summary>\n<event>deploy 1 of 3 healthy\ndeploy 2 of 3 healthy</event>')
+if (rests && message !== 'table on') w({ type: 'user', timestamp: at(0), origin: { kind: 'task-notification' }, message: { role: 'user', content: OVER } })
 // A reply with a table as wide as a real one, too wide for a phone.
-if (message === 'table') use(0, [{ type: 'text', text: 'Where each ticket stands:\n\n| Ticket | What changed | Who reviews it | Status |\n|---|---|---|---|\n| PLT-12) | The billing export rounds each line before it adds them up, so totals match the invoices | Priya Shah | Done |\n| PLT-15 | Refunds keep their original currency through the whole export | Dan Ruiz | In review |' }])
+if (/^table\b/.test(message)) use(0, [{ type: 'text', text: 'Where each ticket stands:\n\n| Ticket | What changed | Who reviews it | Status |\n|---|---|---|---|\n| PLT-12) | The billing export rounds each line before it adds them up, so totals match the invoices | Priya Shah | Done |\n| PLT-15 | Refunds keep their original currency through the whole export | Dan Ruiz | In review |' }])
 // A long failed notice with an address in it, then a reply in Markdown (a table, a heading, a list,
 // bold, code and a link), for how each shows on a phone (phone-formatting).
 if (message === 'formatting') {

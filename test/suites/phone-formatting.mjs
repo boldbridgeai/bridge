@@ -99,12 +99,13 @@ try {
   // What runs in the background, with ten finished an hour ago (folded under Show 10 finished). (No
   // service worker: WebKit doesn't route what one fetches.)
   const before = async (ctx) => { await noServiceWorker(ctx); await aged(ctx) }
+  // (Its subagent is over, or it wouldn't be finished work: for the tray it's shown at work.)
   const aged = (ctx) => ctx.route(/\/api\/agents\/[^/]+\/subagents(\?|$)/, async (r) => {
     const res = await r.fetch()
     const j = await res.json().catch(() => ({}))
     const long = new Date(Date.now() - 3600e3).toISOString()
     const old = Array.from({ length: 10 }, (_, i) => ({ id: `old${i}`, description: `Finished helper ${i + 1}`, status: 'done', tools: 2, startedAt: long, updatedAt: long, steps: [], result: 'Done.' }))
-    await r.fulfill({ json: { ...j, items: [...(j.items || []).map((x) => (x.status === 'running' ? x : { ...x, updatedAt: long })), ...old], tasks: (j.tasks || []).map((x) => (x.status === 'running' ? x : { ...x, updatedAt: long })) } })
+    await r.fulfill({ json: { ...j, items: [...(j.items || []).map((x) => (x.description === 'Look for rounding' ? { ...x, status: 'running' } : { ...x, updatedAt: long })), ...old], tasks: (j.tasks || []).map((x) => (x.status === 'running' ? x : { ...x, updatedAt: long })) } })
   })
   for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight' }]) {
     const t = look.mode

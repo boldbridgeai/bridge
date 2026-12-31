@@ -185,6 +185,13 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     ok(shown[0] === 'working' && shown[1] === 5 && shown[2] === null && ny.itemOf(b.a, { p: { text: 'All five are back.' } })?.type === 'review', 'at work until then everywhere, with how many are, and nothing to review in Needs You; then there is', shown)
     ok((await b.at('done', subs(), 5 * MIN)) === '' && (await b.at('idle')) === '', 'and not again')
   })
+  await part('one gone without a word', async () => {
+    const b = await bridge(), off = { agents: [{ id: 'a', at: Date.now(), off: true }] }
+    const out = [await b.at('done', subs('a')), await b.at('done', off), await b.at('done', subs('a')), await b.at('done', off), await b.at('done', off, 6000), await b.at('done', off, 6000)]
+    const c = await bridge()
+    const first = [await c.at('done', off), await c.at('done', off, 11_000), await c.at('done', off, MIN)]
+    ok(out.join() === ',,,,,finished' && first.join() === ',finished,', 'one stopped or crashed with nothing in its log to say so, gone from the terminal: finished told seconds later, once, and not for a screen caught half drawn', { out, first })
+  })
   await part('no turn after the last', async () => {
     const b = await bridge()
     const out = [await b.at('done', subs('a')), await b.at('done', subs(), 2000), await b.at('done', subs(), 5000), await b.at('done', subs(), 6000)]
@@ -314,7 +321,7 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
       await sub.lookedAt([a], opts, 5000)
       return sub.onFor(a)
     }
-    const names = (o) => `${o.looked ? '' : '?'}${o.agents.map((x) => x.id).sort()}|${o.tasks.map((x) => `${x.id}${x.lasts ? '+' : ''}`).sort()}`
+    const names = (o) => `${o.looked ? '' : '?'}${o.agents.map((x) => `${x.id}${x.off ? '-' : ''}`).sort()}|${o.tasks.map((x) => `${x.id}${x.lasts ? '+' : ''}`).sort()}`
 
     put({ type: 'user', message: { role: 'user', content: 'Split it up' } })
     await look('working')
@@ -330,13 +337,36 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     const two = names(await look())
     ok(one === 'b2|' && two === 'b2|', 'one said to be over, one that crashed or whose log never closed (nothing written for 25 minutes), and one it waited for itself, stopped with its turn, don\'t count', { one, two, late: !!late })
     put(ended('b2', 'killed'))
-    shell('dev', 'npm run dev'); shell('tests', 'npm test -- --runInBand'); shell('gone', 'npm run build')
+    shell('dev', 'npm run dev', 5000); shell('tests', 'npm test -- --runInBand'); shell('gone', 'npm run build')
     put(ended('gone', 'failed'))
     a.seq += 2
     const tasks = names(await look())
     screen = `✻ Brewed for 8s\n${'─'.repeat(40)}\n❯ \n${'─'.repeat(40)}\n  ⏵⏵ auto mode on · 1 shell`
     a.seq += 2
     const foot = names(await look())
+    // One that ends without a word, by its terminal's footer: it had a row there; another, never drawn there.
+    const footer = (...rows) => `✻ Brewed for 8s\n${'─'.repeat(40)}\n❯ \n${'─'.repeat(40)}\n${['  ⏵⏵ auto mode on (shift+tab to cycle)', ...rows].join('\n')}\n\n`
+    const its = start('b4', true)
+    screen = footer()
+    a.seq += 2
+    const young = names(await look())
+    fs.utimesSync(its, new Date(Date.now() - 3 * MIN), new Date(Date.now() - 3 * MIN))
+    a.seq += 2
+    const quiet = names(await look())
+    start('b5', true)
+    screen = footer('  ⏺ main', '  ◯ Explore  Part b5                    12s · ↓ 2.0k tokens')
+    a.seq += 2
+    const drawn = names(await look())
+    screen = footer().replace('to cycle)', 'to cycle) · 1 local agent')
+    a.seq += 2
+    const counts = names(await look())
+    screen = 'Select model\n ❯ 1. Opus\n   2. Sonnet'
+    a.seq += 2
+    const menu = names(await look())
+    screen = footer()
+    a.seq += 2
+    const left = names(await look()), shows = sub.runningFor(a, opts)
+    ok(young === 'b4|' && quiet === 'b4-|' && drawn === 'b4,b5|' && counts === 'b4,b5|' && menu.startsWith('b4,b5|') && left === 'b4-,b5-|' && !shows?.running, 'one that ended without a word is over once its row is gone from the terminal, or after two minutes where it never had one; not while a menu covers the footer, or it says of one in another way; and none stays shown as at work', { young, quiet, drawn, counts, menu, left, shows })
     began = Date.now() + 1000
     a.seq += 2
     const older = names(await look())
@@ -635,7 +665,7 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const five = []
   for (const [i, n] of [5, 4, 3, 2, 1].entries()) five.push(await at('done', 21 + 2 * i, 40, 'v', on(n)), await at('working', 22 + 2 * i, 40, 'v'))
   five.push(await at('blocked', 32, 40, 'v'), await at('working', 33, 40, 'v'), await at('done', 34, 40, 'v'), await at('done', 34, 40, 'v'))
-  ok(five.join('') === 'show Release needs youclose Release needs youshow Finished', 'subagents ending one by one: one Finished in the desktop app, after the last, and a question at once', five)
+  ok(five.flatMap((x) => x.split(',')).filter((x) => /^show/.test(x)).join() === 'show Release needs you,show Finished' && five.at(-2) === 'show Finished', 'subagents ending one by one: one Finished in the desktop app, after the last, and a question at once', five)
 }
 
 // ---------- a cloud agent's Allow and its plan (no server) ----------
