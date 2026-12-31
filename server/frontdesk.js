@@ -4539,7 +4539,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     async end(sid) {
       const s = sessions.get(sid)
       if (!s) throw Object.assign(new Error('No such session'), { status: 404 })
-      return { ended: await endSession(s, { why: 'Ended', by: doer() }) }
+      return { ended: (await endSession(s, { why: 'Ended', by: doer() })) !== false }
     },
     ofQuestion: (qid) => { const f = locate(qid); return f?.q.session ? sessions.get(f.q.session) : null },
     // A test session's, for Start a test session to open: its first turn starts it a moment after the
