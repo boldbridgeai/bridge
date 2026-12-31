@@ -23,6 +23,7 @@ Needs You shows only what's still being asked, Talk has a new card and a more hu
 - **Talk**: Stop on the card over other apps stops a message that's about to be sent. Versions, money, times, pull requests and file names are read as words.
 - **Chief of Staff**: a playbook change made on your message counts as yours on a slow computer too. One made on a program's message just after your turn waits for your OK.
 - **Studio**: what you type while a save is on its way is kept when you leave the file, also if the window closes before the save is answered. A new file that's slow to be made no longer opens over another file you went on to.
+- **Setting up an agent**: Set up shows the install under way at once, also when it's pressed while the list of agents is still loading.
 - **The @ list** stays in its place while it's open.
 
 ## 3.31.2

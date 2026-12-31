@@ -343,13 +343,22 @@ else console.log('1.0.116 (stand-in)')
     ok(!!(await gone()) && !!(await until(async () => !(await line.count()), 10000)), 'and closes by itself, with what asked for it done')
     // Usage, for one that isn't on this computer: set up in the sheet, then signed in.
     const use = q.locator('.usage-card .prov-signin button').first()
+    // (Pressed while the sheet's own look at the agents is still on its way, as on a slow computer: what
+    // comes back is from before the press.)
+    let looks = 0
+    await q.route(/\/api\/setup\/agents(\?|$)/, async (r) => {
+      if (r.request().method() !== 'GET' || looks++) return r.fallback()
+      const was = await r.fetch()
+      await new Promise((d) => setTimeout(d, 5000))
+      await r.fulfill({ response: was }).catch(() => {})
+    })
     await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'gauge' } })))
     await use.click({ timeout: 15000 })
     const row = sheet.locator('.as-row[data-agent="codex"]')
     await row.waitFor({ timeout: 15000 }).catch(() => {})
     ok(/Set up Codex/.test(await sheet.innerText().catch(() => '')) && await row.locator('button', { hasText: 'Set up' }).count() === 1, "Usage, for an agent that isn't here: its Set up, in the sheet", await sheet.innerText().catch(() => ''))
     await press(row, 'Set up')
-    ok(await stateIs(row, 'signin', 40000) && /Sign in with ChatGPT/.test(await row.innerText()), 'installed there, and on to its sign-in', await row.innerText().catch(() => ''))
+    ok(await stateIs(row, 'signin', 40000) && /Sign in with ChatGPT/.test(await row.innerText()), 'installed there, and on to its sign-in, though pressed before the sheet had looked', await row.innerText().catch(() => ''))
     await sheet.locator('button', { hasText: /^Close$/ }).click()
     await gone()
     ok(withoutCutOff(errs).length === 0, 'the sheet: no page errors', errs)
