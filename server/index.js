@@ -639,7 +639,7 @@ function screenAsker(req) {
 // ...and nothing else of this computer's for one not let in, from the first thing it asks (letin.js),
 // nor its notifications.
 const letIn = makeLetIn({ shutFor: (id, via) => remote.shutFor(id, via), turnedAway: (id) => remote.turnedAway(id), deviceOf: (id) => relay.deviceOf(id), versionOf: (id) => machines.ofDevice(relay.deviceOf(id))?.version || null, thisName: () => relay.thisName(), ui: () => UI_DIR })
-push.keepOut((id) => !remote.admits(id))
+push.keepOut((id) => !relay.deviceOf(id) || !remote.admits(id))
 // A device of this computer's going on through it to another's screen: this computer's own list and lockout first.
 machines.usePassCheck((asker) => remote.mayPass(asker.id))
 // The areas a failed answer is counted in when it has no cause of its own (failures.js), by its way in.
@@ -1353,8 +1353,11 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
   const expect = req.body?.expect && typeof req.body.expect === 'object' ? req.body.expect : null
-  const same = async () => !expect || sameQuestion(parseScreen(await askRead(rt, req.params.pane, { fresh: true })), expect)
-  if (!(await same())) return { ok: false, changed: true }
+  let asks = null
+  const same = async () => !expect || sameQuestion(asks = parseScreen(await askRead(rt, req.params.pane, { fresh: true })), expect)
+  // (what: whether it asks something else now, or nothing, as notify.js says it.)
+  const moved = () => ({ ok: false, changed: true, what: asks ? 'another question' : 'nothing' })
+  if (!(await same())) return moved()
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
     if (was?.setup === req.body.setup && Date.now() - was.at < 4000) return { ok: false, already: true }
@@ -1369,7 +1372,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
-  if (!(await same())) return { ok: false, changed: true } // (again, right before it's typed)
+  if (!(await same())) return moved() // (again, right before it's typed)
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
   // (setup: what a first-run screen asks, answered by the page itself or its card, isn't a line of yours,
   // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
@@ -1379,6 +1382,8 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
+  // (A question's card answered: its agent may ask the next thing in the same wait, once it has drawn it.)
+  if (expect) for (const ms of [800, 2500]) setTimeout(() => { waiting.again(req.params.pane); sayWaits() }, ms)
   if (!want) return { ok: true }
   const known = typeof want.known === 'string' ? want.known : ''
   const until = Date.now() + 250
@@ -2034,6 +2039,9 @@ function signPhoneOf(req) {
 // (windowFeeds: those of them that proved they're the app's (signWindow). What's kept waits for one of
 // those, five minutes at most: a program can say it's the app too, and would only hear it as well.)
 const appFeeds = new Set()
+// Your other computers waiting to hear that what waits on you here changed (/api/machines/waits), and what was last said.
+const waitsHeld = new Set()
+const waitsSaid = { key: null, at: 0, soon: null }
 const windowFeeds = new Set()
 const toApp = [] // { line, at }
 const tellApp = (event, data) => {
@@ -2742,6 +2750,19 @@ function onlyOnce(cid, fn) {
   return answering.get(cid)
 }
 const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null)
+// The pane an agent is in now, for a page that still has the one it was in before it was started again.
+// (Not one that's another agent's by now: herdr numbers its panes anew.)
+async function nowIn(pane) {
+  for (let i = 0; i < 9 && replaced.has(pane) && !await findAgent(pane).catch(() => null); i++) pane = replaced.get(pane).to
+  return pane
+}
+// One that isn't there any more: a message to it is refused, and back in the box it was written in, never
+// held for nobody. (Not while it's being started again, or Bridge AI is still finding its agents.)
+async function notClosed(pane) {
+  const back = await Promise.race([terminalsBack().then(() => true), new Promise((r) => setTimeout(r, 50, false))])
+  const f = back ? await fleetView().catch(() => null) : null
+  if (f && !f.down && ![...f.agents, ...(f.tabs || []).flatMap((t) => t.panes || [])].some((a) => a.paneId === pane)) throw Object.assign(new Error('That agent is closed.'), { status: 404, code: 'closed' })
+}
 // Held for later, in the order sent: behind messages still waiting for this agent, and while it
 // works (it would fold what's typed in now into one message with whatever else comes, or take it
 // in mid-step where its chat doesn't show it), which includes the moment just after a message went
@@ -2764,13 +2785,14 @@ const holdFor = (paneId, agent, text) => {
 app.post('/api/agents/:pane/prompt', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty prompt')
-  const pane = req.params.pane
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
+    const pane = await nowIn(req.params.pane)
     // (@screen in it, from a person: what that gives, checked now; refused, nothing is sent.)
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
+      if (!agent) await notClosed(pane)
       const why = holdFor(pane, agent, text)
       if (!why) return { agent, r: await sendPrompt(pane, text, agent, cid, want) }
       const item = queue.add(pane, text, { cid, asks: !!want })
@@ -2854,6 +2876,7 @@ app.post('/api/talk', wrap(async (req) => {
   const words = String(req.body?.text || '').trim().slice(0, 4000)
   if (!words) throw Object.assign(new Error('Nothing was said'), { status: 400 })
   return onlyOnce(cidOf(req), async () => {
+    if (!talkHere(req.body?.from)) throw talkMoved()
     const f = await fleetView()
     const mate = mainChief(f)
     const text = talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before))
@@ -2865,6 +2888,18 @@ app.post('/api/talk', wrap(async (req) => {
     return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
+// Talk is on one device at a time, the one it was started on last, and it's for this computer to say which (talk.js
+// holds): a page that hasn't heard yet that you talk somewhere else now would send on what that one hears too. from: the
+// conversation or the question it was said in, { id, page, ago, off } (talk.js, src/voice/talk.js).
+const idOfTalk = (id) => (/^[\w-]{6,64}$/.test(String(id || '')) ? String(id) : null)
+const pageOfTalk = (id) => String(id || '').slice(0, 64)
+function talkHere(from) {
+  const id = idOfTalk(from?.id)
+  if (!id) return true
+  talk.started(id, { ago: from.ago, page: pageOfTalk(from.page) })
+  return talk.holds(id, from.off)
+}
+const talkMoved = () => Object.assign(new Error('You started talking somewhere else, so this wasn\'t sent on.'), { status: 410, code: 'taken' })
 // A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
 // opens, and let go of as it ends. What they can't answer the page sends on, by the route above.
 const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
@@ -2874,11 +2909,11 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); hearNow(); return { ok: true } }
   if (!mayConverse(req)) throw notHere()
   talk.open()
-  const n = talk.conversation(id, true, req.body?.first === true)
+  const n = talk.conversation(id, true, req.body?.first === true, { ago: req.body?.ago, page: pageOfTalk(req.body?.page) })
   hearNow()
   saidNames().catch(() => {})
   const f = await fleetView()
-  return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n }
+  return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n, ...(talk.holds(id) ? {} : { taken: true }) }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
 // Whether this device may have a conversation: at this computer, where the page and Bridge AI are on one machine. A phone
@@ -2890,12 +2925,14 @@ const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent
 // A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
 // words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
 // how much of it came: the rest of the same.
-// BRIDGE_TALK_STAND_IN (tests): what stands in for speech to text and the voice here, on this computer.
+// BRIDGE_TALK_STAND_IN (tests): what stands in for speech to text and the voice here, on this computer (only for the
+// first of them, where the voice's own program is stood in for: BRIDGE_PHONON).
 const TALK_STAND_IN = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BRIDGE_TALK_STAND_IN || '') ? process.env.BRIDGE_TALK_STAND_IN : null
 const standIn = async (what, body) => { const r = await fetch(`${TALK_STAND_IN}/${what}`, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok) throw Object.assign(new Error((await r.json()).error), { status: 502 }); return r }
 let namesAt = 0
 let namesP = null
 const saidNames = () => { if (!namesP || Date.now() - namesAt > 60_000) { namesAt = Date.now(); namesP = dictationSources().then((x) => dictation.words(x)).then((w) => ({ names: makeNames(w.terms), heard: w.heard || [] }), () => { namesP = null; return null }) } return namesP }
+const voiceAsked = (b) => ({ lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1, piece: Number(b.piece) || 0 })
 const talkTurns = makeTurns({
   quick: talkQuick,
   hear: async (sound, key) => {
@@ -2910,7 +2947,9 @@ const talkTurns = makeTurns({
       throw e
     } finally { hearing-- }
   },
-  say: async (text, v) => (TALK_STAND_IN ? Buffer.from(await (await standIn('say', { text })).arrayBuffer()) : voicespeak.speak(text, { lang: String(v.lang || 'en'), engine: v.engine === 'natural' ? 'natural' : 'espeak', voice: String(v.voice ?? ''), rate: Number(v.rate) || 1 })),
+  // (stream: a page that plays it as it's made. One open since before 3.32 gets each sentence whole.)
+  say: (text, v, signal) => (TALK_STAND_IN && !process.env.BRIDGE_PHONON ? standIn('say', { text }).then(async (r) => Buffer.from(await r.arrayBuffer()))
+    : v.stream === true && v.engine === 'natural' ? voicespeak.stream(text, { ...voiceAsked(v), signal }) : voicespeak.speak(text, voiceAsked(v))),
   live: async (id, sound, key) => { const r = TALK_STAND_IN ? await (await standIn('live', key)).json() : await livewords.feed(id, Buffer.from(sound.buffer, sound.byteOffset, sound.byteLength), { cfg, words: dictation.hints(dictationSources) }); const w = await saidNames(); return r.live === false ? '' : tidySaid(r.text || '', { cleanup: cfg.dictation?.cleanup !== false, atFiles: false, sentence: false, names: w?.names, heard: w?.heard }) },
 })
 app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
@@ -2918,6 +2957,7 @@ app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4
     talkPage(req)
     if (!mayConverse(req)) throw notHere()
     const conv = talkConv(req)
+    if (!talk.holds(conv)) throw talkMoved()
     const { head, sound } = readAsk(req.body)
     const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before, chief: mainChief(f) }) } })
     if (r.missing) return res.status(409).json({ code: 'missing', have: r.have })
@@ -2938,7 +2978,7 @@ app.post('/api/talk/times', wrap((req) => {
 }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
 // as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
-// on this device, so reports go aloud for a while yet.
+// on this device, so reports go aloud for a while yet. cant: why there's no Chief of Staff to talk to.
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
   const page = String(req.query.page || '').slice(0, 40)
@@ -2948,6 +2988,10 @@ app.get('/api/talk', wrap(async (req) => {
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
   const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  // (conv, ask: what it listens for, if it does. Another device has Talk now: its page may not have heard.)
+  if (!talk.holds(String(req.query.conv || req.query.ask || ''))) out.taken = true
+  // (None open, and none could be started for what you'd say: said before you say it.)
+  if (!mate && req.query.open === '1') { const cant = await chiefKind().then(() => null, (e) => e.message); if (cant) out.cant = cant }
   const since = Number(req.query.since) || 0
   if (!mate || (!turn && !since)) return out
   const t = await chatOf(mate).catch(() => null)
@@ -3149,14 +3193,17 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   if (!text) throw new Error('Empty message')
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
-    const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
-    if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
-    const item = queue.add(req.params.pane, text, { cid, asks: !!want })
+    const pane = await nowIn(req.params.pane)
+    const want = await screenUse.claim(req, pane, text, screenNonce(req))
+    const there = await findAgent(pane).catch(() => null)
+    if (there?.cantReopen) throw new Error(rt.NOT_BACK)
+    if (!there) await notClosed(pane)
+    const item = queue.add(pane, text, { cid, asks: !!want })
     screenUse.hold(item.id, want)
-    if (byChief(req)) insights.noteSent(req.params.pane, text, { mine: false })
+    if (byChief(req)) insights.noteSent(pane, text, { mine: false })
     pushFleet()
-    if (req.body?.typed) { youDid(req, 'messages', text); findAgent(req.params.pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
-    return { ...item, queued: true, position: queue.placeOf(req.params.pane, item.id) }
+    if (req.body?.typed) { youDid(req, 'messages', text); findAgent(pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
+    return { ...item, queued: true, position: queue.placeOf(pane, item.id) }
   })
 }))
 // When a message in an agent's chat went in, by its log (ms, 0 when that can't be told): the last there
@@ -3220,12 +3267,13 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
 app.post('/api/agents/:pane/steer', wrap(async (req) => {
   const text = String(req.body?.text || '').trim()
   if (!text) throw new Error('Empty message')
-  const pane = req.params.pane
   const cid = cidOf(req)
   return onlyOnce(cid, async () => {
+    const pane = await nowIn(req.params.pane)
     const want = await screenUse.claim(req, pane, text, screenNonce(req))
     const { agent, r } = await onPane(pane, async () => {
       const agent = await findAgent(pane).catch(() => null)
+      if (!agent) await notClosed(pane)
       if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
       if (agent && !agent.reopening && !atQuestion(agent) && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
       const item = queue.add(pane, text, { now: true, cid, asks: !!want })
@@ -3626,6 +3674,7 @@ app.post('/api/tabs/:tab/move', wrap(async (req) => {
   const space = String(newSpace || '').trim()
   if (space || workspaceId) {
     const out = await rt.moveTabToSpace(req.params.tab, { workspaceId: workspaceId ? String(workspaceId) : null, newSpace: space || null, index: index ?? undefined })
+    for (const [from, to] of Object.entries(out?.moved || {})) queue.follow(from, to) // (what's held for each)
     pushFleet()
     return out
   }
@@ -3726,6 +3775,9 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const model = forLaunch(kind, sessionId) // the model you last picked for it, if any
   const fresh = written({ kind, sessionId, cwd: dir }) === false
   const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
+  // (Closed a moment ago, and open again, Undo say: what was still held for it is its own.)
+  const was = archive.all().find((x) => x.sessionId === sessionId)?.oldPaneId
+  if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId)
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -3796,6 +3848,7 @@ async function restartAgent(a, o = {}) {
       multiSubagent.movePane(a.paneId, out.paneId)
       replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
       pruneReplaced()
+      queue.follow(a.paneId, out.paneId) // (what's held for it)
     }
   } finally {
     restarting.delete(a.paneId)
@@ -4372,15 +4425,20 @@ async function lookAtFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled || waitsHeld.size) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
+      const held = queue.changes()
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      // (One queued as its agents' screens were read isn't in what was read before that: shown that, every
+      // window had it gone until the next look.)
+      else if (queue.changes() !== held) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
+        sayWaits(f)
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
         watchNeeds(f.agents)
@@ -4403,6 +4461,7 @@ async function lookAtFleet() {
         }
       }
     } catch { /* runtime briefly unavailable */ }
+    if (!nudging) nudge() // (with no page open, the desktop app's icon is told here)
   }
   const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
   fleetSlow = !quick
@@ -4414,6 +4473,7 @@ const pushFleet = async () => {
     const f = await fleetView()
     if (gen !== fleetGen) return // a newer push follows
     lastFleetKey = ''; lastFleet = f
+    sayWaits(f)
     sendFleet(clients, f)
   } catch { /* next poll */ }
 }
@@ -4422,17 +4482,24 @@ pollFleet()
 // (api.js feed): your devices (each one's state and what its agents are doing, one asking to link,
 // one that just paired) and what waits on you here besides your agents, which the fleet says (an
 // app's ask, a bot's answer to send, a device to let in). Looked at here every 1.5 s while one is
-// open: what it costs is a look at what this computer has in hand, not a request over the link.
+// open: what it costs is a look at what this computer has in hand, not a request over the link. The
+// desktop app's own feed hears of what needs you alone (event: needs), for its icon.
 const nudged = { machines: '', needs: '' }
+let toldIcon = ''
 const nudgeId = (x) => x?.id ?? JSON.stringify(x)?.slice(0, 200)
 function nudge() {
   const to = [...clients].filter((c) => c.fleetDeltas)
-  if (!to.length) return
+  if (!to.length && !appFeeds.size) return
   const keys = {}
   try {
     keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
+  if (appFeeds.size && keys.needs) {
+    const k = JSON.stringify([keys.needs, machines.list().filter((m) => m.state === 'linked').map((m) => [m.id, m.online, m.needs, (m.home || []).filter((i) => i?.group === 'needs').map((i) => i.id)])])
+    if (toldIcon && k !== toldIcon) for (const c of appFeeds) c.write('event: needs\ndata: {}\n\n')
+    toldIcon = k
+  }
   for (const [what, k] of Object.entries(keys)) {
     if (k === nudged[what]) continue
     const first = !nudged[what]
@@ -4600,7 +4667,18 @@ app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: re
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
 // A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
-app.post('/api/dictation/listening', wrap((req) => { talkPage(req); const is = listening.dictating(req.body?.id, req.body?.on === true, req.body?.what); hearNow(); return { listening: is } }))
+// (ask, ago: the question to Talk that it listens for, and how long it has. Another device has Talk since: it's told.
+// n: listening.js.)
+app.post('/api/dictation/listening', wrap((req) => {
+  talkPage(req)
+  const { id, what, ago, n } = req.body || {}
+  const ask = what === 'talk' ? idOfTalk(req.body.ask) : null
+  const from = req.body?.on === true && ask ? talk.started(ask, { ago, page: pageOfTalk(id) }) : 0
+  const has = !from || talk.holds(ask)
+  const is = listening.dictating(id, req.body?.on === true && has, what, n, from)
+  hearNow()
+  return { listening: is, ...(has ? {} : { taken: true }) }
+}))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
@@ -4609,11 +4687,27 @@ app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.si
 // Answers read aloud by this computer (voicespeak.js): the natural voice once it's downloaded, or
 // eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Meetings &
 // Voice, or in Talk's card. { warm: true }: loaded, while you're still talking, with nothing said.
-app.get('/api/voice/speak', wrap(() => voicespeak.status()))
+// { stream: true }, a natural voice's sound as it's made: parts (talkturn.js part), { rate } and the first of it, then
+// the rest of it, then { end } or { error }. Else a WAV.
+app.get('/api/voice/speak', wrap(() => voicespeak.status({ lang: cfg.language || 'en' })))
 app.post('/api/voice/speak', async (req, res) => {
   const b = req.body || {}
-  if (b.warm === true) { res.json(await voicespeak.warm(String(b.voice ?? '')).catch(() => ({ ready: false }))); return }
-  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
+  const o = voiceAsked(b)
+  if (b.warm === true) { res.json(await voicespeak.warm(o.voice, o).catch(() => ({ ready: false }))); return }
+  const gone = new AbortController()
+  res.on('close', () => gone.abort())
+  const failed = (e) => ({ ...failures.causeIn(e), error: e.message })
+  try {
+    if (b.stream !== true || o.engine !== 'natural') { res.type('audio/wav').send(await voicespeak.speak(b.text, o)); return }
+    for await (const x of voicespeak.stream(b.text, { ...o, signal: gone.signal })) {
+      const first = !res.headersSent
+      if (first) { res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.flushHeaders() }
+      res.write(turnPart(first ? { rate: x.rate } : {}, Buffer.from(x.pcm.buffer, x.pcm.byteOffset, x.pcm.byteLength)))
+    }
+    res.end(turnPart({ end: true }))
+  } catch (e) {
+    if (res.headersSent) res.end(turnPart({ ...failed(e), status: e.status || 502 })); else res.status(e.status || 502).json(failed(e))
+  }
 })
 app.post('/api/voice/natural', wrap((req) => voicespeak.download(String(req.body?.id || ''))))
 app.delete('/api/voice/natural', wrap((req) => voicespeak.remove(String(req.body?.id || ''))))
@@ -5221,7 +5315,8 @@ const { withUndo } = trash
 const byUndo = (req) => trash.hasKeys(trashIds(req), req.body?.keys)
 app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id, changedBy(req)); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
 // What isn't deleted, put back by the key its answer had (undoonce.js): whoever did it, that one thing.
-app.post('/api/undo', wrap((req) => undoOnce(req.body?.key)))
+// (Or what is, by the key that had: withUndo.)
+app.post('/api/undo', wrap((req) => { const id = trash.keyFor(req.body?.key); return id ? trash.restore(id, changedBy(req)) : undoOnce(req.body?.key) }))
 app.post('/api/trash/delete', wrap(async (req) => {
   trashPerson(req)
   const went = new Set() // (with one before it: a picture of a meeting deleted for good just now)
@@ -5502,14 +5597,15 @@ app.get('/api/meetings/memory', wrap(() => {
 }))
 app.post('/api/meetings/memory', wrap((req) => meetMemory.add({ term: req.body?.term, heard: req.body?.heard, note: req.body?.note, kind: req.body?.kind })))
 app.patch('/api/meetings/memory/:tid', wrap((req) => meetMemory.update(req.params.tid, req.body || {})))
-app.delete('/api/meetings/memory/:tid', wrap((req) => meetMemory.remove(req.params.tid)))
+// (Taken out, tidied up or merged: to Recently Deleted, with the key its Undo gives back: /api/undo.)
+app.delete('/api/meetings/memory/:tid', wrap(async (req) => withUndo(await meetMemory.remove(req.params.tid))))
 // Memory as a page (memoryview.js): its collections, what looks the same (merged or kept apart),
 // what looks like it adds little (taken out or kept, as you pick), and About you.
 // (With project memory's counts, To Keep's and the last tidy, and whether this screen may keep: BR-299.)
 app.get('/api/memory', wrap(async (req) => ({ ...(await memoryView.view()), ...memoryView.projectsView(), keep: projMemory.canKeep(req) })))
-app.post('/api/memory/merge', wrap((req) => meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || ''))))
+app.post('/api/memory/merge', wrap(async (req) => withUndo(await meetMemory.merge(String(req.body?.into || ''), String(req.body?.from || '')))))
 app.post('/api/memory/apart', wrap((req) => meetMemory.apart(String(req.body?.a || ''), String(req.body?.b || ''))))
-app.post('/api/memory/tidy', wrap((req) => ({ ...meetMemory.removeMany([].concat(req.body?.remove || []).slice(0, 2000)), ...meetMemory.keep([].concat(req.body?.keep || []).slice(0, 2000)) })))
+app.post('/api/memory/tidy', wrap(async (req) => withUndo(await meetMemory.tidy([].concat(req.body?.remove || []).slice(0, 2000), [].concat(req.body?.keep || []).slice(0, 2000)))))
 // (While About You is shared with your agents, every agent you start reads it: what it says, and
 // turning it back on, are then a person's to change, as Share with your agents is (shareKept): the
 // app's window here or a kept phone, never a program with the key or the cookie made from it. BR-303.)
@@ -7157,8 +7253,9 @@ setInterval(() => { if (notify.active()) quota().then((q) => notify.onQuota(q, c
 
 app.get('/api/push/key', wrap(() => ({ publicKey: push.publicKey() })))
 app.get('/api/push/devices', wrap(() => push.devices()))
+app.get('/api/push/renew', wrap((req) => ({ renew: push.mayRenew(String(req.query.id || ''), req.headers['x-bridge-relay'] || null) })))
 // (Through a paired phone or computer: which one, so removing it stops its notifications.)
-app.post('/api/push/subscribe', wrap((req) => push.subscribe(req.body?.subscription, req.body?.label, fromHere(req), req.headers['x-bridge-relay'] || null)))
+app.post('/api/push/subscribe', wrap((req) => push.subscribe(req.body?.subscription, req.body?.label, fromHere(req), req.headers['x-bridge-relay'] || null, { auto: req.body?.auto === true })))
 app.post('/api/push/unsubscribe', wrap((req) => push.unsubscribe(req.body || {})))
 app.post('/api/push/test', wrap(() => notify.send({ kind: 'test', title: 'Bridge AI', body: 'Notifications are working.', url: '/', tag: 'test' })))
 // What a waiting agent is asking, for the desktop app's and the browser's own notifications.
@@ -7341,6 +7438,34 @@ app.post('/api/machines/:id/check', wrap((req) => { notByMachine(req); return ma
 // keepOut, or letIn with a guardrail set here: the asking computer's devices this one keeps out, or
 // the only ones it lets in, as they come through it (remote.js viaList); it hides what it shows of
 // this one from the rest.
+// Told at once, by one request each of your other computers holds open (machines.js listen): a line the
+// moment what waits on you here changes, so it asks for the summary then, not at its next look. At most
+// one a second; between them a dot now and then, so nothing on the way takes it for a dead one.
+const WAITS_ALIVE = 60_000
+app.get('/api/machines/waits', (req, res) => {
+  const by = computerItself(req)
+  if (!by) return res.status(403).json({ error: 'For another of your computers' })
+  for (const x of waitsHeld) if (x.waitsFor === by.id) { x.over(); x.end() } // (one for each: this is it now)
+  res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' })
+  res.flushHeaders()
+  const alive = setInterval(() => res.write('.\n'), WAITS_ALIVE)
+  Object.assign(res, { waitsFor: by.id, over: () => { clearInterval(alive); waitsHeld.delete(res) } })
+  waitsHeld.add(res)
+  wakeFleet()
+  req.on('close', res.over)
+})
+// f: the fleet as just looked at; none: something else of it changed (an answer to a question whose agent
+// asks the next one in the same wait, one cleared). Home's list, kept a few seconds, is read again too.
+function sayWaits(f = null) {
+  if (f) {
+    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, a.status, a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
+    if (key === waitsSaid.key) return
+    waitsSaid.key = key
+  }
+  try { waiting.forget(); homeList.forget() } catch { /* starting: nothing kept yet */ }
+  if (!waitsHeld.size || waitsSaid.soon) return
+  waitsSaid.soon = setTimeout(() => { waitsSaid.soon = null; waitsSaid.at = Date.now(); for (const res of waitsHeld) res.write('changed\n') }, Math.max(0, waitsSaid.at + 1000 - Date.now()))
+}
 app.get('/api/machines/summary', wrap(async (req) => ({ ...(await machines.summary({ home: req.query.home === '1' })), ...remote.viaList(req.headers['x-bridge-relay']) })))
 // Another computer introducing a third (intro) does so only once you've kept it here (Keep, where
 // the app said it paired): until then it reaches this computer, and no other through it. Through
@@ -7949,14 +8074,14 @@ app.get('/api/remote/preview-check', async (req, res) => {
 })
 // An ask reaches your phones too, so you can allow it from there. Its six digits stay in Bridge AI
 // (a notification goes through Apple's or Google's servers, and shows on a locked screen).
-relay.whenAsked((a) => notify.send({ kind: 'machine', title: `${a.name} asks to link`, body: 'Open Bridge AI to check the six digits on both devices, then allow it.', url: '/#settings/machines', tag: `machine-ask-${a.id}` }).catch(() => {}))
+relay.whenAsked((a) => notify.send({ kind: 'machine', title: `${a.name} asks to link`, body: 'Open Bridge AI to check the six digits on both devices, then allow it.', url: '/?settings=machines', tag: `machine-ask-${a.id}` }).catch(() => {}))
 // One paired once Remote Access had a guardrail starts not let in (remote.js): it says how to let it in.
 relay.whenPaired((d) => {
   if (d.kind !== 'computer') counts.first('phone').catch(() => {})
   const out = !remote.admits(d.id)
   // (One that came through another of your computers, with the code it handed it: said which.)
   const via = d.through ? relay.deviceOf(d.through.id)?.name || 'another of your computers' : null
-  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : d.askedBy === 'program' ? `It paired with a code a terminal or a program on ${relay.thisName()} asked for. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
+  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : d.askedBy === 'program' ? `It paired with a code a terminal or a program on ${relay.thisName()} asked for. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/?settings=machines', tag: `paired-${d.id}` }).catch(() => {})
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
@@ -7966,13 +8091,13 @@ relay.whenRemoved((id, d) => { remote.deviceRemoved(id); push.forgetDevice(id); 
 // With Home asked for (a device with Home on asks), everything Home lists from here too (home.js).
 machines.useSummary(async ({ home: withHome = false } = {}) => {
   const f = await fleetView()
-  const needs = await waiting.items().catch(() => [])
+  const { items: needs, unsure } = await waiting.look().catch(() => ({ items: [], unsure: true }))
   // quiet: the agents waiting on you whose wait has gone quiet (shared/focus.js), not counted as
   // needing you in the devices menu.
   const quiet = needs.filter((i) => blocking(i) && isQuiet(i)).length
   // muted: an agent you muted here, and quietPhones: you're at this computer (with phones kept quiet
   // meanwhile), so your other computers don't pass what waits here on to their phones either.
-  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs: needs.map((i) => (notify.isMuted(i.paneId) ? { ...i, muted: true } : i)), notifies: push.devices().length, quietPhones: !cfg.notify?.phoneAtComputer && notify.atComputer(), ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
+  return { runtime: rt.name, counts: { ...f.counts, quiet }, agents: await runs.agents(f, { cloudSaid: cloud.previews() }), needs: needs.map((i) => (notify.isMuted(i.paneId) ? { ...i, muted: true } : i)), unsure, notifies: push.devices().length, quietPhones: !cfg.notify?.phoneAtComputer && notify.atComputer(), ...(withHome ? { home: await homeList.items().catch(() => null) } : {}) }
 })
 // What newly waits on you on another of your computers reaches this computer's phones too, saying
 // which computer: a phone reaches your other computers through its own (Needs You shows every one),
@@ -7986,6 +8111,7 @@ machines.whenNeedsElsewhere((m, items) => {
   }
 })
 machines.askHome(() => featureOn('home'))
+machines.whenHeard(() => nudge()) // (at once, not at the next tick)
 // The agent map: every computer's agents, this one's from here and the others' from what each last
 // said (asked again while you're looking), and a computer that's offline with what it said last.
 app.get('/api/agent-map', wrap(async (req) => {
@@ -8004,9 +8130,10 @@ app.get('/api/agent-map', wrap(async (req) => {
 const waiting = needsYou.make({ rt, fleet: fleetView, engaged, exhaustedOf: (paneId) => autoHandoff.exhaustedOf(paneId) })
 app.get('/api/needs-you', wrap(async (req) => {
   const fresh = String(req.query.fresh || '')
-  await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
+  const heard = await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 6000 })
   const name = relay.thisName()
-  const here = (await waiting.items()).map((i) => ({ ...i, machine: null, device: name, online: true }))
+  const own = await waiting.look()
+  const here = own.items.map((i) => ({ ...i, machine: null, device: name, online: true }))
   // (What a computer that keeps the asking device out said is left out for it: machines.js list.)
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
   const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs.map(asItem).filter(Boolean) : needsYou.fromAgents(m.agents))
@@ -8019,9 +8146,11 @@ app.get('/api/needs-you', wrap(async (req) => {
   const more = featureOn('home') ? await homeOf(req).then((h) => h.items.filter((i) => i.kind !== 'agent'), () => []) : []
   const pins = featureOn('home') ? homeList.pins() : []
   return {
+    ...(fresh ? { fresh: heard } : {}), // (whether that computer has said since)
     items: needsYou.order(all.filter((i) => one.has(`${i.machine || HERE}|${i.id}`))),
     onHome: needsOf({ items: more, pins }).by, pins,
-    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
+    // (unsure: what isn't listed of that computer may still be asked: pwa.js tidyNotes.)
+    devices: [{ id: null, name, online: true, unsure: own.unsure }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), unsure: m.unsure || !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     // What other apps ask of you through Bridge AI's MCP server, here: a change to keep or discard,
     // a message for an agent to send or not (outside.js).
     outside: outside.waiting().map((x) => ({ ...x, change: outsideView(x) })),
@@ -8051,6 +8180,7 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   // (An answer to an agent's permission or question: while an agent has this screen, someone here's.)
   agentHold(req)
   const r = await waiting.answer(req.body || {})
+  sayWaits() // (taken or not, what it asks now is read again)
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
@@ -8059,6 +8189,7 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
 app.post('/api/needs-you/clear', wrap(async (req) => {
   const id = String(req.body?.id || '')
   const back = waiting.clear(id)
+  sayWaits()
   let unread = () => {}
   const at = id.lastIndexOf('@')
   if (at > 0 && !id.startsWith('signin:')) {
@@ -8069,7 +8200,7 @@ app.post('/api/needs-you/clear', wrap(async (req) => {
       pushFleet()
     }
   }
-  return undoable({ ok: true }, async () => { await unread(); back(); pushFleet() })
+  return undoable({ ok: true }, async () => { await unread(); back(); sayWaits(); pushFleet() })
 }))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------
@@ -8222,9 +8353,12 @@ async function homeOf(req) {
   return { name, linked, items: home.tidy([...mine, ...there]) }
 }
 app.get('/api/home', featureOff('home'), wrap(async (req) => {
-  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+  // (fresh: one of your computers asked again at once, as Needs You does after an answer to it.)
+  const fresh = String(req.query.fresh || '')
+  const heard = await machines.fresh(fresh ? { only: fresh, maxAge: 0, wait: 4000 } : { maxAge: req.query.live ? 2500 : 8000 })
   const { name, linked, items } = await homeOf(req)
   return {
+    ...(fresh ? { fresh: heard } : {}),
     items,
     devices: [{ id: null, name, os: machines.OS, online: true, here: true }, ...linked.map((m) => ({ id: m.id, name: m.name, os: m.os, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.home), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     pins: homeList.pins(),
@@ -8612,7 +8746,7 @@ app.post('/api/account/offer', wrap(async (req) => {
   if (!machines.ofDevice(it)) throw Object.assign(new Error('Only another of your computers hands this one a sign-in'), { status: 403 })
   const by = it.name || 'Another of your computers'
   const r = await account.redeem({ grant: req.body?.grant, by })
-  if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/#settings/account', tag: 'account-followed' }).catch(() => {})
+  if (r.ok) notify.send({ kind: 'machine', title: `${by} signed this computer in to Bold Bridge`, body: `As ${account.status().account?.email}. If you'd rather it weren't, sign it out in ${placeEn('account', { accounts: true })}.`, url: '/?settings=account', tag: 'account-followed' }).catch(() => {})
   return r
 }))
 

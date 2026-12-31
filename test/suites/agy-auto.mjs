@@ -209,7 +209,8 @@ try {
       const where = `${v.name} ${mode}`
       ok(!!(await ask('df -h')), `${where}: it asks before a command its auto mode won't run by itself`)
       const card = p.locator('.blocked-card .qcard')
-      const shown = await until(async () => (await card.locator('.q-opt').count()) === 4 && /Run this command\?/.test(await card.innerText()) && /df -h/.test(await card.locator('.q-context').innerText().catch(() => '')), 15000, 200)
+      // (Its Yes comes a moment after the command: once all of that has been on show.)
+      const shown = await until(async () => (await card.locator('.q-opt').count()) === 4 && /Run this command\?/.test(await card.innerText()) && /df -h/.test(await card.locator('.q-context').innerText().catch(() => '')) && (await card.locator('.q-opt[disabled]').count()) === 2, 15000, 200)
       ok(!!shown && (await card.locator('.q-other input').count()) === 1 && !(await card.locator('button', { hasText: /^Cancel$/ }).count()) && (await card.locator('.q-opt[disabled]').count()) === 2 && /Choose this in the Terminal/.test(await card.innerText()),
         `${where}: one card: the command, its four answers (its two "always" ones chosen in the Terminal), a box to say what to do instead, no Esc button beside its own No`, await card.innerText().catch(() => ''))
       await shot(p, `${tag}agy-auto-card-${v.name}-${mode}`)

@@ -229,7 +229,8 @@ export function queueable(m, u, body) {
   if (x) {
     const text = String(b?.text || '').trim()
     // A side question's answer only shows while you wait for it.
-    if (text && !/^\/btw\s/.test(text)) q = { kind: 'say', pane: decodeURIComponent(x[1]), text, req: { m, u: path, b: { text } } }
+    // (Its own id goes with it: it may have come to your computer before the link dropped, and it goes in once.)
+    if (text && !/^\/btw\s/.test(text)) q = { kind: 'say', pane: decodeURIComponent(x[1]), text, req: { m, u: path, b: { text, ...(b.cid ? { cid: String(b.cid).slice(0, 80) } : {}) } } }
   } else if ((x = ANSWER.exec(path)) && b?.expect && Array.isArray(b.steps)) {
     q = { kind: 'answer', pane: decodeURIComponent(x[1]), text: String(b.label || 'Answer').slice(0, 200), req: { m, u: path, b: { steps: b.steps, expect: b.expect } } }
   }
@@ -241,6 +242,9 @@ const me = async () => { const p = ctx.pairing(); return { privateKey: p.device.
 
 export async function add(q) {
   await load()
+  // (Tried again by its page: the same message, kept once.)
+  const cid = q.req.b.cid, had = cid && items.find((x) => x.state === 'waiting' && x.req?.b?.cid === cid)
+  if (had) return had
   const p = ctx.pairing()
   const note = await sealNote(await me(), unb64u(p.hostKey), JSON.stringify(q.req), 'up')
   const it = { id: note.id, at: note.at, kind: q.kind, pane: q.pane, text: q.text, req: q.req, note, on: 'phone', state: 'waiting' }

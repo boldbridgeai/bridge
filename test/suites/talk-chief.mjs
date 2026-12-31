@@ -158,6 +158,19 @@ await part('what else is listening', async () => {
   ok(l.look() === 'meeting', 'its recording paused (off the record): still a meeting', told)
   meeting = null
   ok(l.look() === null && told.at(-1) === null, 'one that\'s over isn\'t, nor a page gone without a word', told)
+  // A tap on Talk says on, then off, almost at once, and they come the other way round.
+  l.dictating('mic-tapped', false, 'talk', 2)
+  l.dictating('mic-tapped', true, 'talk', 1)
+  ok(l.now() === null, 'on and off that arrive the other way round: it isn\'t listening', l.now())
+  l.dictating('mic-tapped', true, 'talk', 3)
+  ok(l.now() === 'talk', 'and the next time it is', l.now())
+  const n = told.length
+  l.dictating('mic-tapped', true, 'talk', 4)
+  ok(told.length === n, 'it says so again: nothing new', told)
+  l.dictating('mic-another', true, 'talk', 1)
+  ok(told.length === n + 1 && l.by() === 'mic-another', 'another page listening for the same: said, and which', [told, l.by()])
+  l.dictating('mic-another', false, 'talk', 2)
+  l.dictating('mic-tapped', false, 'talk', 5)
 })
 await part('a conversation whose page has gone', async () => {
   let at = 1000
@@ -1121,12 +1134,13 @@ try {
     const got = await until(() => chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) What needs me.')), 20000, 200)
     ok(!!got, 'the Chief tab held down on a phone: said to the Chief of Staff, through the relay', chiefGot().slice(n0).map((x) => x.text.slice(0, 40)))
     ok(!!(await until(() => f.evaluate(() => window.__said.includes('Noted.')), 15000, 200)), 'and its answer read aloud on the phone')
-    // A send held, stopped from the phone; a long name fits.
+    // A send held, stopped from the phone; a long name fits. ("For" once it waits for a press, as it does here half a second
+    // on: this phone isn't one Bridge AI keeps.)
     const c = bridge('send', long, 'Reconcile the March ledgers')
     const row = f.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 10000 })
     const fits = await f.evaluate(() => { const c = document.querySelector('.talk-card'); const r = c.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth + 1, wide: document.documentElement.scrollWidth - innerWidth } })
-    ok(fits.inside && fits.wide <= 1 && /Sending to The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
+    ok(fits.inside && fits.wide <= 1 && /(Sending to|For) The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
     await shot(p, `${tag}talk-chief-phone`)
     await row.first().locator('button', { hasText: 'Stop' }).tap()
     const o = await c

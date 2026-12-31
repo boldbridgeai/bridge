@@ -46,6 +46,23 @@ export async function removeKept(path, name, { changed = () => {}, pathOf = () =
   return last
 }
 
+// Memory's, back (server/meetmemory.js, projmemory.js): what came back, and what's left as it is now, as
+// it was changed or deleted since.
+const listed = (l) => (l.length > 3 ? t('{names} and {n} more', { names: l.slice(0, 3).join(', '), n: l.length - 3 }) : l.join(', '))
+export const leftAsIs = (r) => [
+  r.since?.length > 0 && t('Changed since, so left as now: {names}.', { names: listed(r.since) }),
+  r.there?.length > 0 && t('Deleted since, so restore first: {names}.', { names: listed(r.there) }),
+].filter(Boolean)
+export function memoryBack(r) {
+  const [a, b, n] = [r?.into, r?.title, r?.names?.length || r?.notes?.length || 1]
+  if (r?.kind === 'merge') return [a ? t('{a} and {b} are two names again.', { a, b }) : t('{title} is back.', { title: b }), r.since && t('What changed since stays as it is now.')].filter(Boolean).join(' ')
+  if (r?.kind === 'name') {
+    return [n === 1 ? t('{title} is back.', { title: b }) : t('{n} names are back.', { n }), r.there?.length > 0 && t('In memory again already, so left as now: {names}.', { names: listed(r.there) }), r.since && t('What changed since stays as it is now.')].filter(Boolean).join(' ')
+  }
+  if (r?.kind === 'tidied') return [n === 1 ? t('"{title}" is as it was before the tidy.', { title: b }) : t('{n} notes are as they were before the tidy.', { n }), ...leftAsIs(r)].join(' ')
+  return null
+}
+
 // Meetings at Recently Deleted (Meetings.jsx, its place beside Archived), from the sidebar's.
 let pending = false
 export const peekDeleted = () => pending || null

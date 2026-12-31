@@ -264,7 +264,7 @@ export const onHeld = (fn) => { hold = fn }
 async function typeOpening(p, text) {
   try {
     if (statusOf(p) === 'blocked') throw Object.assign(new Error('asks something first'), { code: 'not_at_prompt' })
-    await typeIn({ read, input, prompt }, p.paneId, text, { kind: p.kind }, { tell: false })
+    await typeIn({ read, input, prompt, look, press }, p.paneId, text, { kind: p.kind }, { tell: false })
   } catch (e) {
     if (e.code === 'not_at_prompt' && panes.has(p.paneId)) hold?.(p.paneId, text)
     else console.log(`${p.paneId} didn't get its first message: ${e.message}`)
@@ -430,7 +430,9 @@ async function wire(p, from) {
   }
   watchModes(p.term)
   if (from?.screen) await new Promise((r) => p.term.write(from.screen, r))
+  p.got = 0
   p.proc.onData((d) => {
+    p.got += d.length
     if (p.setupPending && d.includes(SETUP_DONE)) p.setupPending = false
     if (p.model && !p.modelFallbackTried && (p.bootOut?.length || 0) < 8192 && Date.now() - p.startedAt < 15_000) {
       p.bootOut = `${p.bootOut || ''}${plain(d)}`.slice(0, 8192)
@@ -930,6 +932,30 @@ const need = (paneId) => {
 export async function read(paneId, lines = 300) {
   const p = need(paneId)
   await new Promise((r) => p.term.write('', r)) // let pending output land first
+  return shown(p, lines)
+}
+// The same, and how much its program had printed by then (got): what an Enter pressed on it goes by (press).
+export async function look(paneId, lines = 60) {
+  const p = need(paneId)
+  const got = p.got
+  await new Promise((r) => p.term.write('', r))
+  return { screen: shown(p, lines), got }
+}
+// Enter on what was just looked at: only while that's still all its program has printed, as the terminal
+// host sees it, so a question drawn since isn't answered by it. False: something came, look again. (A host
+// from an older version can't tell, nor a terminal this server runs itself: as far as has come here.)
+export async function press(paneId, got) {
+  const p = need(paneId), at = Date.now()
+  let went = await p.proc.press?.('\r', got).catch((e) => { if (e.code === 'gone') return false; throw e }) // (over: said as it's looked at again)
+  if (went == null) {
+    for (let i = 0; i < 2; i++) await new Promise((r) => setImmediate(r))
+    went = p.got === got
+    if (went) p.proc.write('\r')
+  }
+  if (went) wrote(p, '\r', at)
+  return went
+}
+function shown(p, lines) {
   // The active screen: the alternate one for full-screen apps (their history lives in the app).
   const buf = p.term.buffer.active
   const end = buf.baseY + p.term.rows
@@ -973,12 +999,12 @@ export const onSubmit = (fn) => { submitted = fn }
 // open goes on to the next write, so a \r in what's pasted counts too: more often a submit than not.)
 const PASTED = /\x1b\[200~[\s\S]*?\x1b\[201~/g
 export const submits = (data) => String(data).replace(PASTED, '').replace(/\x1b\r/g, '').includes('\r')
-const write = (p, data) => {
-  p.lastInput = Date.now()
+const write = (p, data) => { p.proc.write(data); wrote(p, data) }
+const wrote = (p, data, at = Date.now()) => {
+  p.lastInput = at
   p.seen = true
-  p.proc.write(data)
   if (submits(data)) {
-    p.submittedAt = Date.now()
+    p.submittedAt = at
     if (['claude', 'codex', 'agy'].includes(p.kind)) finder.typed?.(p.paneId)
     if (!p.sessionId) findSoon(p)
     try { submitted(p.paneId) } catch { /* only told */ }

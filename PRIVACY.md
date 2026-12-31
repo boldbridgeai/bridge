@@ -191,7 +191,9 @@ when what's past its 30 days goes, and every six hours while it runs.
 The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
 recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
 reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
-memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+memory note you drop. In Memory it goes for a name you take out, a Tidy Up, two names you merge and
+what you keep of the nightly tidy's changes. A name or note deleted for good takes what's kept of it
+there with it. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
 the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
 whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
 the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
@@ -285,10 +287,10 @@ with a summary Bridge AI makes on your computer of what it shows (your agents, w
 asked and said, what waits on you, the agent on your screen; of an agent or a chat on a model on this
 computer only its kind, its space, how it's doing and the name you gave it if you did, never what it
 was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
-fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
-Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
-computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
-NG on your computer.
+fetched from the internet), by the natural voice made on your computer once you download it in Settings ›
+Meetings & Voice or in Talk's card (Phonon in English, Supertonic 3 in the other languages, each one download
+from Hugging Face when you ask for it; the answer is read on your computer and its sound goes only to the
+device you're using), or, on a device with none, by eSpeak NG on your computer.
 
 Tapping Talk opens a conversation, and the microphone of the device you tapped it on stays on until it ends:
 you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and
@@ -1290,8 +1292,8 @@ only its line once it's there. Nothing of it goes to the project.
 
 The iPhone and Android apps show Bridge AI from your computer, through your relay. Each carries its
 own copy of the relay's phone page, so the code that does the encrypting never comes from the relay.
-They have no account. Apart from Cloud Agents (below), they send nothing anywhere but to your relay
-and, through it, end to end to your computer. Tools on the phone (below) send nothing at all.
+They have no account. Apart from Cloud Agents and, once you turn them on, notifications (both below),
+they send nothing anywhere but to your relay and, through it, end to end to your computer. Tools on the phone (below) send nothing at all.
 
 - **What they keep**: the list of computers you paired and each one's pairing (the phone's key),
   on the phone only. iPhone keeps them in the Keychain, on this device only. Android keeps them in
@@ -1323,6 +1325,7 @@ and, through it, end to end to your computer. Tools on the phone (below) send no
   providers and your phone, below).
 - **Lock screen**: the agents notification on Android is made on the phone from what your computer sends
   over the encrypted link.
+- **Notifications while the app is closed**: only once you turn them on (below).
 
 ### Tools on the phone
 
@@ -1478,6 +1481,36 @@ to delete it.
 
 On your computer itself nothing is asked: you installed and signed in to those agents, and added
 those keys, there.
+
+## Notifications in the phone apps
+
+Turn on notifications in the iPhone or Android app (Settings › Notifications) and they come while the
+app is closed. Apple and Google deliver them only from the app's maker, so your computer sends each one
+through a small service of Bold Bridge's, `push.boldbridge.ai`, which hands it to Apple or Google.
+
+- **None of them can read it.** Your computer encrypts each notification for your phone, with a key the
+  phone made and keeps. The words, the agent's name and its question are opened on the phone.
+- **The service keeps nothing**: no list of phones or computers, and no record of what it passed on.
+  Your phone's address with Apple or Google goes to your computer sealed, so only the service can use it,
+  and only for messages from that computer.
+- **What they do see**: that a notification is on its way to your phone, when, about how big it is,
+  whether it's urgent, and a label only your computer and phone could make, so that a newer one replaces
+  an older one. The service sees your computer's IP address as it connects, as any website does, and
+  counts by it for a minute so nobody can flood it. It writes no logs; Cloudflare, which runs it, may keep
+  its own counts of requests for a while.
+- **On the phone**: the keys stay on it, out of backups. A notification shows on your lock screen as any
+  app's does; your phone's own settings hide its words while it's locked. An answer you press goes
+  end-to-end encrypted to your computer.
+- **On Android**, Google's Firebase messaging delivers them. Nothing of it starts until you turn
+  notifications on. Google then makes an ID and an address for this copy of the app, and gets the app's
+  version and the kind of phone. There's no Google Analytics in the app. Turn them off for every computer,
+  and the app asks Google to delete the address.
+- **Turn off**, or remove the phone in Settings on the computer, and it stops: the computer drops the
+  address, and the phone its keys. **Forget a computer on the phone** and its key goes at once, so the phone
+  can't read what it still sends: Android shows nothing (unless it has lost the key this phone's own keys are
+  sealed with, when it says "Open Bridge AI to see what's new"), and an iPhone, which can't hold a message back,
+  shows only "Open Bridge AI to see what's new", without a sound. The iPhone also tells that computer to
+  stop, if it's on.
 
 ## Notifications from the Home Screen page
 

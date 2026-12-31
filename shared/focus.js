@@ -50,7 +50,7 @@ export function asItem(i) {
   if (!i || typeof i !== 'object' || typeof i.id !== 'string' || typeof i.paneId !== 'string') return null
   const plain = Object.fromEntries(Object.entries(i.agent && typeof i.agent === 'object' ? i.agent : {}).filter(([, v]) => v === null || typeof v !== 'object').map(([k, v]) => [k, typeof v === 'string' ? words(v, 300) : v]))
   const answers = Array.isArray(i.answers) ? i.answers.filter((o) => o && (typeof o.n === 'string' || typeof o.n === 'number') && typeof o.title === 'string').map((o) => ({ ...o, title: words(o.title, 300) })) : null
-  return { ...i, type: words(i.type, 40), text: words(i.text), about: words(i.about), whole: typeof i.whole === 'string' && i.whole.length <= 20_000 && !hasUnseen(i.whole) ? i.whole : null, answers: answers?.length ? answers : null, agent: { ...plain, title: typeof plain.title === 'string' ? plain.title : null } }
+  return { ...i, type: words(i.type, 40), text: words(i.text), about: words(i.about), whole: typeof i.whole === 'string' && i.whole.trim() && i.whole.length <= 20_000 && !hasUnseen(i.whole) ? i.whole : null, answers: answers?.length ? answers : null, agent: { ...plain, title: typeof plain.title === 'string' ? plain.title : null } }
 }
 
 // When it or you were last on it (ms), 0 when nothing says. (One from a computer too old to give a

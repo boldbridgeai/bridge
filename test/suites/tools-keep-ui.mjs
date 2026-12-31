@@ -547,6 +547,8 @@ try {
     await p.waitForSelector('.st-nav-item', { timeout: 8000 })
     const keep = p.locator('[data-setting="tools-keep"]')
     await keep.waitFor({ timeout: 8000 })
+    // What's kept is said once the server has answered.
+    await until(async () => /tools? ha(s|ve) work kept/.test(await keep.innerText()), 8000)
     ok(/Keep Your Work/.test(await keep.innerText()) && /7 days, on this computer only/.test(await keep.innerText()) && await keep.locator('input[type="checkbox"]').isChecked() && /tools? ha(s|ve) work kept/.test(await keep.innerText()), 'Settings › You › Tools: Keep Your Work, on, saying what and for how long, and what\'s kept', await keep.innerText())
     await keep.scrollIntoViewIfNeeded()
     await snap(p, 'tools-keep-settings-dark')

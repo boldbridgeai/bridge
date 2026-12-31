@@ -34,9 +34,9 @@ import { api } from '../api.js'
 import { t } from '../i18n/index.js'
 import { startPcm, microphone, micRefused, micBlocked, wav } from '../audio/pcm.js'
 import { plainError } from '../../shared/failures.js'
-import { keepSaid, needSetup, liveOk, screenNow } from '../dictation/controller.js'
+import { keepSaid, needSetup, liveOk, screenNow, micId } from '../dictation/controller.js'
 import { makeTurn } from './exchange.js'
-import { linkGone, onLink } from './link.js'
+import { linkGone, onLink, notThere } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
 import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
@@ -73,6 +73,9 @@ const join = (a, b) => [a, b].filter(Boolean).join(' ')
 // the card's state, which would draw all of it fifty times a second.
 let level = 0
 export const micLevel = () => level
+// (And told as each piece of it is heard, to the card over other apps: levels.js.)
+let levelTo = null
+export const onMicLevel = (f) => { levelTo = f }
 
 // The last answers' times, newest last, ms from the end of your words: { sure, text, words, sound, by }.
 const times = []
@@ -84,9 +87,10 @@ export const talkTimes = () => times.slice()
 // working() (it's on something you asked), sends() (held now), noTo(words) (what sounds like a no
 // stops them: 'only', 'more' (there's more to it) or null), waitSends(), stopVoice(), say(fields)
 // (the card's), unsure() (what they said is lost: what's about to go waits for a press), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
-// asks() (it has just asked them something), end(why), quietMs, stillMs, mostMs }.
+// asks() (it has just asked them something), begun (when Talk was pressed for it), placed() (its place among
+// those on other devices is known now: order), end(why), quietMs, stillMs, mostMs }.
 export function converse(o) {
-  const { voice } = o
+  const { voice, begun = Date.now() } = o
   const id = `conv-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
   const hearing = makeHearing()
   const quietMs = o.quietMs || QUIET_MS
@@ -178,6 +182,7 @@ export function converse(o) {
     const r = hearing.push(x, { gate: held ? 0 : gate })
     if (ref) learn(r.level, ref, x.length / RATE * 1000)
     level = r.level
+    levelTo?.(level)
     if (r.started) begin(); else if (turn && (r.quiet / 1000 * RATE < IDLE)) turn.sound.push(c.slice())
     if (turn) during(r)
   }
@@ -281,6 +286,7 @@ export function converse(o) {
       me.hearing = false
       if (turn !== me || over) return
       if (e.setup) { o.end('setup'); needSetup(e.setup); return }
+      if (e.data?.code === 'taken') { o.end('taken'); return }
       if (++me.failed < 2) { me.asked = -1; return }
       dropTurn()
       voice.go()
@@ -516,16 +522,27 @@ export function converse(o) {
   }, 250)
 
   // Its quick answers made ready, and kept so.
-  // (first: this conversation takes over from any other, on whichever device; order: when, among them.)
+  // (first: this conversation takes over from any begun before it, on whichever device; order: when, among them.)
   let order = 0
-  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; order ||= r?.n || 0 }, (e) => { if (!over && e?.code === 'one') o.end('one') })
+  const open = () => {
+    if (over) return
+    api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order, ago: Date.now() - begun, page: micId } }).then((r) => {
+      if (over) return
+      quick = !!r?.ready
+      order ||= r?.n || 0
+      if (r?.taken) o.end('taken'); else o.placed?.()
+    }, (e) => {
+      if (over) return
+      if (e?.code === 'one') o.end('one'); else if (!order && notThere(e)) setTimeout(open, 2000)
+    })
+  }
   open()
   const keeping = setInterval(open, 60_000)
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, here, true)
   const unlink = onLink(() => { if (!linkGone()) open(); show() })
 
   return {
-    id, attach, again, sounded, show,
+    id, at: begun, attach, again, sounded, show,
     talking: () => !!turn || held,
     half: () => !!deafTo(),
     order: () => order,

@@ -658,12 +658,6 @@ try {
     ok(v.json.how.rate === 0.5 && v.json.last.saved.agents.saved === 0.5 * H - 10 * MIN, 'an hour of an agent\'s counts as half of yours to begin with')
     ok(eq((await page('/api/insights/you/how', { rate: 1, wpm: 1000 })).json.how, { rate: 1, wpm: 40, note: 10 }), 'how Time Saved is worked out is kept, what makes no sense isn\'t')
     ok((await page('/api/insights/you')).json.last.saved.agents.saved === H - 10 * MIN, 'and used')
-    const text = `Please look at ${Array(70).fill('this').join(' ')}`
-    await studio.api('/agents/none/queue', { text, typed: 'message' }).catch(() => {})
-    ok(!Object.keys(kept(studio).did).length, 'a message a program sends isn\'t yours')
-    await page('/api/agents/none/queue', { text, typed: 'message' })
-    ok(!!(await until(() => { const d = Object.values(kept(studio).did)[0]; return d && eq(d, { computer: { messages: 1, long: 1 } }) }, 5000, 50)), 'one you type is counted, and that it was long, with none of its words')
-    ok(!/look at/.test(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')), '(none)')
   })
 
   await part('an agent of yours, in a space', async () => {
@@ -671,6 +665,15 @@ try {
     fs.mkdirSync(cwd, { recursive: true })
     const { paneId } = await studio.api('/agents/launch', { kind: 'claude', cwd, label: 'Harbor', newSpace: 'Harbor Front' })
     ok(!!paneId && !!(await until(async () => (await studio.api('/fleet')).agents.some((a) => a.paneId === paneId), 20000)), 'an agent started in a space')
+    // (To an agent that's there: a message to one that isn't is refused.)
+    ok((await page('/api/agents/none/queue', { text: 'Hello', typed: 'message' })).status === 404 && !Object.keys(kept(studio)?.did || {}).length, 'a message to an agent that isn\'t there is refused, and not counted')
+    const text = `Please look at ${Array(70).fill('this').join(' ')}`
+    const at = `/agents/${encodeURIComponent(paneId)}/queue`
+    await studio.api(at, { text, typed: 'message' })
+    ok(!Object.keys(kept(studio).did).length, 'a message a program sends isn\'t yours')
+    await page(`/api${at}`, { text, typed: 'message' })
+    ok(!!(await until(() => { const d = Object.values(kept(studio).did)[0]; return d && eq(d, { computer: { messages: 1, long: 1 } }) }, 5000, 50)), 'one you type is counted, and that it was long, with none of its words')
+    ok(!/look at/.test(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')), '(none)')
     await win('/api/insights/you/record', undefined, 'DELETE')
     const r = await until(async () => { const x = await page('/api/insights/here', { area: 'agents', pane: paneId }); return x.json?.counted ? x : null }, 70000, 1000)
     const v = (await page('/api/insights/you')).json.now

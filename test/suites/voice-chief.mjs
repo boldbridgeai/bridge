@@ -3,8 +3,9 @@
 // (/api/transcribe answers what was said), and so is the Chief of Staff's answer (what /api/talk
 // says it has written: talk-chief.mjs has the computer's side of Talk), and the device's voices (speechSynthesis: a Mac's, as Safari and as Chrome name them, and one
 // Chrome would fetch from the internet). eSpeak NG on the computer is a stand-in script that
-// writes a WAV (BRIDGE_ESPEAK); the natural voice runs on the stand-in for sherpa-onnx
-// (stand-ins/sherpa.cjs), its small fake model served from this computer.
+// writes a WAV (BRIDGE_ESPEAK); the natural voice (English's, Phonon) runs on the stand-in for it
+// (stand-ins/phonon.mjs), its small fake model served from this computer. The one from before it, moving from it, and
+// how each is chosen: voice-human.mjs.
 //   Talk above the Chief of Staff's message box: held, Talk's card says it's listening; let go, what
 //   was said goes to it (marked "(Said out loud)" by the computer); its answer is read aloud for the
 //   ear (no Markdown, pane ids or links' addresses) by the device's own voice, never the internet
@@ -16,8 +17,8 @@
 //   and links as a person says them, code, tables, hashes and the end of a list left to the card, the
 //   same sentences however much of it has come. The sound of each (server/voicesound.js): no quiet of
 //   the engine's own at its ends, as loud as the next, no click.
-//   Which voice (speak.js): one picked by hand; else the device's Premium or Enhanced one; else the
-//   natural one the computer makes; never a basic one by surprise: with only that here, Talk's card
+//   Which voice (speak.js): one picked by hand; else the natural one the computer makes, once it's downloaded; else the
+//   device's Premium or Enhanced one; never a basic one by surprise: with only that here, Talk's card
 //   offers the download with its size, answers shown meanwhile, or the basic voice after all.
 //   Settings › Meetings & Voice › Spoken Answers: the voices by name, each played with a button, the
 //   natural ones first, the rest under More voices, and the pace. Novelty voices are left out, and
@@ -70,6 +71,7 @@ const { ready: levelled, LOUD } = await import('../../server/voicesound.js')
     [`Due ${year}-12-30.`, 'Due December 30.'],
     ['**BLOCKED**: `payments (w1:2)` needs you ✅', 'Blocked: payments needs you.'],
     ['Is it done? No. No. 7 is left.', 'Is it done? No. Number 7 is left.'],
+    ['Use VS Code vs. Vim.', 'Use VS Code versus Vim.'],
     ['Opus 5.6 did it in 3.5 percent of the time.', 'Opus 5.6 did it in 3.5 percent of the time.'],
   ]) ok(forEar(written, '') === heard && forEar(heard, '') === heard, `said the way a person says it: ${heard}`, [forEar(written, ''), forEar(heard, '')])
   const long = 'Two things need you:\n\n- **Payments**: the migration.\n- **Docs**: a title.\n- **Web**: a review.\n- four\n- five\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = 1. \n```\nThe rest is running.'
@@ -154,7 +156,7 @@ const open = (voices, o = {}) => page(b, kit.url, { ...o, before: async (ctx) =>
     // The sounds the computer made, as the mixer is given them (not the silent moment that lets a phone make sound later).
     const start = AudioBufferSourceNode.prototype.start
     const stop = AudioBufferSourceNode.prototype.stop
-    AudioBufferSourceNode.prototype.start = function (at = 0) { if (this.buffer?.duration > 0.02) { this.__s = { start: at, dur: this.buffer.duration, asked: this.context.currentTime }; window.__sounds.push(this.__s) } return start.call(this, at) }
+    AudioBufferSourceNode.prototype.start = function (at = 0) { if (this.buffer?.duration > 0.0002) { this.__s = { start: at, dur: this.buffer.duration, asked: this.context.currentTime }; window.__sounds.push(this.__s) } return start.call(this, at) }
     AudioBufferSourceNode.prototype.stop = function (at = 0) { if (this.__s) this.__s.stopped = this.context.currentTime; return stop.call(this, at) }
   }, { vs: voices, ua: o.ua || null })
   await ctx.route('**/api/transcribe', (route) => route.fulfill({ json: { text: o.said || "what's blocked" } }))
@@ -214,7 +216,8 @@ const hold = async (p, el, ms = 1400) => {
   await p.mouse.up()
 }
 const natural = () => kit.api('/voice/speak').then((s) => s.naturals[0])
-const sounds = (p) => p.evaluate(() => window.__sounds)
+// (Each sentence once: the natural voice's come in pieces, laid one right after another.)
+const sounds = async (p) => { const out = []; for (const x of await p.evaluate(() => window.__sounds)) { const was = out.at(-1); if (was && Math.abs(was.start + was.dur - x.start) < 0.0005) { was.dur += x.dur; was.stopped = x.stopped } else out.push({ ...x }) } return out }
 const names = (sec) => sec.locator('.voice-list').first().locator('.voice-name').allInnerTexts()
 const picked = (sec) => sec.locator('.voice-row.on .voice-name').innerText({ timeout: 1500 }).catch(() => '')
 
@@ -307,15 +310,15 @@ try {
     const offer = card(p).locator('.talk-voice')
     await offer.waitFor({ timeout: 5000 })
     const words = await offer.innerText()
-    ok(/^To answer aloud, it needs a natural voice: one 145 MB download\.\s+Download\s+Hear it\s+Use the basic voice$/.test(words), `${mode}: only a basic voice here: the card offers the natural one in a line, with its size, or the basic one`, words)
+    ok(/^To answer aloud, it needs a natural voice: one 72 MB download\.\s+Download\s+Hear it\s+Use the basic voice$/.test(words), `${mode}: only a basic voice here: the card offers the natural one in a line, with its size, or the basic one`, words)
     await until(async () => /Two agents need you/.test(await card(p).innerText()), 8000, 100)
     await sleep(1200)
-    ok(!(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && !(await sounds(p)).length && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), `${mode}: the answer is shown, not read in the basic voice, and nothing downloads until it's asked for`, await p.evaluate(() => window.__said))
+    ok(!(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && !(await sounds(p)).length && !models.asked.some((x) => x.model === 'phonon'), `${mode}: the answer is shown, not read in the basic voice, and nothing downloads until it's asked for`, await p.evaluate(() => window.__said))
     ok(/Two agents need you\.\n• payments asks whether to run the migration\.\n• billing is waiting on a review of PR 42\./.test(await card(p).locator('.talk-answer').innerText()), `${mode}: and it's shown as plain text`, await card(p).locator('.talk-answer').innerText())
     await shot(p, `${tag}talk-voice-offer-${mode}`)
     await offer.locator('.talk-voice-hear').click()
     const clip = await until(async () => (await sounds(p))[0], 4000, 50)
-    ok(clip?.dur > 3 && clip.dur < 4.5 && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), `${mode}: Hear it: a few seconds of that voice, before any download`, clip)
+    ok(clip?.dur > 3 && clip.dur < 4.5 && !models.asked.some((x) => x.model === 'phonon'), `${mode}: Hear it: a few seconds of that voice, before any download`, clip)
     if (mode === 'light') {
       await offer.locator('.talk-plain').click()
       const s2 = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 5000, 100)
@@ -351,17 +354,22 @@ try {
   {
     const { ctx, p, errors } = await open(LOCAL, { store: PICKED })
     const sec = await toSettings(p)
-    ok(JSON.stringify(await names(sec)) === '["Samantha"]' && await picked(sec) === 'Samantha' && /Natural voices 10 to choose from, made on your computer\. One download of 145 MB, from Hugging Face\./.test((await sec.locator('.st-natural-ask').innerText()).replace(/\n/g, ' ')), 'Settings › Meetings & Voice › Spoken Answers: this device\'s own voices (never the internet one), and the natural ones to download, with the size', await sec.innerText())
+    ok(JSON.stringify(await names(sec)) === '["Samantha"]' && await picked(sec) === 'Samantha' && /Natural voices 29 to choose from, made on your computer\. One download of 72 MB, from Hugging Face\./.test((await sec.locator('.st-natural-ask').innerText()).replace(/\n/g, ' ')), 'Settings › Meetings & Voice › Spoken Answers: this device\'s own voices (never the internet one), and the natural ones to download, with the size', await sec.innerText())
     // Each of them heard before the download, one at a time.
     const chips = sec.locator('.voice-chip')
-    ok(JSON.stringify(await chips.allInnerTexts()) === JSON.stringify((await natural()).voices.map((v) => v.name)), 'each of them has a sample to hear first', await chips.allInnerTexts())
+    const all = (await natural()).voices
+    ok(JSON.stringify(await sec.locator('.voice-chip:visible').allInnerTexts()) === JSON.stringify(all.filter((v) => v.best).map((v) => v.name)) && all.filter((v) => v.best).length === 6 && all[0].best, 'the best six of them have a sample to hear first, the one it reads with first of all', await sec.locator('.voice-chip:visible').allInnerTexts())
+    await sec.locator('.st-natural-ask .voice-more > summary').click()
+    ok(JSON.stringify(await sec.locator('.voice-chip:visible').allInnerTexts()) === JSON.stringify(all.map((v) => v.name)), 'and the other 23 under More voices', await sec.locator('.voice-chip:visible').allInnerTexts())
+    await shot(p, `${tag}voice-settings-before-more`)
+    await sec.locator('.st-natural-ask .voice-more > summary').click()
     await chips.nth(0).click()
     await until(async () => (await sounds(p)).length === 1, 4000, 50)
     await chips.nth(4).click()
     const two = await until(async () => { const s = await sounds(p); return s.length === 2 && s[0].stopped != null ? s : null }, 4000, 50)
     ok(!!two && two.every((s) => s.dur > 3 && s.dur < 4.5) && await chips.nth(4).getAttribute('aria-pressed') === 'true' && await chips.nth(0).getAttribute('aria-pressed') === 'false', 'played, one stopping the other', two)
     await chips.nth(4).click()
-    ok(await until(async () => (await sounds(p))[1].stopped != null, 2000, 50) && !models.asked.some((x) => x.name === 'vocoder.int8.onnx'), 'pressed again it stops; nothing was downloaded')
+    ok(await until(async () => (await sounds(p))[1].stopped != null, 2000, 50) && !models.asked.some((x) => x.model === 'phonon'), 'pressed again it stops; nothing was downloaded')
     await sec.locator('.voice-pace select').selectOption('1.15')
     await sec.locator('.voice-play').first().click()
     const tst = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 3000, 100)
@@ -377,7 +385,7 @@ try {
     const { ctx, p, errors } = await open(SAFARI, { ua: MAC_UA })
     const sec = await toSettings(p)
     ok(JSON.stringify(await names(sec)) === '["Ava","Ava"]' && /Premium/.test(await sec.locator('.voice-about').first().innerText()) && await sec.locator('.voice-row').first().evaluate((x) => x.classList.contains('on')), 'Safari\'s names: Premium, then Enhanced, the Premium one read with', await names(sec))
-    await sec.locator('.voice-more > summary').click()
+    await sec.locator('.voice-more', { hasText: 'Samantha' }).locator('summary').click()
     const rest = await sec.locator('.voice-more .voice-name').allInnerTexts()
     ok(JSON.stringify(rest) === '["Samantha","Eddy (English (US))"]', 'the basic ones under More voices, the usual before the robotic; novelty voices and the internet one left out', rest)
     await sec.locator('.voice-play').first().click()
@@ -440,16 +448,16 @@ try {
     await toChief(p)
     await hold(p, p.locator('.ask-btn'))
     await until(async () => /Two agents need you/.test(await card(p).innerText()), 8000, 100)
-    ok(!models.asked.some((x) => x.name === 'vocoder.int8.onnx') && !(await natural()).have, 'nothing has downloaded yet', models.asked)
+    ok(!models.asked.some((x) => x.model === 'phonon') && !(await natural()).have, 'nothing has downloaded yet', models.asked)
     await card(p).locator('.talk-voice-get').click()
     const bar = await until(async () => /Downloading the voice: \d+%\. Answers show here until it's ready\./.test(await card(p).innerText().catch(() => '')), 5000, 20)
     ok(!!bar, 'Download: the card says how far it\'s got')
     ok(!!(await until(async () => (await natural()).have, 15000, 200)), 'it comes from where models come from, checked, and is there', await natural())
-    ok(fs.existsSync(path.join(kit.data, 'models', 'supertonic-3', 'vector_estimator.int8.onnx')), 'in the data folder\'s models, beside the speech models')
+    ok(fs.existsSync(path.join(kit.data, 'models', 'phonon', 'model.q8.gguf')) && fs.existsSync(path.join(kit.data, 'models', 'phonon', 'zoey.safetensors')), 'in the data folder\'s models, beside the speech models')
     ok(!!(await until(async () => /The voice is ready\. What comes next is read aloud\./.test(await card(p).innerText()), 6000, 100)) && !(await card(p).locator('.talk-voice').count()) && !(await sounds(p)).length, 'ready: said, and what was already answered isn\'t read all of a sudden', await card(p).innerText())
     const from = logLines().length
     await hold(p, p.locator('.ask-btn'))
-    ok(!!(await until(async () => (await sounds(p)).length >= 2, 10000, 100)) && !(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)), 'the next answer is read with it, never the basic one', spoken(from))
+    ok(!!(await until(async () => (await sounds(p)).length >= 2, 10000, 100)) && !(await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)) && spoken(from).every((x) => x.sid === 'zoey'), 'the next answer is read with it, never the basic one', spoken(from))
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   }
@@ -458,24 +466,24 @@ try {
   {
     const { ctx, p, errors } = await open(LOCAL)
     const sec = await toSettings(p)
-    ok(JSON.stringify(await names(sec)) === '["Clara","Lily","Emma","Leo","Henry","Will"]' && await picked(sec) === 'Clara', 'the natural voices by name, six of them, the first one read with', await names(sec))
+    ok(JSON.stringify(await names(sec)) === '["Zoey","Juniper","Maeve","Easton","Micah","Hugh"]' && await picked(sec) === 'Zoey', 'the natural voices by name, six of them, the first one read with', await names(sec))
     await sec.locator('.voice-more > summary').click()
     const rest = await sec.locator('.voice-more .voice-name').allInnerTexts()
-    ok(JSON.stringify(rest) === '["Nora","June","James","Sam","Samantha"]', 'the other four and this device\'s basic one under More voices', rest)
+    ok(rest.length === 24 && rest[0] === 'Everly' && rest.at(-1) === 'Samantha', 'the other 23 and this device\'s basic one under More voices', rest)
     const from = logLines().length
-    await sec.locator('.voice-play[aria-label="Play Henry"]').click()
-    ok(await sec.locator('.voice-play[aria-label="Stop Henry"]').count() === 1, 'playing: its button is Stop')
+    await sec.locator('.voice-play[aria-label="Play Easton"]').click()
+    ok(await sec.locator('.voice-play[aria-label="Stop Easton"]').count() === 1, 'playing: its button is Stop')
     const heard = await until(() => (spoken(from).length && spoken(from)), 8000, 100)
-    ok(!!(await until(async () => (await sounds(p)).length > 0, 8000, 50)) && heard[0].tts.startsWith('Good morning.') && heard[0].sid === 7 && heard[0].speed === 1.2 && heard[0].lang === 'en', 'made on the computer, played here, in the app\'s language, at the usual pace', heard)
-    ok(await picked(sec) === 'Clara', 'playing one doesn\'t pick it')
-    await sec.locator('.voice-row', { hasText: 'Henry' }).locator('input').check()
+    ok(!!(await until(async () => (await sounds(p)).length > 0, 8000, 50)) && heard[0].tts.startsWith('Good morning.') && heard[0].sid === 'easton' && heard[0].speed === 0, 'made on the computer, played here, at the usual pace', heard)
+    ok(await picked(sec) === 'Zoey', 'playing one doesn\'t pick it')
+    await sec.locator('.voice-row', { hasText: 'Easton' }).locator('input').check()
     await sec.locator('.voice-pace select').selectOption('1.15')
-    ok(await picked(sec) === 'Henry' && await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('cc-voice')); return v.voice === 'natural' && v.natural === 7 && v.rate === 1.15 }), 'picked, with the pace', await p.evaluate(() => localStorage.getItem('cc-voice')))
+    ok(await picked(sec) === 'Easton' && await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('cc-voice')); return v.voice === 'natural' && v.natural === 'phonon:easton' && v.rate === 1.15 }), 'picked, with the pace', await p.evaluate(() => localStorage.getItem('cc-voice')))
     const from2 = logLines().length
-    await until(async () => await sec.locator('.voice-play[aria-label="Play Lily"]').count() === 1, 3000, 50)
-    await sec.locator('.voice-play[aria-label="Play Lily"]').click()
+    await until(async () => await sec.locator('.voice-play[aria-label="Play Juniper"]').count() === 1, 3000, 50)
+    await sec.locator('.voice-play[aria-label="Play Juniper"]').click()
     const h2 = await until(() => spoken(from2)[0], 5000, 100)
-    ok(h2?.sid === 1 && h2.speed === 1.38, 'another played, at the pace picked', h2)
+    ok(h2?.sid === 'juniper' && h2.speed === -0.14, 'another played, at the pace picked', h2)
     await sec.scrollIntoViewIfNeeded()
     await shot(p, `${tag}voice-settings`)
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -483,13 +491,13 @@ try {
   }
   // In the dark, and on a phone.
   for (const [name, o] of [['dark', { mode: 'dark' }], ['phone', { phone: true }]]) {
-    const { ctx, p, errors } = await open(LOCAL, { ...o, store: { 'cc-voice': { voice: 'natural', natural: 9 } } })
+    const { ctx, p, errors } = await open(LOCAL, { ...o, store: { 'cc-voice': { voice: 'natural', natural: 'phonon:hugh' } } })
     if (o.phone) await p.waitForSelector('.tabbar button', { timeout: 15000 })
     else await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'spoken-answers' } })))
     const sec = p.locator('.st-voice-out')
     await sec.locator('.voice-row').first().waitFor({ timeout: 10000 })
-    ok(await picked(sec) === 'Will', `${name}: the one picked before by its number is that voice still`, await picked(sec))
+    ok(await picked(sec) === 'Hugh', `${name}: the one picked before is that voice still`, await picked(sec))
     await sec.locator('.voice-list').first().scrollIntoViewIfNeeded()
     await sleep(500)
     const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
@@ -502,7 +510,7 @@ try {
   // Talked to, with the natural voice: loaded while you talk, made a sentence at a time and played
   // here with the same pause between each; Esc fades it out at once, and nothing more is played.
   {
-    const store = { 'cc-voice': { voice: 'natural', natural: 2 } }
+    const store = { 'cc-voice': { voice: 'natural', natural: 'phonon:maeve' } }
     const { ctx, p, errors } = await open(LOCAL, { store })
     await toChief(p)
     await kit.api('/footprint/let-go', { kind: 'voice' })
@@ -510,7 +518,7 @@ try {
     await hold(p, p.locator('.ask-btn'))
     ok(!!(await until(async () => (await sounds(p)).length === 4, 12000, 100)), 'talked to: the natural voice reads all four sentences here', await sounds(p))
     const heard = spoken(from).filter((x) => x.tts !== 'Yes.')
-    ok(JSON.stringify(heard.map((x) => x.tts)) === JSON.stringify(['Let me look.', 'Two agents need you.', 'payments asks whether to run the migration.', 'billing is waiting on a review of PR 42.']), 'the answer for the ear, a sentence at a time', heard)
+    ok(JSON.stringify(heard.map((x) => x.tts)) === JSON.stringify(['Let me look.', 'Two agents need you.', 'payments asks whether to run the migration.', 'billing is waiting on a review of PR 42.']) && heard.every((x) => x.sid === 'maeve'), 'the answer for the ear, a sentence at a time', heard)
     const all = await sounds(p)
     const gaps = all.slice(1).map((x, i) => Math.round((x.start - all[i].start - all[i].dur) * 1000))
     ok(gaps.every((g) => g === 280 || g === 500), 'the same pause after each, to the millisecond, longer before a new thought', gaps)
@@ -533,7 +541,8 @@ try {
   }
   // Not working, tried twice: the device's own voice reads it, and says why.
   {
-    const fail = path.join(kit.data, 'models', 'supertonic-3', 'fail')
+    const fail = path.join(kit.bin, '..', 'phonon-is', 'fail')
+    fs.mkdirSync(path.dirname(fail), { recursive: true })
     fs.writeFileSync(fail, '')
     const { ctx, p, errors } = await open(LOCAL, { store: { 'cc-voice': { voice: 'natural' } } })
     await toChief(p)
@@ -578,7 +587,7 @@ try {
     const { ctx, p, errors } = await open(LOCAL, { store: { 'cc-voice': { voice: 'natural' } } })
     const sec = await toSettings(p)
     await sec.locator('.voice-engine button').click()
-    ok(!!(await until(async () => !(await natural()).have && !fs.existsSync(path.join(kit.data, 'models', 'supertonic-3')), 5000, 200)), 'Remove the download: it\'s gone')
+    ok(!!(await until(async () => !(await natural()).have && !fs.existsSync(path.join(kit.data, 'models', 'phonon')), 5000, 200)), 'Remove the download: it\'s gone')
     ok(!!(await until(async () => await sec.locator('.st-natural-ask').count() === 1 && await picked(sec) === '', 3000, 100)), 'offered again, and nothing else picked for you', await sec.innerText())
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()

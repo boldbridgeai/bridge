@@ -364,9 +364,11 @@ try {
   await form(p).locator('.tl-pw button', { hasText: 'New' }).click()
   ok((await form(p).locator('.tl-pw-text').innerText()) !== pw.text, 'New makes another')
   await form(p).locator('.tl-seg button', { hasText: 'Words' }).click()
-  await until(async () => (await form(p).locator('.tl-pw-text').allInnerTexts()).join('').split('-').length === 6, 5000, 100)
+  // Four words in the list have a hyphen of their own.
+  const count = (text) => text.replace(/\b(drop-down|felt-tip|t-shirt|yo-yo)\b/g, 'word').split('-').length
+  await until(async () => count((await form(p).locator('.tl-pw-text').allInnerTexts()).join('')) === 6, 5000, 100)
   const words = await form(p).locator('.tl-pw-text').innerText()
-  ok(words.split('-').length === 6 && /6 words, about 78 bits/.test(await form(p).locator('.tl-pw .tl-line').first().innerText()), 'Words: six from EFF\'s list, about 78 bits', words)
+  ok(count(words) === 6 && /6 words, about 78 bits/.test(await form(p).locator('.tl-pw .tl-line').first().innerText()), 'Words: six from EFF\'s list, about 78 bits', words)
   await shot(p, `${tag}phone-tools-password`)
   ok(!(await p.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).includes(words), 'it\'s kept nowhere in the page')
   await close(p)

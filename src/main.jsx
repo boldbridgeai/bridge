@@ -12,7 +12,7 @@ import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './styles.css'
 import { apply, freshDesktop } from './appearance.js'
 import { loadLang } from './i18n/index.js'
-import { registerServiceWorker, reportPresence } from './pwa.js'
+import { registerServiceWorker, reportPresence, heedApp } from './pwa.js'
 import { countActiveTime, keepMyTime } from './activeTime.js'
 import { answerBusy } from './busy.js'
 import { resume as resumeSending } from './sendbox.js'
@@ -50,7 +50,7 @@ if (talkcard) document.documentElement.classList.add('is-talkcard')
 // The app's own window, not one of the small ones over other apps or for the screen.
 const own = !float && !hud && !ask && !card && !talkcard && !remoteWin && !shotBar
 registerServiceWorker()
-if (own) { reportPresence(); countActiveTime(); keepMyTime() }
+if (own) { reportPresence(); heedApp(); countActiveTime(); keepMyTime() }
 // The Mac's desktop picture as the wallpaper: looked at again, once, a moment after the window opens.
 if (own) setTimeout(freshDesktop, 4000)
 // Messages the last page left on their way to an agent go now (sendbox.js).

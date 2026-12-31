@@ -214,7 +214,25 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   const talking = () => { for (const [k, at] of convs) if (now() - at > LIVE_MS) convs.delete(k); return convs.size > 0 }
   const over = new Set() // those that have ended: one asked for as it closed doesn't open it again
   let newest = null // { id, n, at (its page last said it's still there) }
-  let count = 0
+  // Which device has Talk: the one it was started on last, for a conversation or for one question, by this computer's
+  // clock however late it hears of it (ago: how long it has been, as its page says). A page that's slow, asleep or out
+  // of touch may not know yet that it has moved on, so what's said to it is looked at here.
+  const starts = new Map() // a conversation's or a question's id -> { n: when it began, page }
+  const started = (id, { ago = 0, page = '' } = {}) => {
+    if (starts.has(id)) return starts.get(id).n
+    let n = now() - Math.max(0, Math.min(Number(ago) || 0, 24 * 3600_000))
+    while ([...starts.values()].some((x) => x.n === n)) n++ // (never two at once)
+    starts.set(id, { n, page })
+    if (starts.size > 50) starts.delete(starts.keys().next().value)
+    return n
+  }
+  // off: how long ago its microphone went off, where what it heard was only then on its way here. One not known (a page
+  // from before, or this computer started again since): it goes on as it did.
+  const holds = (id, off = 0) => {
+    const me = starts.get(id)
+    const till = now() - Math.max(0, Number(off) || 0)
+    return !me || ![...starts.values()].some((x) => x.n > me.n && x.n <= till && !(x.page && x.page === me.page))
+  }
   let shown = null
   const pages = new Map() // page -> when its card was last heard to be open
   const isOpen = () => [...pages.values()].some((at) => now() - at < OPEN_MS) || talking()
@@ -262,18 +280,23 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
       else if (what === 'said') { if (s.unsaid && !s.waits) { s.unsaid = s.waits = false; s.until = now() + HOLD_MS; arm(s); changed() } } else if (what === 'ask') { if (!s.waits) ask(s) } else if (what === 'wait') { if (!s.waits) { if (now() - s.at > MAX_HOLD_MS) ask(s); else { s.until = Math.max(s.until, now() + WAIT_MS); arm(s); changed() } } } else return false
       return true
     },
-    // One open on a device (or closed). first: it has just begun, and takes over from any other. Its place among them.
-    conversation(id, on, first = false) {
+    started, holds,
+    // One open on a device (or closed). first: it has just begun, and takes over from any that began before it. from:
+    // { ago, page } (started), said each time, so this computer knows again after it was started again. Its place among
+    // them.
+    conversation(id, on, first = false, from = {}) {
       if (on && over.has(id)) return 0
       if (!on) { over.add(id); if (over.size > 50) over.delete(over.values().next().value) }
       if (on) convs.set(id, now()); else convs.delete(id)
-      if (first) newest = { id, n: count = Math.max(count + 1, now()), at: now() }
-      if (!on && newest?.id === id) newest = null
-      if (first || !on) changed()
+      const was = newest?.id
+      if (on && (first || Number.isFinite(from.ago))) { const n = started(id, from); if (!(newest?.n > n)) newest = { id, n, at: now() } }
+      if (!on && was === id) newest = null
+      if (first || !on || newest?.id !== was) changed()
       return newest?.id === id ? newest.n : 0
     },
-    // The one open now, whose microphone may hear another device: not one whose page went without a word.
-    talking: () => (newest && talking() && convs.has(newest.id) && now() - newest.at < THERE_MS ? { id: newest.id, n: newest.n } : null),
+    // The one open now, whose microphone may hear another device: not one whose page went without a word, nor one that
+    // Talk has moved on from.
+    talking: () => (newest && holds(newest.id) && talking() && convs.has(newest.id) && now() - newest.at < THERE_MS ? { id: newest.id, n: newest.n } : null),
     there(id) { if (newest?.id === id) newest.at = now() },
     // (Looked at every second, so that every window hears of one whose page has gone.)
     look() { const is = this.talking()?.id || null; if (is !== shown) { shown = is; changed() } },

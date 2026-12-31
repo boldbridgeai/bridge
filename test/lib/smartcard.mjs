@@ -41,6 +41,7 @@ export const STATES = {
   review: base({ needs: needsOf(NEEDS.done, { ...NEEDS.done, id: 'p9@4', paneId: 'p9' }) }),
   working: base({ map: mapOf([WORK.build]) }),
   needs: base({ needs: needsOf(NEEDS.push, NEEDS.which, NEEDS.fail), map: mapOf([WORK.docs]) }),
+  push: base({ needs: needsOf(NEEDS.push) }),
   meeting: base({ calls: calls({ next: [ON, NEXT] }), map: mapOf([WORK.build]) }),
   recording: base({ calls: calls({ next: [ON, NEXT], recording: REC }), map: mapOf([WORK.build, WORK.docs]) }),
   paused: base({ calls: calls({ next: [ON, NEXT], recording: { ...REC, status: 'paused' } }), map: mapOf([WORK.build]) }),
@@ -68,7 +69,7 @@ export async function answersFor(ctx, state) {
     const p = u.pathname.replace(/^.*?\/api/, '')
     const S = state()
     const to = { '/calls': S.calls, '/needs-you': S.needs, '/agent-map': S.map, '/tools/jobs': S.jobs, '/quota': S.quota, '/passit': S.passit, '/agent-kinds': S.kinds }[p]
-    asked.push([m, u.pathname, sent(r.request())])
+    asked.push([m, u.pathname, sent(r.request()), u.search])
     // (down: nothing answers, or not these; wait: an answer that takes that long to be taken or not.)
     if (m === 'GET' && S.down && (S.down === true || S.down.includes(p))) return r.fulfill({ status: 502, json: { error: 'Not answering' } })
     if (m === 'POST' && S.wait) await new Promise((go) => setTimeout(go, S.wait))

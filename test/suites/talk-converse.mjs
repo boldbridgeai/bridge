@@ -165,6 +165,45 @@ await part('a send waits till it\'s said', async () => {
   talk.conversation('conv-b', true, true)
   ok(talk.talking() === null, 'one that\'s over isn\'t opened again by what it had asked before')
 })
+// Which device has Talk is the computer's to say, however late it hears of one, or a page does.
+await part('which device has Talk', async () => {
+  const { makeTalk } = await import('../../server/talk.js')
+  const { makeListening } = await import('../../server/listening.js')
+  let at = 100_000
+  const talk = makeTalk({ now: () => at })
+  const conv = (id, ago, page) => talk.conversation(id, true, true, { ago, page })
+  conv('conv-a', 0, 'page-a')
+  ok(talk.holds('conv-a') && talk.holds('conv-of-an-older-page') && talk.holds(''), 'the only one has it, and a page from before goes on as it did')
+  at += 5000
+  talk.started('ask-b', { ago: 1000, page: 'page-b' })
+  ok(!talk.holds('conv-a') && talk.holds('ask-b') && talk.talking() === null, 'a question begun since on another device: that one has it, and the conversation no longer', [talk.holds('conv-a'), talk.holds('ask-b'), talk.talking()])
+  ok(talk.started('ask-b', { ago: 0, page: 'page-b' }) === 104_000, 'since it began, whatever it says later', talk.started('ask-b'))
+  conv('conv-c', 4500, 'page-c')
+  ok(!talk.holds('conv-c') && talk.holds('ask-b') && talk.talking() === null, 'one begun before it that the computer hears of only now doesn\'t take it', [talk.holds('conv-c'), talk.holds('ask-b'), talk.talking()])
+  talk.started('ask-b2', { page: 'page-b' })
+  ok(talk.holds('ask-b'), 'the next question on the same device takes nothing from the last')
+  at += 3000
+  conv('conv-d', 0, 'page-a')
+  ok(!talk.holds('ask-b2') && !talk.holds('ask-b2', 0) && talk.holds('ask-b2', 500) && talk.talking()?.id === 'conv-d', 'a question whose microphone went off before the next began was only on its way: it goes', [talk.holds('ask-b2'), talk.holds('ask-b2', 500), talk.talking()])
+  talk.conversation('conv-d', false)
+  ok(!talk.holds('ask-b2') && !talk.holds('conv-a'), 'that one over: it doesn\'t go back to those from before')
+  // Bridge AI started again while both are open: each says since when.
+  const anew = makeTalk({ now: () => at })
+  anew.conversation('conv-e', true, false, { ago: 2000, page: 'page-e' })
+  anew.conversation('conv-a', true, false, { ago: 9000, page: 'page-a' })
+  ok(anew.holds('conv-e') && !anew.holds('conv-a') && anew.talking()?.id === 'conv-e', 'Bridge AI started again: the one begun last still has it', [anew.talking(), anew.holds('conv-a')])
+  // Every page is told of another question, though one was listened for already.
+  const told = []
+  const l = makeListening({ changed: () => told.push(l.by()), now: () => at })
+  l.dictating('mic-page-b', true, 'talk', 1, 104_000)
+  l.dictating('mic-page-b', true, 'talk', 2, 104_000)
+  l.dictating('mic-page-e', true, 'talk', 1, 108_000)
+  ok(told.join() === 'mic-page-b,mic-page-e' && l.since() === 108_000, 'a question on one device after another\'s: every page is told of it, once', [told, l.since()])
+  l.dictating('mic-page-b', false, 'talk', 3)
+  l.dictating('mic-page-e', false, 'talk', 3)
+  l.dictating('mic-page-e', true, 'talk', 2, 108_000)
+  ok(l.now() === null, 'what a page said first, getting here last: old news', [l.now(), l.by()])
+})
 // Quick answers go only where the Chief of Staff's own do.
 await part('quick answers follow the Chief of Staff', async () => {
   const slow = path.join(OUT, 'kits', 'talk-converse-slow.sh')
@@ -195,10 +234,16 @@ const cardWindows = () => {
     }
     setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setContentProtection() {}
     isDestroyed() { return this.gone } isVisible() { return this.up } showInactive() { this.up = true } hide() { this.up = false }
-    destroy() { this.gone = true; this.up = false } setBounds(x) { this.at = x } getBounds() { return this.at || this.o }
+    destroy() { this.gone = true; this.up = false } setBounds(x) { this.at = { ...this.getBounds(), ...x } }
+    getBounds() { const { x, y, width, height } = this.at || this.o; return { x, y, width, height } }
+    getContentSize() { const b = this.getBounds(); return [b.width, b.height] } setContentSize(width, height) { this.setBounds({ width, height }) } setPosition(x, y) { this.setBounds({ x, y }) }
+    // (What it was last told to show.)
+    get shows() { return JSON.parse(/bridgeTalkNow = (.*?); window\./s.exec(this.said.at(-1) || '')?.[1] || 'null') }
   }
-  return { wins, how, Win, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }) }, onscreen: { fitOn: (_s, x) => x } }
+  const display = { workArea: { x: 0, y: 25, width: 1440, height: 875 } }
+  return { wins, how, Win, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => display, getDisplayMatching: () => display }, onscreen: { fitOn: (_s, x) => x } }
 }
+const NO_FILES = { readFileSync: () => { throw new Error('none') }, writeFileSync() {} } // (nothing kept from before)
 // The app's own windows: the main one, and an agent's.
 const appWindow = () => ({ focus: false, shown: true, small: false, gone: false, isFocused() { return this.focus }, isVisible() { return this.shown }, isMinimized() { return this.small }, isDestroyed() { return this.gone } })
 await part('the card over other apps, its window', async () => {
@@ -208,7 +253,7 @@ await part('the card over other apps, its window', async () => {
   win.focus = true
   const told = []
   const c = makeTalkCard({ BrowserWindow: Win, screen, onscreen, preload: '/x', URL_BASE: 'http://x', main: () => win, tellPage: (d) => told.push(d) })
-  how.draws = () => c.pressed({ height: 60 })
+  how.draws = () => c.pressed({ size: [324, 84], low: false })
   const st = { state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', sends: [] }
   ok((await c.show(st)).seen && !wins.length, 'Bridge AI in front: its own card shows it, and no other')
   win.focus = false
@@ -226,7 +271,7 @@ await part('the card over other apps, its window', async () => {
   await c.show(st); over['covered, back'] = w.up
   win.focus = false; await c.moved()
   ok(over.minimised && over.hidden && over.covered && !over['minimised, back'] && !over['hidden, back'] && !over['covered, back'], 'the main window minimised, hidden, or covered as its page says: the card, till it\'s back', over)
-  c.pressed({ do: 'end' }); c.pressed({ do: 'stop', id: 's1' }); c.pressed({ height: 104 })
+  c.pressed({ do: 'end' }); c.pressed({ do: 'stop', id: 's1' }); c.pressed({ size: [324, 104], low: false })
   ok(told[0]?.type === 'end' && told[1]?.type === 'stop' && told[1].id === 's1' && w.at.height === 104, 'End and Stop on it reach the conversation, and it fits what it shows', [told, w.at])
   await c.show(null)
   ok(!w.up, 'nothing listening: gone')
@@ -238,10 +283,62 @@ await part('the card over other apps, its window', async () => {
   ok(told[0]?.type === 'unseen', 'found out later: the conversation is told', told)
   how.loads = 'did-finish-load'; how.draws = () => {}
   ok((await c.show(st)).seen === false && wins.at(-1).gone, 'loaded, and nothing drawn in it: not seen either')
-  how.draws = () => c.pressed({ height: 60 }); told.length = 0
+  how.draws = () => c.pressed({ size: [324, 84], low: false }); told.length = 0
   const again = (await c.show(st)).seen
   wins.at(-1).crash()
   ok(again && told[0]?.type === 'unseen' && wins.at(-1).gone, 'its page crashed: gone, and the conversation is told', [again, told])
+})
+
+// The card's shape (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
+await part('the shape', async () => {
+  const S = await import('../../src/voice/shape.js')
+  const all = ['ready', 'listening', 'thinking', 'speaking', 'muted', 'paused']
+  const still = all.map((x) => { const f = S.shape(x).still(); return JSON.stringify([f.core, f.near, f.soft, f.cut, f.bar]) })
+  ok(new Set(still).size === all.length, 'with less motion, each state is a form of its own')
+  const wide = (f) => Math.max(...f.core.match(/-?[\d.]+/g).map(Number))
+  const run = (x, sound, secs) => { const out = []; for (let i = 0; i < secs * 60; i++) out.push(wide(x.step(1 / 60, sound))); return out }
+  for (const state of ['listening', 'speaking']) {
+    const x = S.shape(state)
+    const quiet = run(x, 0, 1).at(-1), up = run(x, 1, 1), down = run(x, 0, 2)
+    const most = Math.max(...up.map((v, i) => Math.abs(v - (up[i - 1] ?? quiet))))
+    const half = (l, from, to) => l.findIndex((v) => Math.abs(v - to) < Math.abs(from - to) / 2)
+    ok(up.at(-1) > quiet + 4 && most < 3 && half(down, up.at(-1), quiet) > half(up, quiet, up.at(-1)) * 1.5, `${state}: it grows with the sound, never in a jump, and falls slower than it rises`, { quiet, loud: up.at(-1), most, rise: half(up, quiet, up.at(-1)), fall: half(down, up.at(-1), quiet) })
+  }
+  const m = S.shape('speaking'); run(m, 1, 1); m.set('muted')
+  const last = run(m, 1, 2)
+  ok(Math.max(...last.map((v, i) => Math.abs(v - (last[i - 1] ?? v)))) < 3 && m.rest(), 'from one state to the next with no jump, and then at rest: nothing more to draw')
+})
+// Dragged, remembered, and clear of the meetings card.
+await part('the card over other apps, its place', async () => {
+  const { makeTalkCard } = (await import('../../desktop/talkcard.js')).default
+  const { wins, how, Win, screen, onscreen } = cardWindows()
+  let kept = null, meeting = null
+  const made = () => makeTalkCard({ BrowserWindow: Win, screen, onscreen, preload: '/x', URL_BASE: 'http://x', main: () => null, tellPage: () => {}, saved: { read: () => kept, write: (x) => { kept = x } }, other: () => meeting })
+  const st = { kind: 'conv', state: 'listening', label: 'Listening', line: 'Just talk.' }
+  let c = made()
+  how.draws = () => c.pressed({ size: [324, 340], low: false })
+  await c.show(st)
+  const at = () => wins.at(-1).getBounds()
+  ok(at().x === 1440 - 324 - 12 && at().y === 37, 'the first time: at the top right, where the meetings card is', at())
+  c.pressed({ move: [402, 300] }); c.pressed({ move: [8, 300] }); c.pressed({ move: null })
+  ok(at().x === -4 && kept?.x === -4, 'dragged by it, and let go near an edge: against it, and kept', [at(), kept])
+  c.close(); c = made(); await c.show(st)
+  ok(at().x === -4 && Math.abs(at().y - 300) <= 1, 'the next conversation: where it was put', at())
+  c.pressed({ size: [324, 60], low: false }); c.pressed({ move: [500, 790] }); c.pressed({ move: null })
+  c.pressed({ size: [324, 340], low: true })
+  const low = at()
+  c.close(); how.draws = () => c.pressed({ size: [324, 340], low: true }); c = made(); await c.show(st)
+  ok(low.y + low.height === 850 && at().y + at().height === 850 && at().y >= 25, 'low on the screen: it opens upward, its bar where it was, that time and the next', [low, at(), kept])
+  // The meetings card, at the top right: Talk's goes beside it, open or not, and neither is over the other.
+  kept = null; meeting = { x: 1104, y: 37, width: 324, height: 60 }
+  const clear = (b, o) => b.x + b.width - 12 <= o.x + 12 || o.x + o.width - 12 <= b.x + 12
+  c.close(); how.draws = () => c.pressed({ size: [324, 340], low: false }); c = made()
+  const said = await c.show(st)
+  ok(clear(at(), meeting) && at().y === 37 && said.other?.x === 1104, 'a meeting being recorded: beside its card, level with it, and the window is told where that is', [at(), said])
+  c.close(); meeting = null; c = made(); await c.show(st)
+  const over = at(); meeting = { x: 1104, y: 37, width: 324, height: 60 }; c.aside?.()
+  ok(over.x === 1104 && clear(at(), meeting), 'and when that card comes up after: it makes room', [over, at()])
+  c.close()
 })
 
 // ---------- The computer's side ----------
@@ -888,7 +985,8 @@ try {
     await T.say('how is the payments agent doing?')
     await sleep(3500)
     ok(asks().length === n0 && !(await T.you()).includes('payments'), 'and nothing said counts')
-    await T.p.getByRole('button', { name: 'Unmute', exact: true }).click()
+    ok(await T.p.locator('.tk-acts').getByRole('button', { name: 'Unmute' }).isVisible(), 'with Unmute, in words')
+    await T.p.locator('.tk-acts').getByRole('button', { name: 'Unmute' }).click()
     await T.is('listening')
     // End, in the card.
     await T.p.locator('.tk-acts .talk-end').click()
@@ -950,12 +1048,28 @@ try {
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
     ok(!!(await T.is('ended', 3000)) && /started talking somewhere else/.test(await T.line()) && await mics() === 0, 'Talk on another device: this one ends, and says why', [await T.state(), await T.line(), await mics()])
     await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
-    await T.talk.click()
+    const [told] = await Promise.all([T.p.waitForRequest((r) => /\/dictation\/listening/.test(r.url())), T.talk.click()])
     ok(!!(await T.is('listening', 8000)) && await mics() === 1, 'and Talk pressed here again: it listens at once', [await T.state(), await T.line(), await mics()])
+    // The tap's own on and off heard of only now, with the phone's question, from before, still there.
+    const me = told.postDataJSON().id
+    const by = (id) => until(async () => (await kit.api('/fleet')).listeningBy === id, 3000, 50)
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
+    await kit.you('/dictation/listening', { id: me, on: true, what: 'talk' }); const m1 = await by(me); await sleep(700)
+    await kit.you('/dictation/listening', { id: me, on: false }); const m2 = await by('mic-aphone'); await sleep(700)
+    ok(!!m1 && !!m2 && await T.state() === 'listening' && await mics() === 1, 'the phone\'s question from before, heard of again: it goes on listening', [!!m1, !!m2, await T.state(), await T.line(), await mics()])
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
     await sleep(400)
     const a = await T.say("what's blocked?")
     ok(!!(await T.sound(true, a.to)), 'and it answers')
+    // A tap's on that arrives after its off: no other device takes this one for listening still.
+    await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
+    let late = 0
+    await T.p.route('**/api/dictation/listening', async (r) => { if (r.request().postDataJSON().on) { await sleep(700); late++ } await r.continue() })
+    await T.talk.click()
+    await until(() => late, 5000, 50); await sleep(500)
+    const f = await kit.api('/fleet')
+    ok(late === 1 && !f.listening, 'a tap\'s on that arrives after its off: nothing\'s taken for listening', [late, f.listening, f.listeningBy])
+    await T.p.unroute('**/api/dictation/listening')
     await T.close()
   })
   await part('a meeting in another window', async () => {
@@ -1055,6 +1169,92 @@ try {
     await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2500)
     ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended', 'said then, it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
     await A.close(); await B.close()
+  })
+  // One whose page is slow, or out of touch, doesn't know yet that you talk on another device, and its microphone is still
+  // on: what both hear goes once, from the one you pressed last, and the other is told so as soon as it asks anything.
+  await part('a page that hears late that Talk moved on', async () => {
+    const one = (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) })
+    // held.feed: what the computer sends this page by itself waits. held.asks: so does what it asks, but for the words.
+    const late = async (ctx, held) => {
+      await ctx.addInitScript(() => {
+        const add = EventSource.prototype.addEventListener
+        const waits = []
+        window.__feed = (held) => { window.__feedHeld = held; if (!held) for (const f of waits.splice(0)) f() }
+        EventSource.prototype.addEventListener = function (k, f, ...o) { return add.call(this, k, (e) => { if (window.__feedHeld) waits.push(() => f(e)); else f(e) }, ...o) }
+      })
+      const wait = async (r) => { await until(() => !held.asks, 60_000, 50); await r.fallback() }
+      await ctx.route(/\/api\/talk\?/, wait)
+      await ctx.route('**/api/dictation/listening', async (r) => { if (held.on && r.request().postDataJSON().on === true) await sleep(held.on); return wait(r) })
+      await ctx.route(/\/api\/talk\/quick\//, async (r) => { if (!held.place) return r.fallback(); const x = await r.fetch(); await sleep(held.place); return r.fulfill({ response: x }) })
+    }
+    const heldA = {}, heldB = {}
+    const road = await makeRoad(kit.url)
+    const A = await open({ name: 'the computer, late to hear', road, also: (ctx) => late(ctx, heldA) })
+    const B = await open({ name: 'the phone, late to hear', phone: true, also: async (ctx) => { await one(ctx); await late(ctx, heldB) } })
+    const hold = async (T, held, how = {}) => { held.asks = !!how.asks; await T.p.evaluate((x) => window.__feed(x), !!how.feed) }
+    const aloud = (T) => T.voice.asked || []
+    const mics = (T) => T.p.evaluate(() => window.__talk.micsOn())
+    const says = (T) => T.p.locator('.talk-card, .pt, .talkp').first().innerText({ timeout: 1000 }).catch(() => '')
+    const both = async (words) => { const [x] = await Promise.all([B.say(words), A.say(words)]); await sleep(Math.max(0, x.to - await B.now()) + 300) }
+    const again = async () => { await A.p.locator('.talk-card .talk-x').click({ timeout: 1000 }).catch(() => {}); return A.tap() }
+    const press = async () => { await B.talk.tap(); return until(async () => await mics(B) === 1, 8000, 20) }
+
+    // The tap that begins a conversation is listened to as a question first, and that it is gets to the computer after
+    // that it no longer is; or the answer that says when this one began comes late: the phone listens by then.
+    for (const [how, slow] of [['its tap, heard of late', { on: 800 }], ['its own place, known late', { place: 3000 }]]) {
+      Object.assign(heldA, slow)
+      ok(await again(), `${how}: a conversation at the computer`, await A.state())
+      if (slow.on) await sleep(3500) // (every page has been told of it by then, and there's nothing else to tell)
+      await press()
+      const t0 = Date.now()
+      ok(!!(await A.is('ended', 5000)) && await mics(A) === 0 && await mics(B) === 1, `${how}: told of the phone all the same, it stops (${Date.now() - t0} ms)`, [await A.state(), await mics(A), await mics(B)])
+      Object.assign(heldA, { on: 0, place: 0 })
+      await B.talk.tap(); await sleep(1500) // (nothing said: nothing asked)
+    }
+
+    for (const [how, held] of [['nothing it\'s sent gets there', { feed: true }], ['nor an answer to how it\'s going', { feed: true, asks: true }]]) {
+      ok(await again(), `${how}: a conversation at the computer`, await A.state())
+      await hold(A, heldA, held)
+      await press()
+      const c0 = chiefGot().length, a0 = aloud(A).length, b0 = aloud(B).length
+      if (held.asks) { await sleep(1500); ok(await A.state() === 'listening' && await mics(A) === 1, `${how}: it still listens, with the phone listening too`, [await A.state(), await mics(A)]) }
+      await both('tell the payments agent to add a note')
+      await B.talk.tap()
+      ok(!!(await until(() => aloud(B).slice(b0).includes('Noted.'), 14000, 50)), `${how}: what both heard is answered on the phone`, [aloud(B).slice(b0), aloud(A).slice(a0)])
+      ok(await mics(A) === 0 && await A.state() === 'ended' && /started talking somewhere else/.test(await says(A)), 'the computer\'s microphone is off, and its card says why', [await mics(A), await A.state(), await says(A)])
+      await sleep(2500)
+      ok(chiefGot().length === c0 + 1, 'and the Chief of Staff got it once', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
+      ok(!aloud(A).slice(a0).some((x) => /^(Noted|Sending|I'm finishing)/.test(x)), 'the computer reads nothing of it', aloud(A).slice(a0))
+      await hold(A, heldA)
+    }
+
+    // The other way round: the phone doesn't hear that Talk was pressed at the computer while it listened.
+    await sleep(500)
+    await press()
+    await hold(B, heldB, { feed: true, asks: true })
+    await sleep(300)
+    await again()
+    ok(await A.state() === 'listening' && await mics(B) === 1, 'the phone out of touch as Talk is pressed at the computer: both listen', [await A.state(), await mics(B)])
+    const c1 = chiefGot().length, b1 = aloud(B).length
+    await both('tell the payments agent to look at the header')
+    await B.talk.tap()
+    ok(!!(await until(async () => /started talking somewhere else/.test(await says(B)), 9000, 50)) && await mics(B) === 0, 'let go there: the phone says Talk is somewhere else now', [await says(B), await mics(B)])
+    await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2000)
+    ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended' && await mics(A) === 1, 'it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
+    await hold(B, heldB)
+
+    // Out of touch for a moment, and it still has Talk: it goes on, and what's said meanwhile goes once it's back.
+    await A.is('listening', 9000)
+    const c2 = chiefGot().length
+    road.cut()
+    const x = await A.say('tell the payments agent to run the tests')
+    await sleep(Math.max(0, x.to - await A.now()) + 1500)
+    ok(chiefGot().length === c2, 'the computer\'s page out of touch: nothing has gone yet')
+    road.back()
+    ok(!!(await until(() => chiefGot().length === c2 + 1, 14000, 50)) && await mics(A) === 1, 'back again, it still has Talk: what was said goes, and it goes on listening', [chiefGot().length - c2, await A.state(), await mics(A)])
+    await sleep(1500)
+    ok(chiefGot().length === c2 + 1, 'once')
+    await A.close(); await B.close(); road.close()
   })
   // Tapped on a phone before it has the settings: the computer opens no conversation for it, and nothing keeps listening.
   await part('refused a conversation', async () => {
@@ -1271,8 +1471,14 @@ try {
     const card = () => T.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')
     const c0 = chiefGot().length
     const n0 = asks().length
-    await key('down'); await sleep(80); await key('up')
-    ok(!!(await until(async () => /hold the key while you talk/.test(await card()), 5000, 50)) && await mics() === 0, 'tapped, and its card can\'t be shown there: no microphone, and it says how to ask', [await card(), await mics()])
+    // (However slowly the microphone opens: that its card can't be shown is found before it has, then.)
+    await T.p.evaluate(() => { const g = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (...a) { await new Promise((r) => { setTimeout(r, window.__late || 0) }); return g.apply(this, a) } })
+    for (const late of [700, 0]) {
+      await T.p.evaluate((x) => { window.__late = x }, late)
+      await key('down'); await sleep(80); await key('up')
+      ok(!!(await until(async () => /hold the key while you talk/.test(await card()), 5000, 50)) && await mics() === 0, `tapped, and its card can't be shown there: no microphone, and it says how to ask${late ? ', the microphone slow to open' : ''}`, [await card(), await mics()])
+      if (late) ok(!!(await until(async () => { if (!(await T.p.locator('.talk-card').count())) return true; await T.p.keyboard.press('Escape'); return false }, 6000, 700)), '(closed again)')
+    }
     await T.say('honestly I think we should let the whole Lisbon team go in March'); await sleep(3500)
     ok(chiefGot().length === c0 && asks().length === n0, 'nothing said then goes anywhere', chiefGot().slice(c0))
     await key('down'); await sleep(500)
@@ -1301,17 +1507,17 @@ try {
   // The app's own lines for it (desktop/main.js), with a page, its card's window, and an agent's own window in front.
   await part('the key, from an agent\'s own window', async () => {
     const src = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-    const lines = [/^const oursInFront = .*$/m, /^let talkCard = null$/m, /^const cardOver = .*$/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^    down: \(at, key\) => \{[\s\S]*?^    \},$/m].map((re) => re.exec(src)?.[0] || '')
+    const lines = [/^const oursInFront = .*$/m, /^const TALK_STATE = [\s\S]*?(?=^let talkCard)/m, /^let talkCard = null\n[\s\S]*?(?=^ipc\.handle)/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^    down: \(at, key\) => \{[\s\S]*?^    \},$/m].map((re) => re.exec(src)?.[0] || '')
     const { wins, how, Win, screen, onscreen } = cardWindows()
     const main = Object.assign(appWindow(), { webContents: {} }), agent = appWindow()
     Win.getFocusedWindow = () => [main, agent].find((w) => w.focus) || null
     const on = {}, told = []
     let T = null
     const toTalk = (d) => { told.push(d); return T.p.evaluate((x) => { window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: x })); return true }, d) }
-    const desk = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', '__dirname', 'URL_BASE', 'desktopLog', 'toTalk', 'win', 'pops', 'machineWins', 'app', 'ipc', 'fromApp', 'pages', `let here = false\n${lines.slice(0, 6).join('\n')}\nreturn { ${lines[6]} }`)(
+    const desk = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', '__dirname', 'URL_BASE', 'desktopLog', 'toTalk', 'win', 'pops', 'machineWins', 'app', 'ipc', 'fromApp', 'pages', 'fs', 'float', `let here = false\n${lines.slice(0, 6).join('\n')}\nreturn { ${lines[6]} }`)(
       Win, (await import('../../desktop/talkcard.js')).default.makeTalkCard, screen, onscreen, path, ROOT, 'http://x', () => {}, toTalk, main, new Map([['w1', agent]]), new Map(),
-      { on: (ev, f) => { on[ev] = f } }, { handle: (ch, f) => { on[ch] = f } }, () => true, () => false)
-    how.draws = (w) => on['bridge:talk-card']({ sender: w.webContents }, { height: 60 })
+      { on: (ev, f) => { on[ev] = f }, getPath: () => '/x' }, { handle: (ch, f) => { on[ch] = f } }, () => true, () => false, NO_FILES, null)
+    how.draws = (w) => on['bridge:talk-card']({ sender: w.webContents }, { size: [324, 84], low: false })
     const focus = async (w) => { main.focus = w === main; agent.focus = w === agent; on['browser-window-blur'](); on['browser-window-focus'](); await sleep(400) }
     const hidden = (is) => T.p.evaluate((x) => { for (const [k, v] of [['hidden', x], ['visibilityState', x ? 'hidden' : 'visible']]) Object.defineProperty(document, k, { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }, is)
     T = await open({ name: 'the key, from an agent\'s own window', also: async (ctx) => {
@@ -1345,27 +1551,267 @@ try {
     ok(small && away && back && covered && !up() && await mics() === 1, 'and with the main window minimised, hidden with ⌘H, or covered or on another Space; gone when it\'s back', { small, away, back, covered, now: up() })
     await T.close()
   })
+  // The card in Bridge AI's window: one line and whole, pinned or not, where it was put, the next time too.
+  await part('the card in the window', async () => {
+    const T = await open({ name: 'the card in the window', scale: 2 })
+    const card = T.p.locator('.talk-card')
+    const press = (n) => card.getByRole('button', { name: n, exact: true }).first().click()
+    const box = () => card.boundingBox()
+    const small = async () => (await box())?.height < 50
+    const away = () => T.p.mouse.move(900, 400)
+    const mics = () => T.p.evaluate(() => window.__talk.micsOn())
+    // How often the shape is drawn, in a moment.
+    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(Math.round(n / 3)) }, x) }), ms)
+    ok(await T.tap(), 'a conversation, open')
+    const at = await box()
+    ok(at.width === 300 && Math.round(1440 - at.x - at.width) === 16, 'at the top right, as wide as the meetings card', at)
+    ok(await drawn() > 10, 'listening: its shape moves', await drawn())
+    const less = await T.p.evaluate(() => { const c = document.querySelector('.talk-card'); return { controls: [...c.querySelectorAll('button')].filter((x) => !x.getAttribute('aria-label') && !x.innerText.trim()).length, hidden: c.querySelector('.tkf-shape').getAttribute('aria-hidden'), live: c.querySelector('.tk-state').getAttribute('role') } })
+    ok(!less.controls && less.hidden === 'true' && less.live === 'status', 'to a screen reader: every button has a name, and the state is said as it changes', less)
+    await press('Minimize'); await sleep(200)
+    ok(await small() && /Listening/.test(await card.innerText()) && await mics() === 1 && await T.state() === 'listening', 'Minimize: one line that says it listens, and it goes on', [await box(), await card.innerText(), await mics()])
+    await away(); await sleep(700)
+    await press('Mute'); ok(!!(await T.is('muted', 2000)), 'Mute from the one line'); await away(); await sleep(700); await press('Unmute'); await T.is('listening', 2000)
+    await away(); await sleep(900)
+    ok(await small(), 'and it\'s one line again')
+    await card.locator('.talk-title').hover(); await sleep(200); const opened = !(await small()); await away(); await sleep(900)
+    ok(opened && await small(), 'open while you point at it')
+    await warm()
+    const a = await T.say("what's blocked?"); await T.sound(true, a.to)
+    ok(await T.state() === 'speaking' && await small() && /Speaking/.test(await card.innerText()), 'it answers aloud all the same, and the line says so', await card.innerText())
+    await T.hush(a.to)
+    // Pinned again by its pin, and off for the ones to come.
+    await card.locator('.talk-title').hover(); await sleep(200); await press('Pin it open'); await away(); await sleep(900)
+    ok(!(await small()), 'pinned: it stays open')
+    await press('Mute'); await T.is('muted', 2000); await sleep(1500)
+    ok(await drawn() === 0, 'muted: its shape is at rest, and nothing is drawn', await drawn()); await press('Unmute'); await T.is('listening', 2000)
+    await T.p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')) }); await sleep(200)
+    ok(await drawn() === 0, 'nor while the window is hidden', await drawn())
+    await T.p.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })
+    await press('Pin it open'); await away(); await sleep(900)
+    const loose = await small()
+    // Dragged low, it opens upward; the next one is there, one line, as it was left.
+    const b0 = await box()
+    await T.p.mouse.move(b0.x + 60, b0.y + 18); await T.p.mouse.down(); await T.p.mouse.move(300, 870, { steps: 8 }); await T.p.mouse.up(); await away(); await sleep(900)
+    const low = await box(); await card.locator('.talk-title').hover(); await sleep(250); const tall = await box()
+    ok(loose && low.y > 780 && Math.abs(low.y + low.height - tall.y - tall.height) < 2 && tall.height > 200 && tall.y > 0, 'dragged low in the window: it opens upward, its line where it was', [loose, low, tall])
+    const barFirst = () => T.p.evaluate(() => document.querySelector('.talk-card .fc-head').getBoundingClientRect().top < document.querySelector('.talk-card .fc-more').getBoundingClientRect().top)
+    const rose = !(await barFirst())
+    await press('Pin it open'); await away(); await sleep(900)
+    ok(rose && await barFirst() && !(await small()), 'pinned there, its bar is at its top'); await press('Pin it open'); await away(); await sleep(900)
+    await press('End'); await until(async () => !(await card.count()), 3000, 50)
+    await away(); await T.tap(); await away(); await sleep(900)
+    const next = await box()
+    ok(Math.abs(next.x - low.x) < 2 && Math.abs(next.y + next.height - low.y - low.height) < 2 && await small(), 'the next one: there, and one line', [low, next])
+    await T.p.setViewportSize({ width: 620, height: 480 }); await sleep(300); await card.locator('.talk-title').hover(); await sleep(250)
+    const tight = await box()
+    ok(tight.x >= 0 && tight.y >= 0 && tight.x + tight.width <= 620 && tight.y + tight.height <= 480, 'in a small window, all of it is there', tight)
+    await press('End')
+    await T.close()
+    // Less motion asked for: each state a still form.
+    const L = await open({ name: 'less motion', also: async () => {} })
+    await L.p.emulateMedia({ reducedMotion: 'reduce' }); await L.tap(); await sleep(500)
+    const count = await L.p.evaluate(() => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true }); setTimeout(() => done(n), 800) }))
+    ok(count === 0, 'less motion asked for: its shape is still', count)
+    await L.p.locator('.talk-card').getByRole('button', { name: 'End', exact: true }).first().click()
+    await L.close()
+  })
+  // Talk pressed in the menu bar: the app's own lines for it (desktop/main.js), with the main window in front, behind
+  // your other windows, minimised, closed or still opening, and everything that can keep it from starting.
+  await part('Talk from the menu bar', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+    const line = (re) => re.exec(src)?.[0] || ''
+    const lines = [/^const toTalk = .*$/m, /^const TALK_STATE = .*$/m, /^let talkCard = null$/m, /^const cardOver = [\s\S]*?(?=^ipc\.handle)/m, /^ipc\.handle\('bridge:talk-card'[\s\S]*?^\}\)$/m, /^const cardMoved = .*$/m, /^for \(const ev of \['browser-window-focus'.*$/m, /^async function mainReady\([\s\S]*?^\}$/m, /^const tellMain = [\s\S]*?^\}$/m].map(line)
+    const talk = line(/^    talk: [\s\S]*?(?=^    shot: )/m)
+    const { makeTalkCard } = (await import('../../desktop/talkcard.js')).default
+    // o: how the main window is (front, small, closed, opening: ms till its page is there, unproven), and what's
+    // wrong (refuse: the microphone; none: no voice; cant: the Chief of Staff; page: anything of the page's).
+    const desk = async (name, o) => {
+      const { wins, how, Win, screen, onscreen } = cardWindows()
+      const on = {}, log = [], notes = []
+      const D = { log, notes, wins, forward: 0, T: null, over: () => (wins.at(-1)?.up ? wins.at(-1).shows : null), pressed: (x) => on['bridge:talk-card']({ sender: wins.at(-1).webContents }, x) }
+      const hide = (is) => D.T?.p.evaluate((x) => { for (const [k, v] of [['hidden', x], ['visibilityState', x ? 'hidden' : 'visible']]) Object.defineProperty(document, k, { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }, is).catch(() => {})
+      const make = () => {
+        const w = appWindow()
+        w.has = false; w.url = 'data:opening'; w.once = w.on = () => {}
+        w.isFocused = () => w.has
+        w.restore = () => { w.small = false; D.forward++ }
+        w.show = () => { w.shown = true; D.forward++; hide(false) }
+        w.focus = () => { w.has = true; on['browser-window-focus']() }
+        w.webContents = { getURL: () => w.url, executeJavaScript: (js) => D.T.p.evaluate(js) }
+        return w
+      }
+      const openPage = async () => {
+        D.T = await open({ name, ...(o.none ? { voice: { none: true } } : {}), also: async (ctx) => {
+          await APP(true)(ctx)
+          await ctx.exposeFunction('deskCard', (x) => on['bridge:talk-card']({ sender: D.win().webContents }, x))
+          await ctx.addInitScript((behind) => { window.bridgeApp.talkCard = (x) => window.deskCard(x); if (behind) for (const [k, v] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, k, { configurable: true, get: () => v }) }, !o.front)
+          if (o.cant) await ctx.route(/\/api\/talk\?/, (r) => r.fulfill({ json: { chief: null, sends: [], cant: o.cant } }))
+          if (o.refuse) await ctx.addInitScript(() => { const k = setInterval(() => { if (window.__talk) { window.__talk.refuse = true; clearInterval(k) } }, 5) })
+          await o.page?.(ctx)
+        } })
+        await D.T.talk.waitFor({ timeout: 15000 })
+      }
+      const createWindow = async ({ quiet = false } = {}) => { const w = make(); w.shown = !quiet; if (!quiet) D.forward++; set(w); await openPage(); w.url = 'http://x/' }
+      const app = new Function('BrowserWindow', 'makeTalkCard', 'screen', 'onscreen', 'path', 'fs', '__dirname', 'URL_BASE', 'desktopLog', 'app', 'ipc', 'fromApp', 'pages', 'BUNDLED', 'proveServer', 'createWindow', 'float', 'forward', 'showMain', 'notifyMenu', `let win = null\n${lines.join('\n')}\nreturn { win: () => win, set: (w) => { win = w }, ${talk} }`)(
+        Win, makeTalkCard, screen, onscreen, path, NO_FILES, ROOT, 'http://x', (l) => log.push(l), { on: (ev, f) => { on[ev] = f }, getPath: () => '/x' }, { handle: (ch, f) => { on[ch] = f } }, () => true,
+        { of: (u) => (u.startsWith('data:') ? null : { kind: 'own' }) }, true, async () => !o.unproven, createWindow, null, () => { D.forward++ }, () => { D.forward++ }, (...x) => notes.push(x))
+      const { set } = app
+      D.win = app.win
+      how.draws = (w) => { if (!o.undrawn) on['bridge:talk-card']({ sender: w.webContents }, { size: [324, 84], low: false }) }
+      if (!o.closed) {
+        const w = make(); set(w); w.has = !!o.front; w.small = !!o.small
+        if (!o.opening) { await openPage(); w.url = 'http://x/'; await sleep(900) }
+      }
+      D.press = () => { const at = Date.now(); const done = Promise.resolve(app.talk()); if (o.opening && !D.T) setTimeout(() => openPage().then(() => { app.win().url = 'http://x/' }), o.opening); return { at, done } }
+      D.mics = () => D.T.p.evaluate(() => window.__talk.micsOn())
+      D.close = async () => { await D.T?.close() }
+      return D
+    }
+    const codes = (D) => D.log.filter((l) => /^Talk from the menu bar: /.test(l))
+    const clean = (l) => l.length > 0 && l.every((x) => /^Talk from the menu bar: [\w ,:'.-]+ \(window \w+, \d+ ms\)\.$/.test(x))
+
+    // Behind your other windows: the card over them, and Bridge AI's window left where it is.
+    let D = await desk('from the menu bar, behind', {})
+    let x = D.press()
+    const first = await until(() => D.over(), 1500, 10)
+    ok(first && Date.now() - x.at < 1000, 'its card is there at once, over the app you\'re in', [first, Date.now() - x.at])
+    ok(!!(await until(() => D.over()?.state === 'listening' && D.over().kind === 'conv', 5000, 25)) && await D.mics() === 1 && await D.T.state() === 'listening' && D.forward === 0, 'it listens, says so, and Bridge AI\'s window isn\'t brought forward', [D.over(), D.forward])
+    await x.done
+    ok(clean(codes(D)) && /: on \(window behind/.test(codes(D)[0]), 'one line in the log, in codes', D.log)
+    await warm(); await sleep(400)
+    const a = await D.T.say("what's blocked?")
+    ok(!!(await D.T.sound(true, a.to)) && !!(await until(() => D.over()?.state === 'speaking' && /Nothing is blocked/.test(D.over().it) && /blocked/.test(D.over().you), 3000, 25)), 'its answer is read aloud, and is on the card with what you said', D.over())
+    await D.T.hush(a.to)
+    // Pressed again, looking for it: it goes on. Minimised, it opens again.
+    D.pressed({ do: 'small' }); await until(() => D.over()?.small, 2000, 25); const small = D.over()?.small
+    x = D.press(); await x.done; await sleep(500)
+    ok(small && D.over()?.kind === 'conv' && !D.over().small && await D.mics() === 1 && D.log.some((l) => /: on already/.test(l)), 'pressed again: it doesn\'t end what\'s going on, and shows it whole', [small, D.over()?.state, D.log])
+    D.pressed({ do: 'mute' })
+    ok(!!(await until(() => D.over()?.state === 'muted' && D.over().muted, 2000, 25)), 'Mute on it', D.over()?.state)
+    D.pressed({ do: 'unmute' }); await until(() => D.over()?.state === 'listening', 2000, 25)
+    // A message about to go, stopped there.
+    const c0 = chiefGot().length
+    await D.T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 8000, 50)
+    const sent = bridge('send', pay, 'Run the refund test')
+    const s1 = await until(() => D.over()?.sends[0], 8000, 25)
+    if (s1) D.pressed({ do: 'stop', id: s1.id })
+    const how = await Promise.race([sent, sleep(9000).then(() => ({ out: 'still held, or sent' }))])
+    ok(!!s1 && /said stop, so it wasn't sent/.test(how.out), 'Stop on it stops a message about to be sent', [s1, how.out])
+    D.pressed({ do: 'end' })
+    ok(!!(await until(() => !D.over(), 3000, 25)) && !!(await until(async () => await D.mics() === 0, 2000, 25)), 'End: over, the card gone and the microphone off', D.over())
+    await D.close()
+
+    // In front: its own card there, and no other.
+    D = await desk('from the menu bar, in front', { front: true })
+    await D.press().done
+    ok(await D.T.is('listening', 5000) && !D.over() && /window front/.test(codes(D)[0]), 'in front: the card in it', [await D.T.state(), D.log])
+    await D.close()
+
+    // Closed, and still opening: the card says so meanwhile, and nothing opens over you.
+    for (const [k, o] of [['closed', { closed: true }], ['still opening', { opening: 2500 }], ['minimised', { small: true }]]) {
+      D = await desk(`from the menu bar, ${k}`, o)
+      x = D.press()
+      const soon = await until(() => D.over(), 1500, 10)
+      const later = o.opening && await until(() => D.over()?.act === 'slow', 4000, 25)
+      ok(soon && (!o.opening || later) && !!(await until(() => D.over()?.state === 'listening', 15000, 25)) && !D.forward, `${k}: the card at once, then listening, its window left as it is`, [soon, later, D.over(), D.forward])
+      await x.done
+      await D.close()
+    }
+
+    // What can keep it from starting: said on the card, with the microphone off, and logged.
+    const NOT = [
+      ['the app isn\'t ready', { unproven: true }, (v) => v.kind === 'app' && v.act === 'unready', /window not ready/],
+      ['no microphone', { refuse: true }, (v) => v.error && v.main === 'app' && /microphone/i.test(v.line), /no microphone/],
+      ['no Chief of Staff', { cant: "Chief of Staff runs on Claude Code, which isn't installed yet." }, (v) => v.error && v.main === 'chat' && /isn't installed yet/.test(v.line), /chief not set up/],
+    ]
+    for (const [k, o, is, code] of NOT) {
+      D = await desk(`from the menu bar, ${k}`, o)
+      x = D.press()
+      ok(!!(await until(() => D.over() && is(D.over()), 6000, 25)), `${k}: the card says so`, D.over())
+      await x.done
+      ok(clean(codes(D)) && code.test(codes(D)[0]) && await D.mics() === 0, `${k}: logged, and nothing listens`, D.log)
+      D.pressed({ do: D.over()?.main === 'app' ? 'app' : 'end' })
+      await D.close()
+    }
+    // Not even the card can be drawn: a notification.
+    D = await desk('from the menu bar, no card', { unproven: true, undrawn: true })
+    await D.press().done
+    ok(D.notes.length === 1 && /isn't listening/.test(D.notes[0][1]), 'its card can\'t be shown either: a notification says it', D.notes)
+    await D.close()
+
+    // Nothing to read answers with: said there too, with the voice to download, and the answer to read.
+    D = await desk('from the menu bar, no voice', { none: true })
+    await D.press().done
+    await warm(); await sleep(400)
+    await D.T.say("what's blocked?")
+    ok(!!(await until(() => (D.over()?.offer?.mb > 0 || /no voice to read answers with/.test(D.over()?.notes[0]?.text)) && /Nothing is blocked/.test(D.over().it), 12000, 25)), 'no voice here: the card says so (or offers one), and shows the answer', D.over())
+    await D.close()
+  })
+  // The card itself over other apps: the one in Bridge AI's window (TalkFace.jsx), told what to show.
+  const VIEW = (o) => ({ kind: 'conv', state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', you: '', it: '', notes: [], sends: [], offer: null, refused: null, mute: true, muted: false, held: false, main: '', chat: true, end: true, small: false, pinned: true, ...o })
+  const LONG = 'The quarterly reconciliation of every subsidiary ledger across all regions'
   await part('the card over other apps', async () => {
     for (const [name, o] of [['light', {}], ['dark', { mode: 'dark' }]]) {
-      const x = await page(b, kit.url, { width: 340, height: 130, ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
+      const x = await page(b, kit.url, { width: 348, height: 620, ...o, before: async (ctx) => { lets(ctx); await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
       await x.p.goto(`${kit.url}/?talkcard=1`)
+      const card = x.p.locator('.talk-card')
       const tell = (s) => x.p.evaluate((c) => { window.bridgeTalkNow = c; window.dispatchEvent(new Event('bridge-talk-now')) }, s)
-      await until(async () => { await tell({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', sends: [] }); return x.p.locator('.mini-talk').isVisible() }, 10000, 200)
+      const did = () => x.p.evaluate(() => window.__did)
+      const press = (n) => card.getByRole('button', { name: n, exact: true }).first().click()
+      const high = async () => Math.round((await card.boundingBox()).height)
+      const you = 'How is everything going with the agents today?'
+      await until(async () => { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: 'Four agents are open.' })); return card.isVisible() }, 10000, 200)
       await x.p.evaluate(() => { document.documentElement.style.setProperty('background', '#7a8a99', 'important') })
+      const fades = () => x.p.evaluate(() => { const e = document.querySelector('.tk-said'), s = getComputedStyle(e); const m = s.maskImage || s.webkitMaskImage; return !m || m === 'none' ? '' : [s.getPropertyValue('--gc-up'), s.getPropertyValue('--gc-down')].map((n, i) => (parseFloat(n) > 0 ? ['above', 'below'][i] : '')).join(' ').trim() })
+      const plain = await fades()
+      // As its words come: the card is as tall all the while, and the newest are in view.
+      const tall = [await high()]
+      const more = 'Payments is working on the refund test. Billing is waiting for a review of its export. The docs site is done. '
+      for (let i = 1; i < 9; i++) { await tell(VIEW({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', you, it: more.repeat(i) })); await sleep(30); tall.push(await high()) }
+      const said = await x.p.evaluate(() => { const e = document.querySelector('.tk-said'); return { more: e.scrollHeight > e.clientHeight, low: e.scrollHeight - e.scrollTop - e.clientHeight } })
+      ok(new Set(tall).size === 1 && said.more && said.low < 3, `${name}: a long answer scrolls inside, and the card keeps its height`, [tall, said])
+      // Where there's more it fades, rather than cutting a line in half. (Not round the keyboard's ring.)
+      const edges = [plain]
+      for (const at of ['end', 'middle', 'start', 'end']) { await x.p.evaluate((a) => { const e = document.querySelector('.tk-said'); e.scrollTop = a === 'start' ? 0 : a === 'end' ? e.scrollHeight : (e.scrollHeight - e.clientHeight) / 2 }, at); await sleep(120); edges.push(await fades()) }
+      ok(edges.join('|') === '|above|above below|below|above', `${name}: a long answer fades where there's more, above or below, and a short one doesn't`, edges)
       await shot(x.p, `${tag}talk-card-over-${name}`)
-      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
-      await tell({ state: 'paused', label: 'Paused', line: 'Zoom is using a microphone, as on a call, so it isn\'t listening or reading aloud.', anyway: true, sends: [] })
-      ok(await x.p.locator('button', { hasText: 'Talk Anyway' }).isVisible(), `over other apps, on a call, ${name}: Talk Anyway`)
-      await shot(x.p, `${tag}talk-card-over-call-${name}`)
-      await tell({ state: 'listening', label: 'Still talking?', line: 'Say "yes" or tap to go on, or the microphone turns off.', keep: true, sends: [] })
-      await shot(x.p, `${tag}talk-card-over-still-${name}`)
-      await x.p.getByRole('button', { name: 'Keep going' }).click()
-      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
-      await x.p.getByRole('button', { name: 'Stop' }).click(); await x.p.getByRole('button', { name: 'End' }).click()
-      const did = await x.p.evaluate(() => window.__did)
-      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      ok(did.some((d) => d.do === 'stop' && d.id === 's1') && did.some((d) => d.do === 'stay') && did.some((d) => d.do === 'end') && did.some((d) => d.height > 90) && wide, `the card, ${name}: Stop, End, Keep going, its height told, a long name inside it`, did)
+      // Minimize: one line, which says it's on, with Mute and End, and is told its size.
+      await press('Minimize')
+      await until(async () => (await did()).some((d) => d.do === 'small'), 2000, 25)
+      await tell(VIEW({ small: true })); await x.p.mouse.move(340, 610); await sleep(100)
+      const one = await high()
+      const seen = async (n) => card.getByRole('button', { name: n, exact: true }).isVisible()
+      ok(one < 50 && /Listening/.test(await card.innerText()) && await seen('Mute') && await seen('End') && await seen('Show more') && await card.locator('.tkf-shape').count() === 1 && (await did()).filter((d) => d.size).at(-1).size[1] === one + 24, `${name}: Minimize makes it one line that says it listens, with Mute and End`, [one, await card.innerText(), (await did()).at(-1)])
+      await shot(x.p, `${tag}talk-card-over-slim-${name}`)
+      // It opens while it's pointed at, and closes after.
+      await card.locator('.talk-title').hover(); const opened = await until(async () => await high() > 200, 2000, 25)
+      await x.p.mouse.move(340, 610); const shut = await until(async () => await high() === one, 2500, 25)
+      ok(opened && shut, `${name}: it opens while you point at it, and closes after`, [opened, shut])
+      // What waits for you shows under the line all the same.
+      await tell(VIEW({ small: true, line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', to: LONG, brief: 'Reconcile the March ledgers and say what does not add up' }] }))
       await shot(x.p, `${tag}talk-card-over-send-${name}`)
+      await press('Stop'); await x.p.mouse.move(340, 610); await sleep(700)
+      await tell(VIEW({ small: true, label: 'Still talking?', line: 'Say "yes" or tap to go on, or the microphone turns off.', main: 'keep' }))
+      await sleep(700); await shot(x.p, `${tag}talk-card-over-still-${name}`)
+      const keep = card.getByRole('button', { name: 'Keep going', exact: true })
+      const k0 = await keep.boundingBox(); await keep.hover(); const grown = await until(async () => await high() > 200, 2000, 25); const k1 = await keep.boundingBox()
+      ok(grown && await keep.count() === 1 && Math.abs(k1.y - k0.y) < 2 && Math.abs(k1.x - k0.x) < 2, `${name}: what it asks stays under the pointer as the card opens`, [k0, k1])
+      await press('Keep going')
+      await tell(VIEW({ state: 'paused', label: 'Paused', line: 'Zoom is using a microphone, as on a call, so it isn\'t listening or reading aloud.', main: 'anyway', held: true }))
+      ok(await card.locator('button', { hasText: 'Talk Anyway' }).isVisible(), `over other apps, on a call, ${name}: Talk Anyway`)
+      await sleep(700); await shot(x.p, `${tag}talk-card-over-call-${name}`)
+      // No voice yet: the download, a sample and the basic voice, each on one line.
+      await tell(VIEW({ you, it: 'Four agents are open.', offer: { id: 'voice', mb: 145, name: 'clara', downloading: null, error: null, plain: true } }))
+      const offers = await card.locator('.talk-voice-acts > *').evaluateAll((l) => l.map((e) => [e.innerText.trim(), Math.round(e.getBoundingClientRect().height)]))
+      ok(offers.length === 3 && offers.every(([, h]) => h < 34), `${name}: no voice yet: Download, Hear it and the basic voice, each on one line`, offers)
+      await tell(VIEW({ state: 'lost', label: 'Not listening', kind: 'one', error: true, main: 'app', line: 'Bridge AI can\'t use the microphone yet, so it isn\'t listening.' }))
+      await press('Open Bridge AI')
+      await tell(VIEW({})); await press('Mute'); await press('End')
+      const all = await did()
+      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.talk-card *')].every((e) => e.getBoundingClientRect().right <= document.querySelector('.talk-card').getBoundingClientRect().right + 1))
+      ok(all.some((d) => d.do === 'stop' && d.id === 's1') && ['small', 'stay', 'app', 'mute', 'end'].every((k) => all.some((d) => d.do === k)) && wide, `the card, ${name}: each button says what was pressed, and a long name stays inside it`, all.filter((d) => d.do))
+      ok(real(x.errors).length === 0, `the card, ${name}: no page errors`, x.errors)
       await x.ctx.close()
     }
   })
@@ -1540,7 +1986,7 @@ try {
     // (Over another app, its small card says the same, with the same button.)
     const small = await A.p.evaluate(() => window.__cards.at(-1))
     await A.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'stay' } })))
-    ok(small?.anyway === true && /Chrome is using a microphone/.test(small.line) && !!(await A.is('listening', 4000)), 'and Talk Anyway on the card over other apps goes on', [small, await A.state()])
+    ok(small?.main === 'anyway' && /Chrome is using a microphone/.test(small.line) && !!(await A.is('listening', 4000)), 'and Talk Anyway on the card over other apps goes on', [small, await A.state()])
     onCall(); await A.is('listening', 6000)
     await A.close()
   })
@@ -1652,9 +2098,11 @@ try {
       const put = (x) => { c.fillStyle = x; c.fillRect(0, 0, 1, 1) }
       const lum = (p) => { const [r, g, b] = p.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
       const on = (list, ink) => { put('#fff'); list.forEach(put); const back = lum(px()); put(ink); const front = lum(px()); return Math.round((Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05) * 10) / 10 }
+      const icon = on(layers, getComputedStyle(el.querySelector('svg')).color)
+      if (!el.matches('button')) return { icon, dot: icon } // (the card's shape)
       const dot = Object.assign(document.createElement('span'), { className: 'talk-lost' })
       el.append(dot)
-      const out = { icon: on(layers, getComputedStyle(el.querySelector('svg')).color), dot: on(layers, getComputedStyle(dot).backgroundColor) }
+      const out = { icon, dot: on(layers, getComputedStyle(dot).backgroundColor) }
       dot.remove()
       return out
     }
@@ -1677,6 +2125,7 @@ try {
     await T.p.mouse.move(600, 500)
     await T.tap()
     await looks(T, T.talk, 'on')
+    await looks(T, T.p.locator('.talk-card .tkf-shape'), 'the card\'s shape')
     await T.close()
     const P = await open({ name: 'every theme, on a phone', phone: true })
     await P.talk.waitFor({ timeout: 15000 })
@@ -1825,7 +2274,7 @@ try {
     await card.getByRole('button', { name: 'Mute', exact: true }).click()
     await T.is('muted')
     await pic('5-muted')
-    await card.getByRole('button', { name: 'Unmute', exact: true }).click()
+    await card.getByRole('button', { name: 'Unmute', exact: true }).first().click()
     await T.p.evaluate(() => window.__talk.end())
     await T.is('lost')
     await pic('6-lost')

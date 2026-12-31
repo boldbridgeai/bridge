@@ -111,7 +111,9 @@ try {
   const g = await fleet()
   ok(!g.agents.some((a) => a.paneId === C) && !g.tabs.some((t) => t.tabId === tabOf[C]) && g.tabs.some((t) => t.tabId === tabOf[S] && t.panes.length), 'the closed one isn\'t; the terminal is', g.agents.map((a) => a.paneId))
   ok((await kit.api('/archive')).items.some((x) => x.sessionId === wasSession[C]), 'and its conversation is in Closed agents')
-  ok(await until(async () => (await mine(A)).includes('sent while away'), 25000, 250) && await until(async () => (await mine(B)).includes('now, while away'), 25000, 250), 'what was sent meanwhile went in', await (async () => { const f = await fleet(); return { a: await mine(A), b: await mine(B), queue: f.queue, agents: f.agents.map((x) => [x.paneId, x.status, !!x.reopening, x.cantReopen || null]) } })())
+  // (Its Chat has it 20 s after it went in, from its terminal: this stand-in's log gets none. It goes in a few
+  // seconds after its agent's back, a second later for one that never shows what's typed.)
+  ok(await until(async () => (await mine(A)).includes('sent while away'), 35000, 250) && await until(async () => (await mine(B)).includes('now, while away'), 25000, 250), 'what was sent meanwhile went in', await (async () => { const f = await fleet(); return { a: await mine(A), b: await mine(B), queue: f.queue, agents: f.agents.map((x) => [x.paneId, x.status, !!x.reopening, x.cantReopen || null]) } })())
   await sleep(2500)
   ok((await mine(A)).filter((t) => t === 'sent while away').length === 1 && same([(await mine(A))[0], (await mine(B))[0]], ['busy 1 1', 'remember beta']), 'once, in the conversation it was in', [await mine(A), await mine(B)])
   ok(same((await layout(p)).tabs, was.tabs.filter((x) => x !== C)) && (await layout(p)).active === was.active && (await note(p, A).count()) === 0, 'the window as it was, with nothing left saying it\'s reopening', await layout(p))
@@ -157,7 +159,7 @@ try {
   ok(kept0.every((r) => r.queued) && same(await layout(p), before), 'messages are held, and the window keeps its tabs', kept0)
   slow({})
   ok((await Promise.all([A, B, M, H1, H2].map((id) => back(id)))).every(Boolean) && (await fleet()).agents.length === agentsWas, 'then each is back, and no more than there were')
-  ok(await until(async () => (await mine(A)).filter((t) => t === 'after the host').length === 1 && /typed to mu/.test(noted('mine-got.log').slice(gotWas.length)), 25000, 250), 'and what was held went in', { a: await mine(A), mu: noted('mine-got.log').slice(gotWas.length) })
+  ok(await until(async () => (await mine(A)).filter((t) => t === 'after the host').length === 1 && /typed to mu/.test(noted('mine-got.log').slice(gotWas.length)), 35000, 250), 'and what was held went in', { a: await mine(A), mu: noted('mine-got.log').slice(gotWas.length) })
   for (const id of [H1, H2]) await kit.api(`/tabs/${enc((await fleet()).tabs.find((t) => t.panes.some((x) => x.paneId === id)).tabId)}/close`, {})
 
   // ---------- one that can't be reopened ----------

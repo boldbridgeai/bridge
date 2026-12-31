@@ -10,8 +10,10 @@ import { t } from './i18n/index.js'
 // somewhere else shows by itself).
 const shared = { data: null, error: null, subs: new Set(), wants: 0, timer: null, pending: null, freshAt: 0 }
 const tell = () => { for (const f of shared.subs) f({ data: shared.data, error: shared.error }) }
-export function loadAgents({ fresh = false } = {}) {
-  if (shared.pending && !fresh) return shared.pending
+// (anew: after something was set going here. A look already on its way was before it, and would show the
+// row as it was, with nothing under way to look again for.)
+export function loadAgents({ fresh = false, anew = false } = {}) {
+  if (shared.pending && !fresh && !anew) return shared.pending
   if (fresh) shared.freshAt = Date.now()
   const p = api(`/setup/agents${fresh ? '?fresh=1' : ''}`).then((d) => { if (shared.pending === p) { said(shared.data, d); Object.assign(shared, { data: d, error: null }); tell() } return d },
     (e) => { if (shared.pending === p) { shared.error = e; tell() } throw e }).finally(() => { if (shared.pending === p) shared.pending = null })
@@ -38,8 +40,8 @@ function tick() {
 // Ready to work: here, with nothing left to do that Bridge AI knows of (one whose sign-in can't be
 // told from here counts, as it always has).
 export const isReady = (a) => !!a?.installed && a.signedIn !== false && !a.job
-export const startSetup = async (kinds) => { await api('/setup/agents', { method: 'POST', body: { kinds } }); await loadAgents().catch(() => {}) }
-export const cancelSetup = async (kind) => { await api(`/setup/agents/${encodeURIComponent(kind)}`, { method: 'DELETE' }); await loadAgents().catch(() => {}) }
+export const startSetup = async (kinds) => { await api('/setup/agents', { method: 'POST', body: { kinds } }); await loadAgents({ anew: true }).catch(() => {}) }
+export const cancelSetup = async (kind) => { await api(`/setup/agents/${encodeURIComponent(kind)}`, { method: 'DELETE' }); await loadAgents({ anew: true }).catch(() => {}) }
 
 // Who makes it, where its name could be someone else's (server/agents.js madeBy).
 export const maker = (m) => (!m ? null : !m.not ? t('Made by {name}', { name: m.name }) : m.name ? t('Made by {name}, not {other}', { name: m.name, other: m.not })

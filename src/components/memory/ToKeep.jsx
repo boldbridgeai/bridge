@@ -4,17 +4,21 @@ import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { OpenInAppButton } from '../OpenInApp.jsx'
 import { t } from '../../i18n/index.js'
+import { did } from '../../undo.js'
 import { SettleAll, askedToGo } from '../bots/SettleAll.jsx'
+import { leftAsIs } from '../trash/kept.js'
 import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff, useDone } from './notes.jsx'
 
 // To Keep (BR-299, BR-301): everything proposed to memory and waiting for you, by project or helper
 // role, then by where it came from ("Weekly sync, 14 Dec: 4"): a meeting's decisions and owners, an
 // agent's or a helper's proposals, the nightly tidy's, your vault's edits, a bot's memory and the
 // Chief's playbook changes. Each says what it is, where from and why, what looks wrong about it in
-// words, and Keep, Edit (then Keep) or Drop; a group of two or more from one place has Keep all, with
-// Undo for 10 seconds; what a bot remembers that waits because someone asked to be forgotten has Keep All
-// and Delete All (bots/SettleAll.jsx), in a group for whoever asked. On a phone each is a card across the screen with its project and source on top
-// and large buttons. Kept, a note goes into the project's MEMORY.md at once; nothing counts until it's
+// words, and Keep, Edit (then Keep) or Drop; a group of two or more from one place has Keep all.
+// What's kept is said with Undo (⌘Z too), and what the nightly tidy changed waits in Recently Deleted
+// for 30 days. What a bot remembers that waits because someone asked to be forgotten has Keep All and
+// Delete All (bots/SettleAll.jsx), in a group for whoever asked. On a phone each is a card across the
+// screen with its project and source on top and large buttons. Kept, a note goes into the project's
+// MEMORY.md at once; nothing counts until it's
 // kept. keep: where this screen keeps from ('computer' | 'phone'), or null (a browser tab, which
 // can only look: it says where to keep). A scope may say more for itself (may: the Chief's playbook and
 // a bot's memory, on a server with no app, are kept from its own page), and how many wait beyond the
@@ -36,25 +40,35 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
   const scopes = (data?.scopes || []).filter((s) => !only || s.scope === only)
   const live = (x, s) => !gone[`${s.scope}/${x.id}`]
   const left = scopes.reduce((n, s) => n + s.groups.reduce((m, g) => m + g.items.filter((x) => live(x, s)).length, 0), 0)
-  const after = () => { refresh(); refetch('/memory'); refetch('/memory/projects') }
+  const after = () => { refresh(); refetch('/memory'); refetch('/memory/projects'); refetch('/trash') }
   const act = async (fn) => { setErr(null); try { const r = await fn(); setActed(true); return r } catch (e) { setErr(e.message); return null } finally { after() } }
-  const keepOne = (s, x, edits = null) => act(async () => {
-    await api(`/memory/review/${encodeURIComponent(s.scope)}/${encodeURIComponent(x.id)}/keep`, { method: 'POST', body: edits ? { edits } : {} })
-    setGone((g) => ({ ...g, [`${s.scope}/${x.id}`]: true }))
-    setDone({ text: t('Kept: {title}', { title: x.title || '' }) })
+  // Kept (run), and said here with Undo, for ⌘Z too: they wait again, and a note one of them changed is as
+  // it was. (A bot's memory and the playbook have no way back, and so no Undo.)
+  const kept = (s, items, run, said) => act(async () => {
+    const hide = (on) => setGone((was) => { const n = { ...was }; for (const x of items) { if (on) n[`${s.scope}/${x.id}`] = true; else delete n[`${s.scope}/${x.id}`] } return n })
+    let r = await run()
+    hide(true)
+    const text = said(r)
+    const undo = r?.undo ? did({
+      text,
+      undo: async () => {
+        setDone(null)
+        const got = await api('/memory/review/undo-group', { method: 'POST', body: { undo: r.undo } })
+        hide(false)
+        after()
+        return [items.length === 1 ? t('"{title}" is waiting to be kept again.', { title: items[0].title || '' }) : t('{n} are waiting to be kept again.', { n: items.length - (got?.since?.length || 0) - (got?.there?.length || 0) }), ...leftAsIs(got || {})].join(' ')
+      },
+      redo: async () => { r = await run(); hide(true); after() },
+    }, { quiet: true }) : null
+    setDone({ text, undo, ms: 10_000 })
   })
+  const keepOne = (s, x, edits = null) => kept(s, [x], () => api(`/memory/review/${encodeURIComponent(s.scope)}/${encodeURIComponent(x.id)}/keep`, { method: 'POST', body: edits ? { edits } : {} }), () => t('Kept: {title}', { title: x.title || '' }))
   const dropOne = (s, x) => act(async () => {
     const r = await api(`/memory/review/${encodeURIComponent(s.scope)}/${encodeURIComponent(x.id)}/drop`, { method: 'POST', body: {} })
     setGone((g) => ({ ...g, [`${s.scope}/${x.id}`]: true }))
     setDone({ text: r.kept ? t('Deleted: {title}. It\'s in Recently Deleted.', { title: x.title || '' }) : t('Dropped: {title}. It won\'t be proposed again.', { title: x.title || '' }) })
-    if (r.kept) refetch('/trash')
   })
-  const keepAll = (s, g) => act(async () => {
-    const r = await api('/memory/review/keep-group', { method: 'POST', body: { scope: s.scope, source: g.source, ids: g.items.map((x) => x.id) } })
-    setGone((was) => ({ ...was, ...Object.fromEntries(g.items.map((x) => [`${s.scope}/${x.id}`, true])) }))
-    const undo = r.undo ? async () => { try { await api('/memory/review/undo-group', { method: 'POST', body: { undo: r.undo } }); setGone((was) => { const n = { ...was }; for (const x of g.items) delete n[`${s.scope}/${x.id}`]; return n }) } catch (e) { setErr(e.message) } after() } : null
-    setDone({ text: r.problems?.length ? t('Kept {n}; {m} couldn\'t be: {why}', { n: r.kept, m: r.problems.length, why: r.problems[0] }) : t('Kept all {n}', { n: r.kept }), undo, ms: 10_000 })
-  })
+  const keepAll = (s, g) => kept(s, g.items, () => api('/memory/review/keep-group', { method: 'POST', body: { scope: s.scope, source: g.source, ids: g.items.map((x) => x.id) } }), (r) => (r.problems?.length ? t('Kept {n}; {m} couldn\'t be: {why}', { n: r.kept, m: r.problems.length, why: r.problems[0] }) : t('Kept all {n}', { n: r.kept })))
   const phone = keep === 'phone'
   const shownOf = (s, items) => (!many && isMany(s, items) ? items.filter((x) => x.by === 'chief') : items)
   const canOf = (s) => keep || (s.may ? 'computer' : null)

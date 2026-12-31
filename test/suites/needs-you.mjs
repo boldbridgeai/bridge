@@ -18,7 +18,8 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST, openNeeds, press } from '../lib/harness.mjs'
+import { pathToFileURL } from 'node:url'
+import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST, ROOT, openNeeds, press } from '../lib/harness.mjs'
 
 const { ok, done } = checks('needs-you')
 
@@ -133,6 +134,12 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const steps = Array.from({ length: 12 }, (_, i) => `  echo step ${i + 1}`)
   const command = (first) => panel(['Bash command', '', `  ${first}`, ...steps, ''], 'Do you want to proceed?')
   const edit = (rows) => panel(['Edit file', 'src/pay.js', '╌'.repeat(78), ...rows, '╌'.repeat(78)], 'Do you want to make this edit to pay.js?')
+  // A notification's button for an answer that begins with No and goes ahead has all of its words.
+  const button = (label) => notify.question(panel(['Bash command', '', '  npm test', ''], 'Do you want to proceed?').replace('No, and tell Claude what to do differently (esc)', label))?.simple?.at(-1)
+  const go = button('No, run it without the sandbox')
+  const not = button('No, and tell Claude what to do differently (esc)')
+  const all = button('No, delete them all instead of asking, then push the branch to main')
+  ok(all?.title?.startsWith('No, delete them all') && !all.no && go?.title === 'No, run it without the sandbox' && !go.no && not?.title === 'No' && not.no === true, 'a No that goes ahead, on a notification: its button says all of it, and isn\'t a plain No', { go, not })
   const pairs = [[command('npm test'), command('npm run deploy')], [edit(['12 -  const rate = 1', '12 +  const rate = 2']), edit(['88 -  if (!admin) return', '88 +  // everyone'])]]
   ok(pairs.every(([x, y]) => notify.question(x).id !== notify.question(y).id && notify.question(x).id === notify.question(x).id), 'two commands that end alike, and two edits of one file, are different questions', pairs.map((p) => p.map((x) => notify.question(x).id)))
   ok(pairs.every(([x, y]) => sameQuestion(parseScreen(x), expectOf(parseScreen(x))) && !sameQuestion(parseScreen(y), expectOf(parseScreen(x)))), 'and an answer given on the agent\'s card is for the one it showed')
@@ -236,7 +243,8 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   let screen = ''
   let typed = 0
   const a = { paneId: 'y1', seq: 1, kind: 'claude', kindLabel: 'Claude Code', title: 'Release', cwd: '/home/me/code/shop', status: 'blocked' }
-  notify.useRuntime({ read: async () => screen, input: async () => { typed++; screen = '' }, fleet: async () => ({ agents: [a] }) })
+  const usual = { read: async () => screen, input: async () => { typed++; screen = '' }, fleet: async () => ({ agents: [a] }) }
+  notify.useRuntime(usual)
   notify.use({ name: 'yes', ready: () => true, send: (n) => { heard.push(n); return {} } })
   // What the inbox has for that screen, what a notification says and which buttons it has, and what
   // comes of a Yes without its words, with others, and with them.
@@ -280,7 +288,122 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(/12 -  const rate = 1\n12 \+  const rate = 2/.test(edit.whole || '') && edit.yes === 'Yes' && edit.buttons === '' && /src\/pay\.js\nOpen to see all of it/.test(edit.body), "an edit: its Yes is under the change itself, so not on the notification, which names the file", edit)
   const plan = await at(panel(['Ready to code?', '', "Here is Claude's plan:", dash, 'Rewrite the importer', dash, ''], 'Would you like to proceed?', 'Yes, and auto-accept edits'))
   ok(plan.yes === 'Yes, and auto-accept edits' && /Rewrite the importer/.test(plan.whole || ''), "a plan's Yes says what it does", plan)
+
+  // The same question, drawn again: blank lines come and go round what it asks, and with no rule over it in
+  // sight the agent's own working line ticks above it. It's the same one, and its answer is taken.
+  const { parseScreen, expectOf, sameQuestion, lets } = await import('../../src/components/questionParse.js')
+  const prompt = (rows, over = ['✻ Working', '', rule]) => [...over, ...rows, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n')
+  const cmd = ['   node tools/tidy.js --all', '   Tidy every bed in the plan']
+  const first = prompt([' Bash command', '', ...cmd, ''])
+  const id = (s) => notify.question(s)?.id
+  const same = (s) => id(s) === id(first) && sameQuestion(parseScreen(s), JSON.parse(JSON.stringify(expectOf(parseScreen(first), [{ keys: ['1'] }]))))
+  const again = { 'more blank lines before the question': prompt([' Bash command', '', ...cmd, '', '', '']), 'blank lines over its heading': prompt(['', '', ' Bash command', '', ...cmd, '']) }
+  for (const [name, s] of Object.entries(again)) ok(same(s) && notify.question(s).whole === notify.question(first).whole, `the same question with ${name} is the same one, its Yes for the same words`, [id(first), id(s), notify.question(s).whole])
+  const tick = (n) => prompt([' Bash command', '', ...cmd, ''], [`✻ Thinking… (${n}s · esc to interrupt)`])
+  ok(id(tick(3)) === id(tick(4)) && notify.question(tick(3)).simple.map((o) => o.title).join() === 'No', "with no rule over it in sight, the agent's own line ticking above it doesn't make it another one (and only its No is taken)", [id(tick(3)), id(tick(4))])
+  // What could make it another command does: a line more, a space more, a blank line within, where it's broken.
+  const others = [['   node tools/tidy.js --all --deep', cmd[1]], ['   node  tools/tidy.js --all', cmd[1]], ['   node tools/tidy.js', '', '   --all', cmd[1]], ['   node tools/tidy.js', '   --all', cmd[1]], [cmd[0], '   rm -r plan', cmd[1]], [cmd[0], '', cmd[1]], [cmd[0], '', '', '', cmd[1]]].map((l) => prompt([' Bash command', '', ...l, '']))
+  ok(new Set([first, ...others].map(id)).size === others.length + 1 && others.every((s) => !same(s)), 'and any other text in the command is another question, a space or a blank line within it too', others.map(id))
+  // Blank room is only left out where the line beside it is the agent's own. Codex ends with the command, and
+  // Antigravity CLI begins with it: there, one blank line and several are two commands, wherever they are in it.
+  const oneYes = (s) => JSON.parse(JSON.stringify(expectOf(parseScreen(s), [{ keys: ['1'] }])))
+  const agyAsks = (rows) => ['● Bash(x) (ctrl+o to expand)', '', 'Command', '─'.repeat(72), '', ...rows, '', 'Do you want to proceed?', '> 1. Yes', '  2. Yes, and always', '  3. No'].join('\r\n')
+  const doc = ['cat > a.py <<E', 'one', 'two', 'E']
+  const roomy = (at, n) => doc.flatMap((l, i) => ['  ' + l, ...Array(i === at ? n : i < doc.length - 1 ? 1 : 0).fill('')])
+  for (const [who, draw] of Object.entries({ Codex: (r) => codex(r.map((l) => l.trim())), 'Antigravity CLI': agyAsks })) {
+    const pairs = [0, 1, 2].map((at) => [draw(roomy(at, 1)), draw(roomy(at, 4))])
+    const took = pairs.map(([x, y]) => [id(x) === id(y), sameQuestion(parseScreen(y), oneYes(x)), notify.question(x)?.may, notify.question(x)?.simple?.length])
+    ok(took.every(([i, c, may, n]) => !i && !c && may && n === 2), `${who}: one blank line and four, inside its command, are two questions, wherever they are`, took)
+    ok(id(draw(roomy(-1, 1))) === id(draw([...roomy(-1, 1), '', '', ''])), `${who}: and blank lines after it are still nobody's`, [draw(roomy(-1, 1))].map(id))
+    // A notification's Yes goes by the question alone: none is typed at the other one.
+    let hit = 0
+    const why = []
+    for (const [x, y] of pairs) {
+      notify.useRuntime({ read: async () => y, input: async () => { hit++ }, fleet: async () => ({ agents: [a] }) })
+      why.push((await notify.pick('y1', { seq: 1, qid: id(x), n: notify.question(x).simple[0].n }, { all: true })).why)
+    }
+    ok(why.join() === 'changed,changed,changed' && hit === 0, `${who}: a notification's Yes for the one isn't typed at the other`, { why, hit })
+  }
+  notify.useRuntime(usual)
+  // A choice's words count as they are, on a line that looks like an agent at work too.
+  const choose = (line) => ['✻ hi', '', rule, ' Deploy', '', line, '', ' Where to?', ' ❯ 1. staging', '   2. production', ''].join('\r\n')
+  for (const [x, y] of [['✻ Delete the backups of staging… first', '✻ Delete the backups of production… first'], ['⠿ target db-prod-1 in 30s', '⠿ target db-prod-2 in 30s']].map((p) => p.map(choose))) {
+    ok(notify.question(x).simple?.length === 2 && id(x) !== id(y) && !sameQuestion(parseScreen(y), oneYes(x)), 'a choice that differs only on a line that looks like an agent at work is another one', [notify.question(x), id(y)])
+  }
+  // A command that begins with an empty line of its own, all of it there: its Yes, under all of it.
+  const led = await at(prompt([' Bash command', '', '', ...cmd, '']))
+  const ledFaint = await at(prompt([' Bash command', '', '', cmd[0], '   \x1b[2mTidy every bed in the plan\x1b[22m', '']))
+  ok([led, ledFaint].every((r) => r.whole === 'node tools/tidy.js --all\nTidy every bed in the plan' && r.yes === 'Yes'), 'a command that begins with an empty line has its Yes, under all of it', [led, ledFaint])
+  const apart = notify.question(prompt([' Bash command', '', '   npm test', ...Array(9).fill(''), '   rm -rf build', '   Run the tests', '']))
+  ok(/^npm test\n{10}rm -rf build/.test(apart.whole), 'a command after many blank lines is in what its Yes needs on show', apart.whole)
+
+  // Only the description read, and not the command: never a Yes, here or in Chat, and it says to open it.
+  const bare = { 'its place blank': [' Bash command', '', '', '   Tidy every bed in the plan', ''], 'its place spaces': [' Bash command', '', '   ', '   Tidy every bed in the plan', ''], 'nothing but the faint line under it': [' Bash command', '', '   \x1b[2mTidy every bed in the plan\x1b[22m', ''] }
+  for (const [name, rows] of Object.entries(bare)) {
+    const s = prompt(rows)
+    const r = await at(s)
+    const q = parseScreen(s)
+    ok(r.type === 'permission' && !r.whole && !r.yes && r.no && r.buttons === '' && r.typed === 0 && /Open to see all of it/.test(r.body) && !/Tidy every bed/.test(r.body) && lets(q) && !q.shows?.all, `a command that isn't on the screen, only what it's for (${name}): no Yes, only No, and it says to open it`, r)
+  }
+  const faint = await at(prompt([' Bash command', '', cmd[0], '   \x1b[2mTidy every bed in the plan\x1b[22m', '']))
+  ok(faint.whole === 'node tools/tidy.js --all\nTidy every bed in the plan' && faint.yes === 'Yes', 'with the command there, its faint description is only that', faint)
+
+  // Read just as its agent draws it again: looked at once more before an answer is turned down. Nothing is
+  // typed but where a look has the very question, and the very words.
+  const waited = async (seqs, ...looks) => {
+    const q = notify.question(first)
+    const left = [...looks], waits = [...seqs]
+    const was = typed
+    notify.useRuntime({ read: async () => (typed > was ? '' : left.length > 1 ? left.shift() : left[0]), input: async () => { typed++ }, fleet: async () => ({ agents: [{ ...a, ...(waits.length > 1 ? waits.shift() : waits[0]) }] }) })
+    const r = await notify.pick('y1', { seq: 1, qid: q.id, n: '1', shown: q.whole })
+    return { ok: r.ok, why: r.why, typed: typed - was }
+  }
+  const during = (...looks) => waited([{}], ...looks)
+  const half = first.split('\r\n').slice(0, 5).join('\r\n')
+  const kept = [await during(half, first), await during(others[0], first)]
+  ok(kept.every((r) => r.ok === true && r.typed === 1), 'read while it was being drawn again, the same question still takes its answer, once', kept)
+  const went = [await during(half), await during(others[0]), await during(others[0], others[1])]
+  ok(went.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'and one that really is another takes none', went)
+  const later = [await waited([{}, { seq: 3 }], half, first), await waited([{}, { status: 'working' }], half, first)]
+  ok(later.every((r) => r.ok === false && r.why === 'changed' && r.typed === 0), 'nor the very same question asked again in a new wait by the second look, or one it no longer waits on', later)
+
+  // A list that couldn't be made says so: what isn't in it isn't taken for answered.
+  {
+    let down = false, many = 1, back = false
+    const w = ny.make({ rt: { read: async () => first, fleet: async () => ({ agents: [a] }) }, fleet: async () => (down ? { down: true, agents: [] } : { agents: Array.from({ length: many }, (_, i) => ({ ...a, paneId: `m${i}`, seq: 1, ...(back && !i ? { status: 'working', reopening: true } : {}) })) }) })
+    const look = async () => { w.forget(); const x = await w.look?.(); return [x?.items.length, x?.unsure] }
+    const all = [await look()]
+    down = true; all.push(await look())
+    down = false; many = 61; all.push(await look())
+    many = 2; back = true; all.push(await look())
+    back = false; all.push(await look())
+    ok(JSON.stringify(all) === '[[1,false],[0,true],[60,true],[1,true],[2,false]]', "with herdr not answering, more waiting than the list has room for, or an agent still coming back, the list says it isn't sure of what it leaves out", all)
+  }
   notify.useRuntime(null)
+}
+
+// ---------- the desktop app's notification, once it's answered (no server) ----------
+// desktop/main.js, with stand-ins for Electron's notifications and the server's question.
+{
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  const code = main.slice(main.indexOf('const seen = new Map() // paneId'), main.indexOf('async function watchFleet()'))
+  const log = []
+  let slow = 1
+  class Note { constructor(o) { this.o = o; this.h = {} } on(k, f) { this.h[k] = f } show() { log.push(`show ${this.o.title}`) } close() { log.push(`close ${this.o.title}`); this.h.close?.() } }
+  const env = { Notification: Note, fetch: async (u) => { await new Promise((r) => setTimeout(r, slow)); return { json: async () => (/question$/.test(u) ? { text: 'Proceed?' } : {}) } }, rootImport: async () => ({ agentName: (a) => a.title }), path, URL_BASE: 'http://x', win: null, tellMain: async () => {}, menuBar: null }
+  const onFleet = new Function(...Object.keys(env), `${code}\nreturn onFleet`)(...Object.values(env))
+  const at = async (status, seq, wait = 40, session = 's') => { onFleet({ session, agents: status ? [{ paneId: 'p1', status, seq, title: 'Release', workspace: 'shop' }] : [] }); await new Promise((r) => setTimeout(r, wait)); return log.splice(0).join() }
+  await at('working', 1)
+  const asked = await at('blocked', 2), answered = await at('working', 3)
+  slow = 60
+  await at('blocked', 4, 5)
+  const late = await at('working', 5, 200)
+  slow = 1
+  const done = [await at('done', 6), await at('done', 6)]
+  await at('blocked', 7)
+  const other = await at(null, 0, 40, 't')
+  ok(asked === 'show Release needs you' && answered === 'close Release needs you' && late === '', "answered, wherever, the desktop app's notification that it needs you goes, and one answered while its question was read is never shown", { asked, answered, late })
+  ok(done.join() === 'show Finished,' && other === '', 'one that it finished stays, and so does one of another herdr session, not in view', { done, other })
 }
 
 // ---------- a cloud agent's Allow and its plan (no server) ----------
@@ -322,7 +445,7 @@ const relays = []
 const kits = []
 const kitWith = async (name, rel) => {
   const k = await startKit(`needs-you-${name.toLowerCase()}`, {
-    env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500' } },
+    env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'says-changed.mjs')).href}`, BRIDGE_TEST_SAYS: path.join(data, 'says-changed') } },
   })
   kits.push(k)
   k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -396,10 +519,15 @@ try {
     const { parseScreen, expectOf } = await import('../../src/components/questionParse.js')
     const at = `/${encodeURIComponent(next.paneId)}`
     const press = { steps: [{ keys: ['1'] }], expect: expectOf(parseScreen((await a.api(`/agents${at}/screen?lines=60`)).ansi), []) }
+    // (The top bar looks each second, and what an agent asks is kept a few.)
+    await until(async () => (await a.api('/needs-you')).items.some((i) => i.paneId === next.paneId && /npm run deploy/.test(i.whole)), 10000, 100)
     const one1 = await a.api(`/panes${at}/input`, press)
     await until(async () => /npm run lint/.test((await a.api(`/agents${at}/screen?lines=60`)).ansi), 5000, 50)
+    const told = Date.now()
     const two2 = await a.api(`/panes${at}/input`, press)
     ok(one1.ok === true && two2.changed === true && typed() === 'npm test,npm run deploy', 'nor from the agent\'s own card', { one1, two2, typed: typed() })
+    const third = await until(async () => (await a.api('/needs-you')).items.find((i) => i.paneId === next.paneId && /npm run lint/.test(i.whole)), 10000, 100)
+    ok(third?.seq === first.seq && Date.now() - told < 3500, 'answered on its own card, the next one is in the inbox in a moment', { ms: Date.now() - told, third: third?.whole })
     const tab = (await a.api('/fleet')).tabs.find((t) => t.panes.some((x) => x.paneId === next.paneId)).tabId
     await a.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
     await until(async () => !(await a.api('/needs-you')).items.some((i) => i.paneId === next.paneId), 10000, 200)
@@ -415,12 +543,63 @@ try {
   }, 40000, 500)
   const migrate = there?.items.find((i) => i.paneId === two.paneId && i.machine === desk.id)
   ok(migrate?.device === 'Desk' && migrate.online && migrate.whole === 'npm run migrate\nRun what it asked for' && migrate.agent.project === 'api-server', "Studio's inbox lists what waits on Desk, with the device and the project", migrate)
-  ok(there?.devices.map((d) => d.name).join() === 'Studio,Desk', 'and says which devices it heard from', there?.devices)
+  ok(there?.devices.map((d) => `${d.name} ${d.unsure}`).join() === 'Studio false,Desk false', 'and says which devices it heard from, and that each could say all that waits there', there?.devices)
   // Answered on Desk, through Studio (the inbox's way: /m/<id>/ reaches that device).
   const through = await fetch(`${a.url}/m/${desk.id}/api/needs-you/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paneId: migrate.paneId, seq: migrate.seq, qid: migrate.qid, n: '1', shown: migrate.whole }) }).then((r) => r.json())
   ok(through.ok === true && answers(c).some((x) => x.command === 'npm run migrate' && x.key === '1'), "answered from Studio, it's typed on Desk", { through, typed: answers(c) })
   const fresh = await a.api(`/needs-you?fresh=${desk.id}`)
   ok(!fresh.items.some((i) => i.paneId === migrate.paneId && i.type === 'permission'), 'and asking Studio for Desk\'s news again shows it answered at once', fresh.items.map((i) => `${i.device} ${i.type} ${i.paneId}`))
+  ok(fresh.fresh === true && (await a.api('/needs-you')).fresh === undefined, "and says it's heard from Desk since", fresh.fresh)
+
+  // ---------- told at once ----------
+  // With no window open anywhere: what starts and stops waiting on Desk is known on Studio in moments, not at
+  // its next look (every 15 s), answered in the agent's own terminal there too; and the desktop app on
+  // Studio is told, for its icon.
+  {
+    const stop = new AbortController()
+    let told = 0
+    fetch(`${a.url}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': '3.31.2' }, signal: stop.signal }).then(async (res) => { const dec = new TextDecoder(); for await (const c of res.body) if (/^event: needs$/m.test(dec.decode(c, { stream: true }))) told = Date.now() }).catch(() => {})
+    const known = async (pane) => (await a.api('/machines')).machines.find((m) => m.id === desk.id)?.needs?.some((i) => i.paneId === pane && i.type === 'permission')
+    const took = []
+    for (const what of ['npm run first', 'npm run second', 'npm run third']) {
+      const x = await launch(c, 'told', `ask ${what}`, what)
+      await itemFor(c, x.paneId, (i) => i.qid)
+      const t0 = Date.now()
+      await until(() => known(x.paneId), 20000, 50)
+      const t1 = Date.now()
+      await new Promise((r) => setTimeout(r, 1500))
+      const t2 = Date.now()
+      told = 0
+      await c.api(`/panes/${encodeURIComponent(x.paneId)}/keys`, { keys: ['3'] })
+      await until(async () => !(await known(x.paneId)), 20000, 50)
+      took.push([t1 - t0, Date.now() - t2, !!(await until(() => told, 3000, 50))])
+      const tab = (await c.api('/fleet')).tabs.find((t) => t.panes.some((p) => p.paneId === x.paneId))?.tabId
+      if (tab) await c.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
+    }
+    stop.abort()
+    ok(took.every(([on, off]) => on < 6000 && off < 6000), 'a question on Desk, and its answer in its own terminal there, reach Studio in moments with no window open', took)
+    ok(took.every(([, , t]) => t), "and Studio's desktop app is told each time, for its icon", took)
+    // One that says so without stopping is asked at a pace, slower as it goes on, and its last word still counts.
+    const says = path.join(c.data, 'says-changed')
+    const asked = (from, to) => fs.readFileSync(`${says}.asked`, 'utf8').split('\n').filter((x) => x && Number(x) >= from && Number(x) < to).length
+    fs.writeFileSync(says, '')
+    const from = Date.now()
+    await new Promise((r) => setTimeout(r, 22000))
+    const pace = [asked(from, from + 8000), asked(from + 14000, from + 22000)]
+    fs.rmSync(says)
+    // (Its summary is asked for every 15 s too, whatever it says; and what was just asked above counts, so it may be slow at once.)
+    ok(pace[0] >= 2 && pace[0] <= 11 && pace[1] >= 1 && pace[1] <= 5, 'one that says it changed every few milliseconds is asked about once a second, and less often as it goes on', pace)
+    const last = await launch(c, 'told', 'ask npm run last', 'npm run last')
+    await itemFor(c, last.paneId, (i) => i.qid)
+    const since = Date.now()
+    await until(() => known(last.paneId), 20000, 50)
+    ok(Date.now() - since < 8000, 'and what it asks after that is known here in moments', Date.now() - since)
+    const lastTab = (await c.api('/fleet')).tabs.find((t) => t.panes.some((p) => p.paneId === last.paneId))?.tabId
+    if (lastTab) await c.api(`/tabs/${encodeURIComponent(lastTab)}/close`, {})
+    const no = await fetch(`${a.url}/api/machines/waits`)
+    ok(no.status === 403, 'only another of your computers may wait for that word', no.status)
+    await until(async () => !(await a.api(`/needs-you?fresh=${desk.id}`)).items.some((i) => i.agent?.project === 'told'), 10000, 300)
+  }
 
   // ---------- in the app ----------
   const four = await launch(c, 'web', 'ask npm run build', 'Build site')
@@ -498,19 +677,40 @@ try {
     const all = [one(1, { about: 'npm test', whole: 'npm test', answers: yes }), one(2, { about: long, whole: long, answers: yes }), one(3, { about: 'node import.mjs', whole: null, answers: [yes[1]] }), one(4, { about: 'npm run lint', answers: yes, machine: desk.id, device: 'Desk' }),
       one(5, { text: 'Claude wants to use bash', about: 'bash', whole: null, answers: null, qid: null, agent: { title: 'Task 5', kind: 'cloud', cloud: 'Claude' } }),
       one(6, { text: 'Claude wants to use bash', about: 'bash\nnpm ci', whole: 'bash\nnpm ci', answers: [{ n: 'approve', title: 'Allow' }], qid: 'use_1', agent: { title: 'Task 6', kind: 'cloud', cloud: 'Claude' } })]
-    let items = all, down = false
-    const sent = []
+    let items = [], down = false, reply = () => ({ ok: true })
+    let unsure = true, look = null // (at first it can't say what waits here; look: what a look has, for one that takes a while)
+    const sent = [], looks = []
     const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
-      await cx.route(/\/api\/needs-you(\?|$)/, (r) => (down ? r.fulfill({ status: 502, json: { error: 'Not answering' } }) : r.fulfill({ json: { items, devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] } })))
-      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: { ok: true } }) })
+      // This device's notifications from before: one still waiting, one that's answered, one just now (newer than
+      // the list may be), and one that something finished.
+      await cx.addInitScript((desk) => {
+        const at = Date.now() - 60_000
+        window.__closed = []
+        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes, pushManager: { getSubscription: async () => null } }), register: async () => {}, addEventListener: () => {}, ready: new Promise(() => {}) } })
+      }, desk.id)
+      await cx.route(/\/api\/needs-you(\?|$)/, async (r) => {
+        const how = new URL(r.request().url()).search
+        looks.push(how)
+        if (down) return r.fulfill({ status: 502, json: { error: 'Not answering' } })
+        const list = look ? await look(how) : items
+        return r.fulfill({ json: { items: list, devices: [{ id: null, name: 'Studio', online: true, unsure }, { id: desk.id, name: 'Desk', online: true, unsure: true }] } }).catch(() => {})
+      })
+      await cx.route(/\/api\/(needs-you\/answer|cloud\/agents\/[^/]+\/approve)$/, async (r) => { sent.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]); return r.fulfill({ json: await reply() }) })
     } })
     if (phone) await v.p.setViewportSize({ width: 390, height: 760 })
     const pn = v.p.locator('.ny-panel')
+    // herdr doesn't answer just then, so the list has nothing in it: nobody's word that it was answered.
+    await until(() => looks.length > 1, 20000, 100)
+    await v.p.waitForTimeout(700)
+    ok(!(await v.p.evaluate(() => window.__closed.length)), `${on}: a list that couldn't be made takes no notification away`, await v.p.evaluate(() => window.__closed))
+    items = all; unsure = false
     await v.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: {} })))
     await pn.locator('.ny-item').nth(5).waitFor({ timeout: 20000 })
     await v.p.waitForTimeout(700)
     const task = (n) => pn.locator('.ny-item', { hasText: `Task ${n}` })
+    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
     const acts = async (n) => (await task(n).locator('.ny-acts button').allInnerTexts()).map((x) => x.trim()).filter(Boolean)
     const btn = (n, name) => task(n).locator('.ny-acts button', { hasText: name })
     ok(!(await btn(1, /^Yes$/).isDisabled()), `${on}: a short command, all on show: its Yes can be pressed`, await acts(1))
@@ -529,12 +729,12 @@ try {
     ok(!!(await until(async () => !(await btn(2, /^Yes$/).isDisabled()) && !(await batch.locator('button.primary').isDisabled()), 5000, 100)), `${on}: read to its end, both can be pressed`)
     await batch.locator('.ghost-btn').click()
     // Something new above moves the rows: a click at once is nobody's.
+    await task(1).evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await v.p.waitForTimeout(700)
     items = [one(0, { about: 'npm ci', whole: 'npm ci', answers: yes, since: new Date().toISOString() }), ...all]
     const moved = await v.p.evaluate(async () => {
       const find = () => [...document.querySelectorAll('.ny-panel .ny-item')].find((x) => /Task 1/.test(x.innerText))
       const y = () => find().querySelector('.ny-acts .btn').getBoundingClientRect().top
-      find().scrollIntoView({ block: 'center' })
-      await new Promise((go) => setTimeout(go, 700))
       const was = y()
       // (Looked at again each second: a look already on its way can have the list from before.)
       const again = () => { window.dispatchEvent(new Event('visibilitychange')); document.dispatchEvent(new Event('visibilitychange')) }
@@ -553,6 +753,73 @@ try {
     await press(btn(6, /^Allow$/))
     await until(() => sent.length === 2, 3000, 50)
     ok(/\/approve$/.test(sent[1]?.[0]) && sent[1][1].key === 'use_1', `${on}: a cloud agent's Allow is for the call on show`, sent[1])
+    // Pressed on one that was answered somewhere else meanwhile, on another computer: said as that, and not as
+    // a mistake; that computer asked again at once.
+    const far = one(7, { about: 'npm run far', whole: 'npm run far', answers: yes, machine: desk.id, device: 'Desk' })
+    items = [far, ...all]
+    await task(7).waitFor({ timeout: 8000 })
+    reply = () => { items = all; return { ok: false, why: 'changed', what: 'done' } }
+    await v.p.waitForTimeout(700)
+    looks.length = 0
+    await press(btn(7, /^Yes$/))
+    const said = await until(async () => { const x = await pn.locator('.ny-note').innerText().catch(() => ''); return /Already answered · Task 7/.test(x) && x }, 4000, 50)
+    ok(!!said && !(await task(7).count()) && !(await pn.locator('[role=alert]').count()) && looks.includes(`?fresh=${desk.id}`), `${on}: an answer to what was answered already says so, not as a mistake, with the question gone and its computer asked again at once`, { said, looks, alert: await pn.locator('[role=alert]').allInnerTexts() })
+    await shot(v.p, `${tag}needs-you-already-${phone ? 'phone' : 'desktop'}`)
+    // Its agent asks the next thing, in the same wait: there to answer, though the one before is off the list.
+    items = [far, ...all].map((i) => (i === far ? { ...i, qid: 'q-7a' } : i))
+    await task(7).waitFor({ timeout: 8000 })
+    const next = { ...far, qid: 'q-7b', about: 'npm run farther', whole: 'npm run farther' }
+    reply = () => { items = [next, ...all]; return { ok: false, why: 'changed', what: 'another question' } }
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    ok(!!(await until(async () => /npm run farther/.test(await task(7).innerText().catch(() => '')) && /It has changed since/.test(await pn.locator('.ny-note').innerText().catch(() => '')) && await btn(7, /^Yes$/).count() === 1, 4000, 50)), `${on}: and one that asks the next thing shows that, with its answers`, await pn.locator('.ny-list').innerText())
+    // What really went wrong stays with it.
+    reply = () => ({ ok: false, why: 'not-taken' })
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    await task(7).locator('.ny-problem').waitFor({ timeout: 4000 }).catch(() => {})
+    await v.p.waitForTimeout(6500)
+    ok(/didn't take/.test(await task(7).locator('.ny-problem').innerText().catch(() => '')) && await btn(7, /^Yes$/).count() === 1, `${on}: an answer that didn't take stays said, with the question`, await task(7).innerText().catch(() => ''))
+    await shot(v.p, `${tag}needs-you-not-taken-${phone ? 'phone' : 'desktop'}`)
+    // Its next question is on the list before the word that the first was answered has come back: that one's
+    // there to answer, and doesn't say it's being sent.
+    const lap = (n, what) => ({ ...far, qid: `q-7${n}`, about: what, whole: what })
+    items = [lap('c', 'npm run one'), ...all]
+    await task(7).getByText('npm run one').waitFor({ timeout: 8000 })
+    let come
+    const word = new Promise((r) => { come = r })
+    reply = () => { items = [lap('d', 'npm run two'), ...all]; return word }
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    const going = await until(async () => /Sending/.test(await task(7).innerText().catch(() => '')), 3000, 30)
+    const ready = async () => { const x = await task(7).innerText().catch(() => ''); return /npm run two/.test(x) && !/Sending/.test(x) && await btn(7, /^Yes$/).count() === 1 }
+    const early = await until(ready, 9000, 100)
+    come({ ok: true })
+    await v.p.waitForTimeout(2500)
+    ok(!!going && !!early && await ready(), `${on}: the next question, there before the word on the first, is there to answer`, { going, early, now: await task(7).innerText().catch(() => '') })
+    items = all
+    await until(async () => !(await task(7).count()), 9000, 100)
+    // On a computer that takes a while to say: a plain look that comes back first still has the question.
+    // It stays gone until that computer has said.
+    let knows = false
+    items = [lap('e', 'npm run three'), ...all]
+    await task(7).getByText('npm run three').waitFor({ timeout: 8000 })
+    look = async (how) => { if (!/fresh/.test(how)) return knows ? all : [lap('e', 'npm run three'), ...all]; await new Promise((r) => setTimeout(r, 2500)); knows = true; return all }
+    reply = () => ({ ok: false, why: 'changed', what: 'done' })
+    await v.p.waitForTimeout(700)
+    await press(btn(7, /^Yes$/))
+    await until(async () => !(await task(7).count()), 4000, 30)
+    const back = await v.p.evaluate(async () => {
+      const by = Date.now() + 6500
+      let n = 0
+      setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 300)
+      while (Date.now() < by) { if ([...document.querySelectorAll('.ny-panel .ny-item')].some((x) => /Task 7/.test(x.innerText))) n++; await new Promise((r) => setTimeout(r, 30)) }
+      return n
+    })
+    ok(!back && !(await task(7).count()), `${on}: one answered already on a slow computer doesn't come back while it's asked`, back)
+    look = null
+    items = all
+    reply = () => ({ ok: true })
     // Not known is said, never shown as nothing.
     items = []
     await until(async () => !(await pn.locator('.ny-item').count()), 8000, 100)
@@ -616,7 +883,7 @@ try {
       await shows(claude(['npm run gone-by']), 'gone-by')
       gone = true
       await card.locator('.q-opt').first().click({ timeout: 3000 }).catch(() => {})
-      const now = await until(async () => { const x = await card.innerText().catch(() => ''); return /It isn't asking that any more\./.test(x) && /npm run chat-card/.test(x) && x }, 6000, 150)
+      const now = await until(async () => { const x = await card.innerText().catch(() => ''); return /It has changed since\. This is what it asks now\./.test(x) && /npm run chat-card/.test(x) && x }, 6000, 150)
       ok(!!now && answers(a).length === steps0, `${on}: an answer to a question it has moved on from: the card says so, over what it asks now, and nothing is typed`, { card: await card.innerText().catch(() => ''), typed: answers(a).length - steps0 })
       ok(await card.locator('.qcard').evaluate((c) => c.scrollTop === 0 && !!c.querySelector('.q-context pre') && c.querySelector('.q-context pre').getBoundingClientRect().top >= c.getBoundingClientRect().top - 1), `${on}: with the new one's command in sight, not where the last one was scrolled to`)
       await shot(v.p, `${tag}needs-you-chat-moved-${phone ? 'phone' : 'desktop'}`)
@@ -850,7 +1117,7 @@ try {
   const failed = (await a.api('/needs-you')).items.filter((i) => i.type === 'failed').length
   const s2 = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
     await noServiceWorker(cx)
-    await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId ? { ...i, since: fourDays, active: fourDays } : i)) }))
+    await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId && !i.machine ? { ...i, since: fourDays, active: fourDays } : i)) }))
   } })
   const chip2 = s2.p.locator('.top-right .needs-chip')
   const counted = async () => ({ all: num(await chip2.innerText().catch(() => '')), title: await s2.p.title() })

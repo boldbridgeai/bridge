@@ -57,6 +57,8 @@ async function chiefTurnOf(thread) {
   const chiefs = (f?.agents || []).filter((a) => a.chief)
   const mate = thread ? chiefs.find((a) => a.thread?.id === String(thread)) : null
   if (!mate) return { attended: false, thread: null }
+  // (A line of yours still going in there: whose turn this is, is known once it has.)
+  for (let i = 0; i < 40 && going.get(mate.paneId)?.yours; i++) await new Promise((r) => setTimeout(r, 100))
   const others = chiefs.filter((a) => a !== mate && ((a.status === 'working' && !yourTurn(a.paneId)) || othersOn(a.paneId, a)))
   return { attended: yourTurn(mate.paneId) && !others.length, thread: mate.thread?.id || null, pane: mate.paneId }
 }
@@ -284,7 +286,7 @@ const own = new Set() // the ledger's lines the Chief wrote itself, by their has
 const past = Object.fromEntries(NAMES.map((n) => [n, []])) // each text you had, by its hash, the last 50
 const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', page, at, base, seen, over, agent }
 const ended = new Map() // the same -> whether its last turn, over now, was yours to its end
-const going = new Map() // a pane a line is going in to -> when that began
+const going = new Map() // a pane a line is going in to -> { at: when that began, yours: it's yours, at a Chief of Staff at rest }
 const doubt = new Map() // a file changed on a turn of yours, not in its log yet -> since when
 const empty = new Map() // a file with nothing in it all at once -> since when
 const telling = new Map() // a change put back while a Chief works -> when: said once it's clear it's not the Chief's
@@ -695,21 +697,27 @@ function know(pane) {
 // take as you: origin.js.)
 const turnOf = (from, at, agent, page = false) => ({ from, page, at, agent, base: { ...kept }, seen: false, over: null })
 const atWork = (from) => [...turns.values()].some((t) => (isYour(t) ? 'person' : 'bridge') === from)
+// Whether what's going in now, if anything, is yours alone; and whether a Chief of Staff is on a turn that
+// isn't, but for one that was over as your line began to go in.
+const goingYours = () => [...going.values()].every((g) => g.yours)
+const atOthers = () => [...turns].some(([pane, t]) => !isYour(t) && !(t.over && going.get(pane)?.yours))
 // How a turn stands by its agent's own log (transcripts.js turnIn), and whose what it's doing now is: one
-// of yours is, until it's told something from before it.
+// of yours is, until it's told something from before it, or a line no person sent begins to go in (until).
 const inLog = (a, at) => { try { return turnIn(a || {}, at, { started: o.startedAt?.(a?.paneId) || 0 }) } catch { return { state: null, others: false } } }
-const isYour = (t, a = t.agent) => t.from === 'person' && !inLog(a, t.at).others
+const isYour = (t, a = t.agent) => t.from === 'person' && !t.until && !inLog(a, t.at).others
 const yourTurn = (pane) => { const t = turns.get(String(pane)); return !!t && !t.page && isYour(t) }
 const isBusy = (a) => a?.status === 'working' || a?.status === 'blocked'
 // Whether an agent is still on a turn: at work on its screen, or by its log. Where its log doesn't say, its
 // screen does: a turn never seen at work is given SETTLE_MS to begin, and one no person sent isn't over by
-// a screen too small to show it at work (short: runtime/builtin.js).
+// a screen too small to show it at work (short: runtime/builtin.js). (line: when another line of yours
+// went in on a turn of yours, which is to begin on that one.)
 function stillOn(t, a) {
   if (a?.gone) return false
   if (isBusy(a)) return true
-  const { state } = inLog(a, t.at)
+  const since = t.line || t.at
+  const { state } = inLog(a, since)
   if (state === 'work' || state === 'end') return state === 'work'
-  return (t.from === 'bridge' && !!a?.short) || (!t.seen && Date.now() - t.at <= SETTLE_MS)
+  return (t.from === 'bridge' && !!a?.short) || (!t.seen && Date.now() - since <= SETTLE_MS)
 }
 // Whether what a Chief of Staff was last at isn't known to be yours, which "Continue" goes on with. With
 // nothing seen of that since Bridge AI started, by the last line in its log: last() is { text, at }.
@@ -738,7 +746,13 @@ origin.useTurns((pane, agent) => { try { return !!loadKept() && othersOn(pane, a
 origin.onBefore((pane, from, agent) => {
   if (!seen(pane, agent) || !loadKept()) return
   look({ hold: true })
-  going.set(pane, Date.now())
+  // (Yours, and not 'mid': it's at rest (othersOn, asked just now), so what somebody else sent it is over,
+  // whether or not a look at the fleet has seen that yet. What it does from here on is on your line.)
+  const yours = origin.mine(from), t = turns.get(pane)
+  if (yours && t && !isYour(t, agent?.sessionId ? agent : t.agent)) t.over ||= Date.now()
+  // (Not yours: what it does from here on may be on that line, a while before this computer sees that it went.)
+  if (!yours && t?.from === 'person') t.until ||= Date.now()
+  going.set(pane, { at: Date.now(), yours })
 })
 // (Before it's known whether there's an app here, a moment after a server starts, that's waited for.)
 origin.onStarting(async (cwd) => {
@@ -749,7 +763,7 @@ origin.onStarting(async (cwd) => {
 origin.onSubmit((pane, rec, agent) => {
   if (!seen(pane, agent) || !loadKept()) return
   const was = turns.get(pane)
-  const began = going.get(pane)
+  const began = going.get(pane)?.at
   going.delete(pane)
   // ('page': yours, as near as can be told where there's no app: origin.js.)
   const from = origin.mine(rec.from) ? 'person' : 'bridge'
@@ -758,7 +772,7 @@ origin.onSubmit((pane, rec, agent) => {
   // turn, still not yours.)
   if (rec.from === 'mid' && was?.from === 'bridge') { was.agent = who; was.over = null; return }
   // (Another line of yours, or your answer to what it asks, on a turn of yours at work: the same turn.)
-  if (from === 'person' && was && isYour(was, who) && !was.over) { was.agent = who; was.page ||= rec.from === 'page'; return }
+  if (from === 'person' && was && isYour(was, who) && !was.over) { Object.assign(was, { agent: who, page: was.page || rec.from === 'page', line: began || rec.at, seen: false }); return }
   // (From just before it was typed, since what it starts may be in the log by now; but not what a turn
   // no person sent was still doing then, if that one wasn't over.)
   const at = began && (was?.from !== 'bridge' || was.over) && Date.now() - began < 60_000 ? began : rec.at
@@ -783,10 +797,14 @@ export function observe(f) {
     }
     t.agent = a
     if (isBusy(a)) t.seen = true
+    // (A line of yours is going in, to a Chief of Staff that was done with this one: at work now, it's on
+    // yours. Its Enter may be pressed well before this computer sees that it went.)
+    // (And with a line that isn't yours tried since, it's not on yours any more.)
+    if (t.over && (t.until || (going.get(a.paneId)?.yours && !isYour(t)))) continue
     if (stillOn(t, a)) t.over = null
     else t.over ||= Date.now()
   }
-  for (const [pane, at] of going) if (Date.now() - at > 10_000) going.delete(pane) // (it didn't go in: it's queued)
+  for (const [pane, g] of going) if (Date.now() - g.at > 10_000) going.delete(pane) // (it didn't go in: it's queued)
   // (Before a turn that's over is let go, so what it was still writing is told by it.)
   look()
   tell()
@@ -839,9 +857,10 @@ function settle(name, { hold = false, all: atOnce = false } = {}, again = 0) {
     accept(name, mine, by)
     if (mine === now) { letGo(live); return }
   } else if (!hold && (!atOnce || atOnce === 'list')) {
-    // On a turn of yours (or for a line it ticks off), its log is given a moment to show it; with no
-    // Chief at work, whoever is saving it is given one to finish.
-    if (working && !going.size && (tick || !atWork('bridge'))) {
+    // On a turn of yours (or for a line it ticks off), its log is given a moment to show it, and so is a
+    // line of yours still going in, for its turn to be known as yours; with no Chief at work, whoever is
+    // saving it is given one to finish.
+    if (working && goingYours() && (tick || !atOthers())) {
       if (!doubt.has(name)) doubt.set(name, Date.now())
       if (Date.now() - doubt.get(name) < DOUBT_MS) return
     } else if (!working && !atOnce) {
@@ -925,7 +944,7 @@ function written(name, from, now, whose = 'person') {
   for (const t of turns.values()) {
     if (!t.agent?.sessionId || (whose === 'person' ? t.from !== whose : isYour(t))) continue
     let calls = null
-    try { calls = callsSince(t.agent, t.at, { all: whose === 'bridge' }) } catch { /* its log can't be read: it can't be told */ }
+    try { calls = callsSince(t.agent, t.at, { all: whose === 'bridge', until: whose === 'person' ? t.until : undefined }) } catch { /* its log can't be read: it can't be told */ }
     calls = (calls || []).filter((c) => c.text.includes(GUARDED[name]))
     if (!calls.length) continue
     // Its changes made again, on the file as it was when your line went in, or as it was last seen. Then
