@@ -173,7 +173,12 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       for (const m of [...(e.messages || []), ...(e.pins || [])]) {
         if (m?.you) byPost(e.q, e.channel, m, e.at)
-        else if (m?.person?.id === pid) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) other(m.text)
+        else if (m?.person?.id === pid) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
+          other(m.text)
+          // (Another bot's, or a card, on a shared app: it's given only the one it's asked about, and what
+          // that one goes by isn't in this record.)
+          if (m.shared && m.subject) untold.add(e.q)
+        }
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)
       if (e.type === 'context' && e.people) { posts.set(e.q, !!e.own); for (const ts of e.own || []) byPost(e.q, e.channel, { ts }, e.at) }

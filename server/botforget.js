@@ -91,7 +91,8 @@ export function makeForget(d) {
 
   // What someone said before they were forgotten (when: as the record has it): never given to an agent,
   // noted or learned from again. unsaid: a conversation as the platform has it, without it, and without the
-  // bot's own posts that weren't clean of it (postWhose), or that its record doesn't have any more.
+  // bot's own posts that weren't clean of it (postWhose), or that its record doesn't have any more. (Another
+  // bot's on a shared app, or a card there: shared, this one's record can't say either.)
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
   const theirWords = (st, m) => { const f = st.forgot.get(String(m.person?.id ?? '')); return !!f && !laterTs(m.ts, f.ts) }
   // Whose of theirs one of the bot's own posts may repeat: an answer, by q.unsaid; a card, by the question or
@@ -107,8 +108,9 @@ export function makeForget(d) {
   function unsaid(id, ctx, channel = null) {
     const st = bots.get(id)?.st
     if (!ctx || !st?.forgot.size) return ctx
-    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : [...st.forgot.values()].every((f) => laterTs(ts, f.ts)) }
-    const stays = (m) => (m.you ? clean(m.ts) : !theirWords(st, m))
+    const since = (ts) => [...st.forgot.values()].every((f) => laterTs(ts, f.ts))
+    const clean = (ts) => { const l = postWhose(id, channel, ts); return l ? !l.length : since(ts) }
+    const stays = (m) => (m.you ? clean(m.ts) : m.shared ? since(m.ts) : !theirWords(st, m))
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
   }
   // An answer starting just after someone's !forget me was over, its brief made before: whose, where it was
@@ -121,7 +123,11 @@ export function makeForget(d) {
     const all = (l) => { for (const x of l || []) add(x) }
     for (const x of turns) all(st.questions.get(x)?.unsaid)
     for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid) }
-    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) if (m.you) all(postWhose(id, channel, m.ts)); else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
+    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) {
+      if (m.you) all(postWhose(id, channel, m.ts))
+      else if (m.shared && !m.masked) all([...st.forgot].filter(([, f]) => !laterTs(m.ts, f.ts)).map(([pid]) => pid))
+      else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
+    }
     return out.size ? { unsaid: [...out] } : {}
   }
   // What to look at in an answer you haven't sent yet, before it goes. (null: nothing, or you have.)

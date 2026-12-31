@@ -503,13 +503,14 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
       edit: (posted, text) => { const who = as(); return must().edit(posted, who && p !== 'slack' && !posted?.hook ? `**${who.name}:** ${text}` : text) },
       react: pass('react'), status: pass('status'), whisper: pass('whisper'), typing: (r) => con()?.typing?.(r),
       // The conversation, as context: on a shared connection, what the app posted as another bot is
-      // that bot's (by the name it was posted as, or its name first), not this one's.
+      // that bot's (by the name it was posted as, or its name first), not this one's; and what it posted
+      // with no bot's name, as a card asking you about something is, is no bot's words. (shared: either.)
       async context(args) {
         const r = await must().context(args)
         const who = as()
         if (!who || !r?.messages) return r
         const mine = (x) => x.person?.name === who.name || /^\*{1,2}([^*]+):\*{1,2}/.exec(String(x.text || ''))?.[1] === who.name
-        const fix = (x) => (x.you && !mine(x) ? { ...x, you: false } : x)
+        const fix = (x) => (x.you && !mine(x) ? { ...x, you: false, shared: true } : x)
         return { ...r, messages: r.messages.map(fix), pins: (r.pins || []).map(fix) }
       },
       askOwner: (owner, item) => must().askOwner(owner, as() ? { ...item, shared: true } : item),

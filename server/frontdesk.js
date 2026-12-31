@@ -3647,7 +3647,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // was a message. Only theirs who may ask it (never a guest's, nor someone's from another organization,
   // whatever it's open to), and its own earlier answers; never a bot's or an integration's (a webhook,
   // a workflow: anyone's words), another bot's on a shared app among them (as: the name it was posted
-  // as). The record keeps them all. Whoever's words do reach it count among its session's people.
+  // as; shared, from connhub.js, as is a card there), unless it's the one a shortcut was used on. The
+  // record keeps them all. Whoever's words do reach it count among its session's people.
   const MASKED = '[a message from someone who can\'t ask me]'
   // A message's mentions, as its agent reads them: you and whoever may ask it by name (as the
   // platform gave it, made safe: safename.js), anyone else as "@someone", so a name someone chose
@@ -3670,7 +3671,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (m.bot === true || /^B[A-Z0-9]{6,}$/.test(String(m.person?.id || ''))) return false
       // (A shortcut's subject: whoever wrote it, but a guest, another organization or someone unknown.)
       if (m.subject) return !!m.person?.id && !m.person.guest && !m.person.external && !m.person.unknown
-      return !!m.person?.id && !refusal(bot, m.person)
+      return !m.shared && !!m.person?.id && !refusal(bot, m.person)
     }
     // (Its author by a neutral label, never the name they chose for themselves, which could carry
     // anything; numbered when there are more than one. And the people mentioned in the rest, by name
@@ -3694,7 +3695,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // read as they are (heardFrom, voicesIn).
   // A scheduled post reads the channel's recent messages (a routine that sums up the channel): of the
   // people who may ask this bot; a guest's, another organization's and an integration's are there to be
-  // masked (heardFrom); anyone else's, who may not ask it, left out. It runs at the least of what their
+  // masked (heardFrom); anyone else's, who may not ask it, left out, and so are the other bots' on a
+  // shared app, so a post of theirs doesn't keep this one's waiting for you. It runs at the least of what their
   // authors may do, never with commands, a change or an MCP tool that does more than read (bashOf,
   // answer), and its post waits for you unless the bot answers on its own and each of them is someone
   // whose answer goes at once there (goesNow).
@@ -3712,7 +3714,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     if (!ctx || ctx.kind !== 'channel') return ctx
     if (routineOf(q)) {
-      const kept = (m) => m.you || m.bot === true || /^B[A-Z0-9]{6,}$/.test(String(m.person?.id || '')) || (!!m.person?.id && refusal(bot, m.person) !== 'not-allowed')
+      const kept = (m) => m.you || (!m.shared && (m.bot === true || /^B[A-Z0-9]{6,}$/.test(String(m.person?.id || '')) || (!!m.person?.id && refusal(bot, m.person) !== 'not-allowed')))
       return { ...ctx, messages: (ctx.messages || []).filter(kept), pins: (ctx.pins || []).filter(kept) }
     }
     const keep = (m) => (m.you ? !m.as || m.as === bot.name : !!q.from?.id && m.person?.id === q.from.id && !m.bot)
