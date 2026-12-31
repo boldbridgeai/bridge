@@ -205,17 +205,22 @@ const pasted = () => { const p = box.slice(from); if (!['claude', 'codex'].inclu
 // (~/opencode-slow: its box takes 6 s to come up, and what's typed before is lost, as the real one's
 // is on a busy computer. Its first message waits for it.)
 let up = !(KIND === 'opencode' && has('opencode-slow'))
-process.stdin.on('data', (s) => {
+// (A long paste's end can come in two reads: the part of its mark that's here waits for the rest.)
+let carry = ''
+const endCut = (t) => { for (let i = Math.max(0, t.length - 5); i < t.length; i++) if ('\x1b[201~'.startsWith(t.slice(i))) return i; return t.length }
+process.stdin.on('data', (d) => {
   if (!up) return
+  let s = carry + d
+  carry = ''
   while (s.length) {
     if (asking && !pasting) { const { go } = asking; const c = s[0]; s = ''; if (c === '\r' || c === '1' || c === 'y') go(true); else if (c === '\x1b' || c === '2') go(false); break }
-    if (pasting) { const e = s.indexOf('\x1b[201~'); if (e < 0) { box += s; s = '' } else { box += s.slice(0, e); s = s.slice(e + 6); pasting = false; pasted() } } else if (s.startsWith('\x1b[200~')) { pasting = true; from = box.length; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { box += '\n'; s = s.slice(2) } else if (/^\x1b[[O]/.test(s)) { const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s); s = s.slice(k ? k[0].length : 2) } else if (s[0] === '\x1b') { if (working) stopped = true; s = s.slice(1) } else {
+    if (pasting) { const e = s.indexOf('\x1b[201~'); if (e < 0) { const cut = endCut(s); box += s.slice(0, cut); carry = s.slice(cut); s = '' } else { box += s.slice(0, e); s = s.slice(e + 6); pasting = false; pasted() } } else if (s.startsWith('\x1b[200~')) { pasting = true; from = box.length; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { box += '\n'; s = s.slice(2) } else if (/^\x1b[[O]/.test(s)) { const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s); s = s.slice(k ? k[0].length : 2) } else if (s[0] === '\x1b') { if (working) stopped = true; s = s.slice(1) } else {
       const c = s[0]
       s = s.slice(1)
       if (c === '\r') submit(); else if (c === '\x7f') box = box.slice(0, -1); else if (c === '\x03') process.exit(0); else if (c >= ' ' || c === '\n') box += c
     }
   }
-  draw()
+  if (!pasting) draw() // (a paste shows once it's whole, as in the real ones)
 })
 if (going) { for (const l of (() => { openLog(); try { return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) } catch { return [] } })()) { const j = JSON.parse(l); const m = j.message || (j.type === 'response_item' ? j.payload : null); const t = typeof m?.content === 'string' ? m.content : m?.content?.map?.((c) => c.text || '').join('') || ''; if (m?.role && t) talk.push(words2(m.role, t)) } shown = ['(gone on with)', ''] }
 const open = () => { up = true; draw(); if (first) turn(first) }

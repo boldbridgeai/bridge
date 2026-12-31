@@ -415,12 +415,16 @@ function key(k) {
   if ((KIND === 'amp' && k === '\x13') || (KIND === 'crush' && k === '\x0c')) { note('tui-events.log', { ev: 'models', text: '' }); said.push('', 'Pick a model:', '  1. Default'); return }
   if (k.length === 1 && k >= ' ') box += k
 }
+// (A long paste's end can come in two reads: the part of its mark that's here waits for the rest.)
+let carry = ''
+const endCut = (t) => { for (let i = Math.max(0, t.length - 5); i < t.length; i++) if ('\x1b[201~'.startsWith(t.slice(i))) return i; return t.length }
 function take(chunk) {
-  let s = chunk
+  let s = carry + chunk
+  carry = ''
   while (s.length) {
     if (pasting != null) {
       const end = s.indexOf('\x1b[201~')
-      if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); if (asking?.amend != null) asking.amend += pasting; else box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
+      if (end < 0) { const cut = endCut(s); pasting += s.slice(0, cut); carry = s.slice(cut); s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); if (asking?.amend != null) asking.amend += pasting; else box += pasting.replace(/\r\n?/g, '\n'); pasting = null; pastedAt = Date.now() }
     } else if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { key('\x1b\r'); s = s.slice(2) } else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) {
       const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s)
       s = s.slice(k ? k[0].length : 2)

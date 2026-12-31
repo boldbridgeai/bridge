@@ -427,12 +427,16 @@ function composer() {
     else if (k === '\x03') { if (working) stop(); else { box = ''; pastes.clear() } }
     else if (k === '\x1b') { if (list) list = false; else stop() }
   }
+  // (A long paste's end can come in two reads: the part of its mark that's here waits for the rest.)
+  let carry = ''
+  const endCut = (t) => { for (let i = Math.max(0, t.length - 5); i < t.length; i++) if ('\x1b[201~'.startsWith(t.slice(i))) return i; return t.length }
   const take = (chunk, now) => {
-    let s = chunk
+    let s = carry + chunk
+    carry = ''
     while (s.length) {
       if (pasting != null) {
         const end = s.indexOf('\x1b[201~')
-        if (end < 0) { pasting += s; s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); flush(); paste(pasting); pasting = null }
+        if (end < 0) { const cut = endCut(s); pasting += s.slice(0, cut); carry = s.slice(cut); s = '' } else { pasting += s.slice(0, end); s = s.slice(end + 6); flush(); paste(pasting); pasting = null }
       } else if (s.startsWith('\x1b[200~')) { pasting = ''; s = s.slice(6) } else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) {
         const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s)
         s = s.slice(k ? k[0].length : 2) // arrows and the like
