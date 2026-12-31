@@ -73,6 +73,7 @@ function Row({ x, act, refresh }) {
       <div className="mm-pt-tags">
         <span className={`mt-mem-src ${x.yours ? 'you' : 'learned'}`}>{whose(x)}</span>
         {!x.yours && <span className="muted small">{t('not checked')}</span>}
+        {x.doubt && <span className="small">{t('May be in the words of someone who asked {bot} to forget them: not used until you keep it', { bot: x.by?.name || t('a bot') })}</span>}
         {x.bots && <span className="mm-kind"><Icon name="bot" size={10} /> {t('Bots may use it')}</span>}
         {x.note && <span className="muted small mm-pt-note">{x.note}</span>}
         {!x.yours && <button type="button" className="link-btn small mm-pt-keep" onClick={() => save({ keep: true })}>{t('Keep')}</button>}

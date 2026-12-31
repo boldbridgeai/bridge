@@ -964,7 +964,16 @@ export function review(req = null) {
     for (const x of list) { if (!by.has(x.scope)) by.set(x.scope, []); by.get(x.scope).push(x) }
     // (may: this page may keep and drop these; more: how many wait beyond the ones listed.)
     const more = Number(a.more?.()) || 0
-    for (const [scope, items] of by) out.push({ scope, kind, name: items[0]?.scopeName || nameOfScope(parseScope(scope) || { kind }), ...(req && a.may ? { may: !!a.may(req) } : {}), ...(more ? { more } : {}), count: items.length + more, overflow: 0, groups: [{ source: kind, label: items[0]?.sourceLabel || (kind === 'bot' ? 'Bot memory' : 'Playbook'), count: items.length, items }] })
+    for (const [scope, items] of by) {
+      // (A bot's that wait because someone asked to be forgotten: a group for whoever asked, first.)
+      const groups = new Map()
+      for (const x of [...items].sort((p, q) => !!q.asked - !!p.asked)) {
+        const g = x.asked ? `${kind}:${x.asked.ids.join(' ')}` : kind
+        if (!groups.has(g)) groups.set(g, { source: g, label: x.sourceLabel || (kind === 'bot' ? 'Bot memory' : 'Playbook'), ...(x.asked ? { asked: x.asked } : {}), items: [] })
+        groups.get(g).items.push(x)
+      }
+      out.push({ scope, kind, name: items[0]?.scopeName || nameOfScope(parseScope(scope) || { kind }), ...(req && a.may ? { may: !!a.may(req) } : {}), ...(more ? { more } : {}), count: items.length + more, overflow: 0, groups: [...groups.values()].map((g) => ({ ...g, count: g.items.length })) })
+    }
   }
   return { count: out.reduce((a, s) => a + s.count, 0), scopes: out, ...(appless() ? { app: false } : {}) }
 }

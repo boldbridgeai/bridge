@@ -39,6 +39,7 @@ import * as failures from './failures.js'
 
 const FILE = dataFile('chief-helpers.json')
 const MAX_DEFAULT = 3
+const FORGOTTEN = '(forgotten)' // a brief someone's words were taken out of (scrub)
 const KEEP = 80 // helpers remembered, newest first; the ones still going are always kept
 // A helper missing from the fleet this long was closed; one idle this long since it started, having
 // done and said nothing, never got going (its CLI ended at once, say). A test makes both shorter.
@@ -106,7 +107,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     const going = data.helpers.filter((h) => h.state !== 'ended' || h.report === 'due' || h.report === 'pending')
     const rest = data.helpers.filter((h) => !going.includes(h)).slice(0, Math.max(0, KEEP - going.length))
     data.helpers = data.helpers.filter((h) => going.includes(h) || rest.includes(h))
-    try { writeFileAtomic(FILE, JSON.stringify(data, null, 2)) } catch { /* read-only disk */ }
+    try { writeFileAtomic(FILE, JSON.stringify(data, null, 2)); return true } catch { return false /* read-only disk */ }
   }
   const max = () => Math.max(1, Math.min(10, Math.round(Number(cfg.chief?.helpers?.max)) || MAX_DEFAULT))
   // Other task lists: name -> { tasks, dir, max(), heard(h) } (list() below). A helper's own list is
@@ -185,18 +186,30 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     const role = memoryRole(h.role)
     return { BRIDGE_MEMORY_KEY: memoryKey(h.id), ...(role ? { BRIDGE_MEMORY_ROLE: role } : {}), ...(h.project ? { BRIDGE_MEMORY_PROJECT: h.project } : {}) }
   }
-  const tabName = (h) => clip(`${h.role[0].toUpperCase()}${h.role.slice(1)}: ${h.title}`, 48)
+  // (A bot's answer keeps the number at its end, however long its bot's name: that's what tells its tab
+  // from that bot's others, for closing it, index.js closePane.)
+  const tabName = (h) => {
+    const name = `${h.role[0].toUpperCase()}${h.role.slice(1)}: ${h.title}`
+    const end = (h.role === 'answer' && /: (question|session) \S+$/.exec(name)?.[0]) || ''
+    return `${clip(name.slice(0, name.length - end.length), 48 - end.length)}${end}`
+  }
+  const launching = new Map() // helper id -> its start under way
 
   // Its agent started, in its own folder with edits allowed when you said helpers may, else asking
   // as any agent does; read-only, started so. Couldn't: the task says why, and so does its card.
-  async function start(h) {
+  function start(h) {
+    const p = startNow(h).finally(() => { if (launching.get(h.id) === p) launching.delete(h.id) })
+    launching.set(h.id, p)
+    return p
+  }
+  async function startNow(h) {
     // (A bot's session for you alone with Full Access: owner, agents.js.)
     const access = h.full ? 'owner' : h.change ? 'change' : h.readOnly ? 'read' : h.own && edits() ? 'edits' : undefined
     try {
       const opening = h.idle ? undefined : promptOf(h)
       const env = h.list ? (h.env || undefined) : memoryEnv(h)
       const out = await launch({ kind: h.kind, cwd: h.cwd, own: h.own, label: tabName(h), space: h.space, prompt: opening, access, dirs: (h.readOnly || h.change || h.full) && h.dirs?.length ? h.dirs : undefined, fork: h.fork || undefined, resume: h.resume || undefined, model: h.model || undefined, env: env && Object.keys(env).length ? env : undefined })
-      Object.assign(h, { state: 'working', paneId: out.paneId, session: out.session || '', ...(out.sessionId ? { sessionId: out.sessionId } : h.resume ? { sessionId: h.resume } : {}), startedAt: new Date().toISOString(), access: access || null, worked: false, again: false, againAt: null, armedAt: null })
+      Object.assign(h, { state: 'working', paneId: out.paneId, session: out.session || '', ...(out.term ? { term: out.term } : {}), ...(out.sessionId ? { sessionId: out.sessionId } : h.resume ? { sessionId: h.resume } : {}), startedAt: new Date().toISOString(), access: access || null, worked: false, again: false, againAt: null, armedAt: null })
       // (A session opened to look at, with nothing to say yet: it waits for its next turn.)
       if (h.idle) Object.assign(h, { state: 'ended', end: 'finished', endedAt: new Date().toISOString(), report: 'none' })
       mark(h, h.idle ? { status: 'done', pane: out.paneId } : { status: 'doing', pane: out.paneId })
@@ -266,10 +279,12 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     delete h.blocked; delete h.missing
     if (how !== 'failed') {
       try { h.said = (await said({ ...h, ...(agent ? { paneId: agent.paneId, sessionId: agent.sessionId || h.sessionId } : {}) })) || null } catch { h.said = null }
+      if (h.brief === FORGOTTEN) h.said = null // (forgotten while it was read: scrub)
       h.files = h.own ? await made(h) : []
     }
+    // (Another list's, a bot's answer: that's in the bot's own record, and not in its list of tasks too.)
     const patch = how === 'finished'
-      ? { status: 'done', outcome: outcomeOf(h.said) || 'Finished, with nothing to read from it here', link: h.files?.length === 1 ? h.files[0] : h.files?.length ? `${rel(h.cwd)}/` : null }
+      ? { status: 'done', outcome: h.list ? null : outcomeOf(h.said) || 'Finished, with nothing to read from it here', link: h.files?.length === 1 ? h.files[0] : h.files?.length ? `${rel(h.cwd)}/` : null }
       : how === 'failed'
         ? { status: 'waiting', needs: `Its ${h.role} helper couldn't start: ${oneLine(error, 200)}` }
         : { status: 'waiting', needs: `Its ${h.role} helper was closed before it finished. Start it again, or drop it?` }
@@ -432,6 +447,11 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     list(name, l) { lists[name] = l; setTimeout(() => { fill(); flush().catch(() => {}) }, 0) },
     // A helper by its id (a copy, as kept), for the list that started it.
     get: (id) => { const h = data.helpers.find((x) => x.id === id); return h ? { ...h } : null },
+    // It's no longer starting: it has its terminal, or couldn't be started. (And its tab's name.)
+    launched: (id) => launching.get(id) || Promise.resolve(),
+    tabOf: (h) => tabName(h),
+    // Its tab is closed: whatever has its number since is another agent's.
+    shut(id) { const h = data.helpers.find((x) => x.id === id); if (h && !h.shut) { h.shut = true; save() } },
     // The latest helper on a task of the chief's (a copy), for a meeting's action item (meetitems.js).
     ofTask: (taskId) => { const h = data.helpers.find((x) => !x.list && x.task === String(taskId)); return h ? { ...h } : null },
     // Taken back by you (a meeting's Undo or Redirect): the chief's helper on that task ended now, with
@@ -448,13 +468,19 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       changed()
       return { paneId: h.paneId || null }
     },
-    // Helpers whose briefs had someone's words in them, now forgotten (a bot's !forget me): their
-    // briefs and last words dropped from what's kept here.
+    // Another list's helpers whose briefs had someone's words in them, now forgotten (a bot's !forget
+    // me, its history deleted): their briefs and last words dropped from what's kept here, and what
+    // came of each from its task. What couldn't be written is given back ('helpers', 'tasks').
     scrub(ids) {
-      let n = 0
-      for (const h of data.helpers) if (ids.includes(h.id) && h.list) { h.brief = '(forgotten)'; h.said = null; n++ }
-      if (n) save()
-      return n
+      const left = new Set()
+      const theirs = data.helpers.filter((h) => ids.includes(h.id) && h.list)
+      for (const h of theirs) {
+        Object.assign(h, { brief: FORGOTTEN, said: null, error: null })
+        const it = tasksOf(h)?.list().items.find((x) => x.id === h.task)
+        if (it?.outcome || it?.needs) try { tasksOf(h).update(h.task, { outcome: null, needs: null }) } catch { left.add('tasks') }
+      }
+      if (theirs.length && !save()) left.add('helpers')
+      return [...left]
     },
     // Another list's helper that has said its last (a bot's session between turns), given its next
     // turn in its pane: watched again, for one more hearing. False when it can't be (it isn't one,
@@ -476,6 +502,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       const h = data.helpers.find((x) => x.id === id)
       if (!h) return false
       if (h.state === 'queued') { Object.assign(h, { state: 'ended', end: 'stopped', endedAt: new Date().toISOString(), report: 'none' }); mark(h, { status: 'done', outcome: 'Stopped' }); save(); changed(); return true }
+      if (h.state === 'starting') await launching.get(id)
       if (h.state === 'ended') return false
       await end(h, 'stopped', { quiet: true })
       return true
