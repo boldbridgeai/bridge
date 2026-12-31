@@ -167,4 +167,5 @@ export function onlyNo(s, to = '') {
   return NO_IN.test(w) ? w.replace(/ /g, '').length <= 12 : w.split(' ').every((x, i, all) => isNo(x, i, all) || WITH_NO.has(x) || names.has(x))
 }
 // Nothing but a no, with one in it ("thanks" and "okay" only go with one).
-export const justNo = (s) => saysNo(s) && onlyNo(s)
+const NO_THANKS = /^((nein|nee) danke|no gracias|non merci|no grazie|não obrigad[oa]|(stop|halt) (right )?there)$/
+export const justNo = (s) => (saysNo(s) && onlyNo(s)) || NO_THANKS.test(plain(s))

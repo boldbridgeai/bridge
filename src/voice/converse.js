@@ -339,7 +339,8 @@ export function converse(o) {
     me.ms = performance.now() - t0
     const said = hearing.voiced() > VOICED
     const nod = me.over && slight(whole) && !(said && goesOn(me, whole))
-    me.need = nod ? (whole ? 350 : PAUSE) : whole ? quietAfter(whole) : said ? NONE_MS : PAUSE
+    // (No words in a short sound, just after something that's about to go: it may be a "no", so all of it says.)
+    me.need = nod ? (whole ? 350 : PAUSE) : whole ? quietAfter(whole) : said ? NONE_MS : due ? WHOLE_AT : PAUSE
     if (whole && !nod) me.real = true
     me.quick = w.asking ? { words: w.asking, look } : null
     // (No microphone any more: there's no quiet to wait for.)
@@ -356,11 +357,13 @@ export function converse(o) {
     w.look.heard.then((x) => { w.ms = x.ms || 0; w.raw = x.raw; w.text = x.text || '' }, () => { w.text = '' })
     return w
   }
-  // What they said now, by all of it heard at once: '' if that has no more in it than what came before.
+  // What they said now, by all of it heard at once: '' if that has no more in it than what came before. (One word more
+  // may be the same words heard otherwise; not a "no" after the same last word.)
   function rest(me) {
     const all = me.whole?.text?.split(' ') || []
-    const n = me.whole?.on?.you.split(' ').length || 0
-    return all.length > n + 1 ? all.slice(n).join(' ') : ''
+    const had = me.whole?.on?.you.split(' ') || []
+    const more = all.slice(had.length)
+    return more.length > 1 || (more.length && justNo(more[0]) && (!had.length || sameWords(all[had.length - 1], had.at(-1)))) ? more.join(' ') : ''
   }
   // known: what it was is settled. Else it may have been a no, so what's about to go waits for a press.
   function dropTurn(known = false) {
