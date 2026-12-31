@@ -3,5 +3,7 @@
     <application android:networkSecurityConfig="@xml/test_relay">
         <!-- Cloud agents' background check, once, on request (CloudCheckNow.kt). -->
         <receiver android:name=".CloudCheckNow" android:exported="true" />
+        <!-- A notification from your computer, on request (NoteNow.kt): from adb alone. -->
+        <receiver android:name=".NoteNow" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

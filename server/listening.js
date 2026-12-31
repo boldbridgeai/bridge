@@ -19,12 +19,12 @@ export function makeListening({ meeting = () => null, changed = () => {}, now = 
   return {
     now: what, by, since,
     look, // (asked every second: a meeting started or stopped, a page gone)
-    // from: since when, where that's known (a question to Talk: talk.js started). n: how many times that page has said
-    // something: two sent one after the other may get here the other way round, and the older isn't news then.
-    dictating(id, on, kind = 'dictation', { from = 0, n = 0 } = {}) {
+    // n: how many times that page has said something: two sent one after the other may get here the other way round, and
+    // the older isn't news then. from: since when, where that's known (a question to Talk: talk.js started).
+    dictating(id, on, kind = 'dictation', n = 0, from = 0) {
       if (!/^[\w-]{6,64}$/.test(String(id || ''))) throw Object.assign(new Error('Which page?'), { status: 400 })
       look()
-      if (n) {
+      if (Number.isSafeInteger(n) && n > 0) {
         if (n < (heard.get(id) || 0)) return look()
         heard.delete(id)
         heard.set(id, n)

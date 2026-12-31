@@ -195,13 +195,13 @@ await part('which device has Talk', async () => {
   // Every page is told of another question, though one was listened for already.
   const told = []
   const l = makeListening({ changed: () => told.push(l.by()), now: () => at })
-  l.dictating('mic-page-b', true, 'talk', { from: 104_000, n: 1 })
-  l.dictating('mic-page-b', true, 'talk', { from: 104_000, n: 2 })
-  l.dictating('mic-page-e', true, 'talk', { from: 108_000, n: 1 })
+  l.dictating('mic-page-b', true, 'talk', 1, 104_000)
+  l.dictating('mic-page-b', true, 'talk', 2, 104_000)
+  l.dictating('mic-page-e', true, 'talk', 1, 108_000)
   ok(told.join() === 'mic-page-b,mic-page-e' && l.since() === 108_000, 'a question on one device after another\'s: every page is told of it, once', [told, l.since()])
-  l.dictating('mic-page-b', false, 'talk', { n: 3 })
-  l.dictating('mic-page-e', false, 'talk', { n: 3 })
-  l.dictating('mic-page-e', true, 'talk', { from: 108_000, n: 2 })
+  l.dictating('mic-page-b', false, 'talk', 3)
+  l.dictating('mic-page-e', false, 'talk', 3)
+  l.dictating('mic-page-e', true, 'talk', 2, 108_000)
   ok(l.now() === null, 'what a page said first, getting here last: old news', [l.now(), l.by()])
 })
 // Quick answers go only where the Chief of Staff's own do.
@@ -1048,12 +1048,28 @@ try {
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
     ok(!!(await T.is('ended', 3000)) && /started talking somewhere else/.test(await T.line()) && await mics() === 0, 'Talk on another device: this one ends, and says why', [await T.state(), await T.line(), await mics()])
     await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
-    await T.talk.click()
+    const [told] = await Promise.all([T.p.waitForRequest((r) => /\/dictation\/listening/.test(r.url())), T.talk.click()])
     ok(!!(await T.is('listening', 8000)) && await mics() === 1, 'and Talk pressed here again: it listens at once', [await T.state(), await T.line(), await mics()])
+    // The tap's own on and off heard of only now, with the phone's question, from before, still there.
+    const me = told.postDataJSON().id
+    const by = (id) => until(async () => (await kit.api('/fleet')).listeningBy === id, 3000, 50)
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
+    await kit.you('/dictation/listening', { id: me, on: true, what: 'talk' }); const m1 = await by(me); await sleep(700)
+    await kit.you('/dictation/listening', { id: me, on: false }); const m2 = await by('mic-aphone'); await sleep(700)
+    ok(!!m1 && !!m2 && await T.state() === 'listening' && await mics() === 1, 'the phone\'s question from before, heard of again: it goes on listening', [!!m1, !!m2, await T.state(), await T.line(), await mics()])
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
     await sleep(400)
     const a = await T.say("what's blocked?")
     ok(!!(await T.sound(true, a.to)), 'and it answers')
+    // A tap's on that arrives after its off: no other device takes this one for listening still.
+    await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
+    let late = 0
+    await T.p.route('**/api/dictation/listening', async (r) => { if (r.request().postDataJSON().on) { await sleep(700); late++ } await r.continue() })
+    await T.talk.click()
+    await until(() => late, 5000, 50); await sleep(500)
+    const f = await kit.api('/fleet')
+    ok(late === 1 && !f.listening, 'a tap\'s on that arrives after its off: nothing\'s taken for listening', [late, f.listening, f.listeningBy])
+    await T.p.unroute('**/api/dictation/listening')
     await T.close()
   })
   await part('a meeting in another window', async () => {
