@@ -522,7 +522,7 @@ export function converse(o) {
   // Its quick answers made ready, and kept so.
   // (first: this conversation takes over from any other, on whichever device; order: when, among them.)
   let order = 0
-  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; order ||= r?.n || 0 }, (e) => { if (!over && e?.code === 'one') o.end('one') })
+  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; if (!order && r?.n) { order = r.n; o.ordered?.() } }, (e) => { if (!over && e?.code === 'one') o.end('one') })
   open()
   const keeping = setInterval(open, 60_000)
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, here, true)

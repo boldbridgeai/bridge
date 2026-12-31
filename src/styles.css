@@ -2955,6 +2955,7 @@ select.st-input:hover { border-color: var(--ink-3); }
 .st-row.between { justify-content: space-between; }
 .st-row.between > p { margin: 0; flex: 1; min-width: 200px; }
 .st-note { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; padding: 8px 11px; border-radius: 9px; font-size: 12.5px; background: var(--pane-2); border: 1px solid var(--line); flex-wrap: wrap; }
+.st-note > .st-say { flex: 1; min-width: 0; } /* long words beside its icon, not under it */
 .st-note.ok { color: var(--good); }
 .st-note.warn { color: var(--warning); }
 .st-note.bad { color: var(--critical); }

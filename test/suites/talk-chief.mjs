@@ -158,6 +158,19 @@ await part('what else is listening', async () => {
   ok(l.look() === 'meeting', 'its recording paused (off the record): still a meeting', told)
   meeting = null
   ok(l.look() === null && told.at(-1) === null, 'one that\'s over isn\'t, nor a page gone without a word', told)
+  // A tap on Talk says on, then off, almost at once, and they come the other way round.
+  l.dictating('mic-tapped', false, 'talk', 2)
+  l.dictating('mic-tapped', true, 'talk', 1)
+  ok(l.now() === null, 'on and off that arrive the other way round: it isn\'t listening', l.now())
+  l.dictating('mic-tapped', true, 'talk', 3)
+  ok(l.now() === 'talk', 'and the next time it is', l.now())
+  const n = told.length
+  l.dictating('mic-tapped', true, 'talk', 4)
+  ok(told.length === n, 'it says so again: nothing new', told)
+  l.dictating('mic-another', true, 'talk', 1)
+  ok(told.length === n + 1 && l.by() === 'mic-another', 'another page listening for the same: said, and which', [told, l.by()])
+  l.dictating('mic-another', false, 'talk', 2)
+  l.dictating('mic-tapped', false, 'talk', 5)
 })
 await part('a conversation whose page has gone', async () => {
   let at = 1000
