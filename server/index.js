@@ -5244,7 +5244,14 @@ const meetItems = makeMeetItems({
   fleet: () => fleetView(),
   handTo: (paneId, text) => handTo(paneId, text),
   unqueue: (paneId, id) => { try { queue.remove(paneId, id); pushFleet(); return true } catch { return false } },
-  closePane: (paneId) => closePane(paneId),
+  // (A helper of its own, by the pane it was found in just now.)
+  closePane: async (paneId) => {
+    const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
+    if (!a?.tabId) return
+    await archiveWhere((x) => x.tabId === a.tabId).catch(() => {})
+    await rt.closeTab(a.tabId)
+    pushFleet()
+  },
   link: async (thread, paneId) => { const r = threads.link(thread, paneId, await fleetView()); if (r) pushFleet(); return r },
   projects: () => projects.list(),
   resolveDir: (p) => places.resolveDir(p),
