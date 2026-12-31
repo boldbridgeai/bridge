@@ -191,7 +191,9 @@ when what's past its 30 days goes, and every six hours while it runs.
 The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
 recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
 reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
-memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+memory note you drop. In Memory it goes for a name you take out, a Tidy Up, two names you merge and
+what you keep of the nightly tidy's changes. A name or note deleted for good takes what's kept of it
+there with it. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
 the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
 whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
 the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
@@ -285,10 +287,10 @@ with a summary Bridge AI makes on your computer of what it shows (your agents, w
 asked and said, what waits on you, the agent on your screen; of an agent or a chat on a model on this
 computer only its kind, its space, how it's doing and the name you gave it if you did, never what it
 was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
-fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
-Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
-computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
-NG on your computer.
+fetched from the internet), by the natural voice made on your computer once you download it in Settings ›
+Meetings & Voice or in Talk's card (Phonon in English, Supertonic 3 in the other languages, each one download
+from Hugging Face when you ask for it; the answer is read on your computer and its sound goes only to the
+device you're using), or, on a device with none, by eSpeak NG on your computer.
 
 Tapping Talk opens a conversation, and the microphone of the device you tapped it on stays on until it ends:
 you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and

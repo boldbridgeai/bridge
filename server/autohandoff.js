@@ -365,7 +365,7 @@ export function makeAutoHandoff({
           ...(acct ? { account: acct } : {}),
           ...(step.model ? { model: step.model } : {}),
         })
-        if (out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
+        if (out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.', { now: true }) // (before what's held for it)
       } else {
         out = await handoff.go(a.paneId, {
           to: step.kind,

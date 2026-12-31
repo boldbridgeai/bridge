@@ -473,8 +473,8 @@ function create(o = {}) {
     calendar: () => act.calendar(),
     needs: (a) => act.needs(agentAt(a)),
     // An answer given in the card that wasn't taken, once the card has closed: said, and a click opens Needs
-    // You at it (window.jsx).
-    lost: (a) => { const x = agentAt(a); if (x) o.notify?.(x.name ? `${x.name}: your answer wasn't taken` : "Your answer wasn't taken", clip(String(a.why || 'Open it to answer.'), 200), () => act.needs(x)) },
+    // You at it (window.jsx). moved: it wasn't asked any more, so nothing went wrong.
+    lost: (a) => { const x = agentAt(a); if (x && a.moved) o.notify?.(x.name || 'Needs You', `${clip(String(a.why || 'Already answered'), 80)}. Your answer wasn't sent.`, () => act.needs(x)); else if (x) o.notify?.(x.name ? `${x.name}: your answer wasn't taken` : "Your answer wasn't taken", clip(String(a.why || 'Open it to answer.'), 200), () => act.needs(x)) },
     // One at work: its chat, here or on the computer it's on. view: its terminal, to read all it asks.
     agent: (a) => {
       const x = agentAt(a)

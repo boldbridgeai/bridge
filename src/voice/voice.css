@@ -61,32 +61,7 @@
 @media (max-width: 1180px) { .talk-btn kbd { display: none; } }
 .talk-lost { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
 
-/* The card: under the top bar on the right on a computer; above the tabs, the phone's width less its
-   margins, on a phone. Over what's there, never moving it. */
-.talk-card { position: fixed; z-index: 390; top: 58px; right: 16px; width: min(380px, calc(100vw - 32px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px; border-radius: 14px; background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow-lg); color: var(--ink); overflow: hidden; }
-/* (While a meeting records: clear of its Pause and Stop.) */
-.talk-card.low { top: auto; bottom: 24px; }
-.talk-card:not(.phone) .talk-head { cursor: grab; touch-action: none; }
-.talk-card:not(.phone) .talk-head:active { cursor: grabbing; }
-.talk-card.phone { top: auto; left: 16px; right: 16px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); max-height: 62vh; }
-.talk-card.talk-only-sends { padding: 10px 12px; }
-.talk-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.talk-mark { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--pane-2); color: var(--accent); }
-.talk-mark.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--pane)); }
-.talk-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.talk-title .link-btn { color: inherit; text-decoration: none; font-weight: 600; }
-.talk-x { flex: none; }
-.talk-line { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.4; min-width: 0; }
-.talk-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.talk-line.error { color: var(--ink-2); }
-.talk-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: talk-pulse 1.2s ease-in-out infinite; }
-.talk-dot.follow { background: var(--accent); }
-@keyframes talk-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .talk-dot { animation: none; } }
-.talk-you { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
-.talk-who { font-weight: 600; color: var(--ink-3); margin-right: 4px; }
-.talk-answer { flex: 1 1 auto; min-height: 0; overflow-y: auto; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); }
-.talk-note { margin: 0; overflow-wrap: anywhere; }
+/* What the card (talkface.css), the phone's screen below and Settings share. */
 .talk-voice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
 .talk-voice-line { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .talk-voice-acts { display: inline-flex; align-items: center; gap: 12px; }
@@ -98,45 +73,7 @@
 .talk-send-what { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .talk-send-why { display: block; margin-top: 2px; color: var(--ink-3); }
 .talk-send-acts { flex: none; display: flex; gap: 6px; margin-left: auto; }
-.talk-acts { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
-.talk-gap { flex: 1; }
-.app.narrow .talk-btn, .talk-card.phone .talk-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
-.talk-card.phone .btn.small { height: 34px; padding: 0 12px; font-size: 13px; }
-
-/* A conversation (Talk.jsx Conversation): what's going on in the middle, big enough to tell at a glance; what's
-   been said under it; Mute and End always at the bottom. */
-.tk-conv { gap: 14px; padding-bottom: 16px; }
-.tk-now { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0 4px; text-align: center; min-width: 0; }
-.tk-state { font-size: 17px; font-weight: 600; letter-spacing: -.01em; margin-top: 9px; }
-.tk-line { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); max-width: 100%; overflow-wrap: anywhere; min-height: 1.45em; }
-.tk-mark { --loud: 0; position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--pane-2); color: var(--accent); }
-.tk-mark::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); opacity: 0; transform: scale(calc(1 + var(--loud) * .34)); transition: opacity .2s; }
-.tk-mark.s-listening::before { opacity: 1; }
-.tk-mark > * { position: relative; }
-.tk-mark.s-muted, .tk-mark.s-paused, .tk-mark.s-away, .tk-mark.s-far, .tk-mark.s-ended { color: var(--ink-3); }
-.tk-mark.s-lost { color: var(--warning); }
-.tk-bars { display: flex; align-items: center; gap: 4px; height: 30px; }
-.tk-bars i { width: 4px; height: 30px; border-radius: 2px; background: currentColor; transform: scaleY(calc(.2 + var(--loud) * var(--of, .8))); }
-.tk-bars i:nth-child(1), .tk-bars i:nth-child(5) { --of: .38; }
-.tk-bars i:nth-child(2), .tk-bars i:nth-child(4) { --of: .62; }
-.tk-dots { display: flex; gap: 6px; }
-.tk-dots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: tk-think 1.3s ease-in-out infinite; }
-.tk-dots i:nth-child(2) { animation-delay: .16s; }
-.tk-dots i:nth-child(3) { animation-delay: .32s; }
-@keyframes tk-think { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tk-dots i { animation: none; } .tk-bars i { transform: scaleY(var(--of, .8)); } }
-.tk-said { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.5; }
-.tk-said p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.tk-you { align-self: flex-end; max-width: 88%; padding: 7px 12px; border-radius: 14px 14px 4px 14px; background: var(--pane-2); color: var(--ink-2); }
-.tk-you.now { color: var(--ink); }
-.tk-acts { flex: none; display: flex; justify-content: center; gap: 10px; }
-.tk-acts .btn { flex: 1 1 0; max-width: 160px; height: 38px; justify-content: center; border-radius: 999px; font-size: 13.5px; }
-.tk-acts .btn > svg { color: var(--accent); }
-.tk-acts .tk-mute.on { color: var(--ink); }
-.tk-acts .talk-end > svg { color: var(--ink-3); }
-.talk-card.phone.tk-conv .tk-acts .btn { height: 44px; font-size: 15px; max-width: none; }
-.talk-card.phone.tk-conv .tk-mark { width: 72px; height: 72px; }
-.talk-card.phone.tk-conv .tk-said { font-size: 15px; }
+.app.narrow .talk-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
 
 /* Talking on a phone (PhoneTalk.jsx): a screen of its own. One shape in the middle, a ring while it listens, a
    small disc while it thinks, a full one while it speaks; the words under it; Mute and End where a thumb is. */
@@ -222,15 +159,3 @@
 /* On your message's own colour, so in its ink, a little quieter. */
 .msg-said { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 11px; color: inherit; opacity: .85; }
 .msg-said > svg { color: inherit; }
-
-/* Talk over other apps (MiniTalk.jsx): the desktop app's small card, in a window of its own. */
-html.is-talkcard, html.is-talkcard body, html.is-talkcard #root { background: transparent !important; overflow: hidden; }
-.mini-talk { margin: 4px 6px 8px; padding: 8px 8px 8px 12px; border-radius: 16px; background: var(--pane); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 6px rgb(0 0 0 / .14); display: flex; flex-direction: column; gap: 8px; }
-.mini-talk-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.mini-talk-mark { flex: none; color: var(--accent); display: grid; place-items: center; }
-.mini-talk-mark:is(.s-muted, .s-paused, .s-away, .s-far) { color: var(--ink-3); }
-.mini-talk-mark.s-lost { color: var(--warning); }
-.mini-talk-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; color: var(--ink-3); }
-.mini-talk-words b { font-size: 13px; font-weight: 600; color: var(--ink); }
-.mini-talk-words > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mini-talk-send { flex: 1; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

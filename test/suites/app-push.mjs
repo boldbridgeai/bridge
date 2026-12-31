@@ -269,7 +269,7 @@ try {
   for (const kind of ['ios', 'android']) {
     const old = await pair(kind, { before: true })
     const s = await old.settings()
-    ok(!!(await has(s, 'from before it had notifications')) && !(await s.locator('button', { hasText: 'Turn on' }).count()), `an ${kind === 'ios' ? 'iPhone' : 'Android'} app from before says to update it`, await s.innerText())
+    ok(!!(await has(s, 'They come with its next update')) && !(await s.locator('button', { hasText: 'Turn on' }).count()), `an ${kind === 'ios' ? 'iPhone' : 'Android'} app from before says to update it`, await s.innerText())
     await old.ctx.close()
   }
 } finally {

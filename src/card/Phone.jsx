@@ -21,16 +21,16 @@ import { t } from '../i18n/index.js'
 // Closed by a tap outside it, Esc, its button again, and whatever is opened from it.
 const event = (name, detail = {}) => window.dispatchEvent(new CustomEvent(name, { detail }))
 
-export default function Phone({ m, elapsed, onClose, quota = null, primary = 'claude', onNeeds, onAgents }) {
+export default function Phone({ m, elapsed, onClose, fleet = null, quota = null, primary = 'claude', onNeeds, onAgents }) {
   const [calls, askCalls, lostCalls] = useLive('/calls', 4000)
   const [map] = useLive('/agent-map', 4000)
   const [jobs] = useLive('/tools/jobs', 4000)
   const conf = usePoll('/config', 10 * 60 * 1000).data
-  const ny = useNeedsYou({ fleet: null, open: true })
+  const ny = useNeedsYou({ fleet, open: true })
   const [note, setNote] = useState(null)
   const say = (n) => setNote(n && { ...n, close: () => setNote(null) })
-  // (One that wasn't taken, said once the card has closed.)
-  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why) => window.alert(`${it.agent?.title || t('Agent')}: ${why}`) })
+  // (One that wasn't taken, said once the card has closed: not one that wasn't asked any more.)
+  const ans = useAnswers({ refresh: ny.refresh, onNote: say, onLost: (it, why, moved) => { if (!moved) window.alert(`${it.agent?.title || t('Agent')}: ${why}`) } })
   const focus = useFocus()
   const none = !!map && !(map.devices || []).some((d) => d.agents?.length)
   const [kinds] = useLive('/agent-kinds', 10_000, none)
@@ -76,6 +76,7 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
   }
   const d = cardOf({ phone: true, calls, needs: ny.data, map, jobs, usage, kinds, rec, focus: focus.on, gone: ans.gone, lost: ny.failed, heard: ny.at, lostCalls, now })
   d.needs.items = ans.dress(d.needs.items)
+  d.needs.told = ans.told
   const scan = own?.tools.find((x) => x.id === 'scan')
   d.quick = [
     ...(d.first ? [] : [{ id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: go(() => event('bridge-new-agent')) }]),

@@ -4,7 +4,9 @@
 // routes), not only made.
 // A file left (another opened) with a change made elsewhere still to pick from; left with its save
 // refused; left with the computer not answering at all, sent again by itself once it does, and after a
-// reload too; a cell, words on a slide and a Markdown deck's left before they were put in; ⌘S in a cell;
+// reload too (one deleted meanwhile, as its draft); left with a save on its way and the window gone before it's answered, or the file opened
+// again; a big sheet still being written as the window's closed; something made, its answer slow, another
+// file typed in meanwhile; a cell, words on a slide and a Markdown deck's left before they were put in; ⌘S in a cell;
 // typed while a new version from outside is on its way; the window reloaded, or gone without a word (a
 // crash), a sheet too; Show theirs keeping yours in Versions; a document whose save fails, trying again
 // by itself; the desktop app's window asked to close. Files: typed while a save is on its way, and kept
@@ -32,12 +34,13 @@ try {
   const at = (n) => path.join(dir, n)
   const read = (n) => { try { return fs.readFileSync(at(n), 'utf8') } catch { return '' } }
   const page1 = (w) => `<!doctype html><title>${w}</title><h1>${w}</h1>`
-  for (const n of ['clash', 'refused', 'away', 'reload', 'crash', 'race', 'app', 'phone', 'emptied']) fs.writeFileSync(at(`${n}.html`), page1('As it was'))
+  for (const n of ['clash', 'refused', 'away', 'reload', 'crash', 'race', 'app', 'phone', 'emptied', 'busy', 'again', 'twice', 'shed']) fs.writeFileSync(at(`${n}.html`), page1('As it was'))
   fs.writeFileSync(at('other.md'), '# Other\n\nNothing here.\n')
   fs.writeFileSync(at('diary.md'), '# Diary\n\nMonday.\n')
   fs.writeFileSync(at('talk.md'), '---\nmarp: true\n---\n\n# Spring plan\n\n- First point\n')
   const book = async (n) => { const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Costs'); ws.addRow(['Item', 'Cost']); ws.addRow(['Paint', 120]); await wb.xlsx.writeFile(at(n)) }
   await book('costs.xlsx'); await book('keys.xlsx'); await book('left.xlsx')
+  fs.writeFileSync(at('log.md'), '# Log\n\nTuesday.\n')
   const P = await import(pathToFileURL(path.join(ROOT, 'src/components/studio/pptx.js')).href)
   fs.writeFileSync(at('slides.pptx'), Buffer.from(await P.pptxOf(P.slidesOf('---\nmarp: true\n---\n\n# Garden fair\n\n---\n\n# Stalls\n'), null, {})))
   const draftDir = path.join(kit.data, 'studio', 'drafts')
@@ -128,6 +131,156 @@ try {
   await answer()
   await w.page('away.html')
   ok(!!(await until(async () => /then reloaded/.test(await w.code.inputValue()), 10000, 150)), 'reloaded before it answered: opened again, what was typed is there', { code: await w.code.inputValue().catch(() => ''), disk: read('away.html') })
+
+  // Deleted while it's open, its computer then not answering, more typed and left: kept here too, and
+  // in its draft there once it answers (the last words were kept nowhere, and nothing said so).
+  fs.writeFileSync(at('deleted.html'), page1('As it was'))
+  await w.page('deleted.html')
+  await w.code.fill(page1('Typed'))
+  await sleep(200)
+  fs.rmSync(at('deleted.html'))
+  await looked(p)
+  await p.locator('.sd-gone').waitFor({ timeout: 15000 }).catch(() => {})
+  answer = await noAnswer(p)
+  await w.code.fill(page1('Typed, deleted, and left'))
+  await w.other()
+  await sleep(500)
+  await answer()
+  const inDraft = (words) => { try { return fs.readdirSync(draftDir).some((n) => n.endsWith('.bin') && fs.readFileSync(path.join(draftDir, n), 'utf8').includes(words)) } catch { return false } }
+  ok(!!(await until(() => inDraft('Typed, deleted, and left'), 20000, 200)), 'deleted while open, then left with its computer not answering: its last words in its draft once it answers', drafts())
+
+  // ---------- Left with a save on its way ----------
+  // A slow link: the save's answer is long in coming, more is typed meanwhile, the file is left and
+  // the window goes before that answer is here. What was typed since was kept nowhere.
+  for (const [n, what] of [['busy.html', 'a page'], ['log.md', 'a document, which saves itself']]) {
+    const slow = await open()
+    let answered = null
+    const answer = new Promise((r) => { answered = r })
+    let puts = 0
+    await slow.p.route(saves, async (r) => {
+      if (r.request().method() !== 'PUT') return r.fallback()
+      puts++
+      try { const res = puts === 1 ? await r.fetch() : null; await answer; await (res ? r.fulfill({ response: res }) : r.fallback()) } catch { /* the window's gone */ }
+    })
+    const pm = slow.p.locator('.sd-page .ProseMirror')
+    if (n === 'busy.html') { await slow.page(n); await slow.code.fill(page1('Saved so far')) } else {
+      await slow.file(n)
+      await pm.filter({ hasText: 'Tuesday' }).waitFor({ timeout: 15000 })
+      await pm.click(); await slow.p.keyboard.press(`${MOD}+End`); await slow.p.keyboard.type(' Saved so far.')
+    }
+    await slow.p.keyboard.press(`${MOD}+s`)
+    await until(() => /Saved so far/.test(read(n)), 8000, 50)
+    if (n === 'busy.html') await slow.code.fill(page1('Saved so far, and typed since'))
+    else await slow.p.keyboard.type(' And typed since.')
+    await slow.other()
+    await sleep(500)
+    // (Closed without a word, as a phone or a crash does; its browser's storage is the next window's.)
+    await slow.p.close()
+    answered()
+    ok(!/typed since/.test(read(n)), `(${n}: what was typed since hadn't got there)`, read(n))
+    const next = await slow.ctx.newPage()
+    await next.goto(kit.url)
+    await next.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    const inIt = () => next.evaluate(() => document.querySelector('.sd-code')?.value ?? document.querySelector('.sd-page .ProseMirror')?.innerText ?? '')
+    const back = await until(async () => {
+      if (/typed since/.test(await inIt())) return true
+      if (!(await next.locator('.sd-file').count())) await next.evaluate((detail) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail })), { root: 'home', path: `Notes/${n}` })
+      return false
+    }, 15000, 300)
+    ok(!!back, `${what} left with a save on its way, the window gone before it's answered: opened again, what was typed since is there`, { shown: await inIt(), disk: read(n), drafts: drafts() })
+    await slow.ctx.close()
+  }
+  // The window kept, and the file opened again before that answer: with what was typed, not as it was.
+  {
+    let puts = 0
+    await p.route(saves, async (r) => {
+      if (r.request().method() !== 'PUT' || ++puts > 1) return r.fallback()
+      const res = await r.fetch(); await sleep(2500); await r.fulfill({ response: res })
+    })
+    const saidBefore = w.said.length
+    await w.page('again.html')
+    await w.code.fill(page1('One'))
+    await p.keyboard.press(`${MOD}+s`)
+    await until(() => /One/.test(read('again.html')), 8000, 50)
+    await w.code.fill(page1('One, two'))
+    await w.other()
+    await w.page('again.html')
+    const first = await w.code.inputValue()
+    ok(/One, two/.test(first) && !!(await until(() => /One, two/.test(read('again.html')), 8000, 100)) && !(await w.bar.count()) && w.said.length === saidBefore, 'left with a save on its way and opened again at once: as it was left, and saved, nothing to pick', { first, disk: read('again.html'), bar: await w.bar.allInnerTexts(), said: w.said.slice(saidBefore) })
+    await p.unroute(saves)
+  }
+
+  // The same, and neither save answered: what was typed last is what's kept, not what the first one had,
+  // and it's said once.
+  {
+    let puts = 0
+    await p.route(/\/api\/studio\/(file|draft)\?/, async (r) => {
+      if (r.request().method() !== 'PUT') return r.fallback()
+      if (/\/file\?/.test(r.request().url()) && ++puts === 1) await sleep(1500)
+      await r.abort()
+    })
+    const saidBefore = w.said.length
+    await w.page('twice.html')
+    await w.code.fill(page1('One'))
+    await p.keyboard.press(`${MOD}+s`)
+    await until(() => puts, 5000, 20)
+    await w.code.fill(page1('One, two'))
+    await w.other()
+    await until(() => w.said.length > saidBefore, 8000, 100)
+    await sleep(1500)
+    const told = w.said.slice(saidBefore)
+    await p.unroute(/\/api\/studio\/(file|draft)\?/)
+    ok(!!(await until(() => /One, two/.test(read('twice.html')), 20000, 200)) && told.length === 1 && /They're kept on this device/.test(told[0]), 'left with a save on its way, then neither answered: said once, and the last words are the ones saved once it answers', { disk: read('twice.html'), told })
+  }
+  // A big sheet takes a moment to write as it's left: closing the window in that moment asks first.
+  {
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Costs')
+    for (let i = 0; i < 12000; i++) ws.addRow([`Item ${i}`, i, `Shelf ${i % 40}`, i * 1.5, `Note about item ${i}`, i % 7])
+    await wb.xlsx.writeFile(at('stock.xlsx'))
+    await w.file('stock.xlsx')
+    await until(async () => (await p.locator('.sd-univer canvas').count()) > 0 && /Costs/.test(await p.locator('.sd-univer').innerText().catch(() => '')), 45000)
+    await sleep(1200)
+    const c = await p.locator('.sd-univer canvas').evaluateAll((cs) => cs.map((c) => { const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }).sort((a, b) => b.w * b.h - a.w * a.h)[0])
+    await p.mouse.click(c.x + 90, c.y + 20 + 4 * 24 - 12); await sleep(300)
+    await p.keyboard.type('Counted'); await p.keyboard.press('Enter')
+    await until(async () => /Unsaved/.test(await p.locator('.sd-status').innerText()), 5000, 50)
+    const asks = () => p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+    const asked = await p.evaluate((detail) => new Promise((done) => {
+      const name = () => document.querySelector('.sd-file .pane-head h2 .mid-name')?.getAttribute('title')
+      const seen = new MutationObserver(() => { if (name() === 'stock.xlsx') return; seen.disconnect(); done(!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))) })
+      seen.observe(document.body, { subtree: true, childList: true, attributes: true })
+      window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail }))
+    }), { root: 'home', path: 'Notes/other.md' })
+    const inFile = await until(async () => { const z = await JSZip.loadAsync(fs.readFileSync(at('stock.xlsx'))).catch(() => null); if (!z) return false; const all = await Promise.all(Object.keys(z.files).filter((k) => /sharedStrings|sheet1\.xml$/.test(k)).map((k) => z.file(k).async('string'))); return all.some((x) => /Counted/.test(x)) }, 20000, 300)
+    ok(asked === true && !!inFile && !!(await until(async () => !(await asks()), 5000, 100)), 'a big sheet just left, still being written: closing the window asks first; once it\'s saved, it doesn\'t', { asked, inFile: !!inFile, after: await asks() })
+  }
+
+  // ---------- Something made, its computer slow to say so ----------
+  // Another file opened before the answer: the new one opened over it, and what was typed next went
+  // to the new one, or nowhere.
+  {
+    let made = null
+    await p.route(/\/api\/studio\/new$/, async (r) => { const res = await r.fetch(); await until(() => made, 15000, 50); await r.fulfill({ response: res }) })
+    await until(async () => { await p.locator('.rail-nav-btn', { hasText: 'Studio' }).click(); return p.locator('.sd-home').waitFor({ timeout: 1500 }).then(() => true, () => false) }, 20000, 300)
+    await p.locator('.sd-new-open').click()
+    await p.locator('.sd-new-menu [role="menuitem"]', { hasText: 'Page' }).first().click()
+    await p.locator('.sd-new-form input').fill('Later')
+    await p.locator('.sd-new-form select').selectOption('studio')
+    await p.locator('.sd-new-form button', { hasText: 'Make it' }).click()
+    const later = path.join(kit.data, 'studio', 'files', 'Later.html')
+    await until(() => fs.existsSync(later), 10000, 50)
+    await w.page('shed.html')
+    await w.code.fill(page1('Typed in the'))
+    made = true
+    await sleep(1200)
+    await w.code.click()
+    await p.keyboard.press(`${MOD}+a`)
+    await p.keyboard.type('Typed in the shed')
+    const name = await p.evaluate(() => document.querySelector('.sd-file .pane-head h2 .mid-name')?.getAttribute('title'))
+    await w.other()
+    ok(!!(await until(() => read('shed.html') === 'Typed in the shed', 8000, 100)) && name === 'shed.html' && !/Typed/.test(fs.readFileSync(later, 'utf8')), 'a page made, another opened before its computer answered: the other stays, and has what was typed', { name, shed: read('shed.html'), later: fs.readFileSync(later, 'utf8').slice(-120) })
+    await p.unroute(/\/api\/studio\/new$/)
+  }
 
   // ---------- Left before what's typed was put in ----------
   const grid = async (n) => { await w.file(n); return until(async () => (await p.locator('.sd-univer canvas').count()) > 0 && /Costs/.test(await p.locator('.sd-univer').innerText().catch(() => '')), 45000) }

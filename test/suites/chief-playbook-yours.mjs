@@ -11,6 +11,8 @@
 //   a task's title or what it needs that a program wrote or changed stays out of your answer to it, which is
 //     yours; an idea a program changed goes in as not all yours; a message of a program's you send again is
 //     still the program's;
+//   on a computer slow to show that your line went in, what the Chief notes meanwhile is yours, just after a
+//     program's turn too, and a program's still waits;
 //   what's waiting is out of the file before the Chief works on a task a program sends, and what a turn
 //     no person sent writes is put back while it's still at work;
 //   nothing you wrote is lost: a whole file written over what you had waiting leaves both, a hundred and
@@ -158,6 +160,29 @@ try {
     await got('And mind the tests.')
     await rested()
     ok(!told.test(lineOf('And mind the tests.')) && read().includes('- Late step of mine') && read().includes('- Mind the tests') && !(await waiting()).length, 'Send Now on a turn of yours: all of it still yours, and nothing is added', await waiting())
+  })
+
+  // (Your line taken, and worked on, 2.6 s before its box is drawn empty, which is when Bridge AI sees that it
+  // went: a look at the fleet, each 1.5 s, always comes in between.)
+  await part('on a computer slow to show that your line went in', async () => {
+    const late = '[shows late 2600]'
+    await rested()
+    await you(`/agents/${pane()}/prompt`, { text: `With nothing before it. [playbook Late, with nothing before it] ${late} [busy 6]` })
+    await rested()
+    ok(read().includes('- Late, with nothing before it') && !(await waiting()).length, 'what the Chief notes before Bridge AI sees that your line went in: yours', await waiting())
+    await kit.api(`/agents/${pane()}/prompt`, { text: 'A helper is done.' })
+    await got('A helper is done.')
+    await until(async () => (await statusOf()) === 'working', 5000, 50)
+    await until(async () => (await statusOf()) !== 'working', 15000, 50)
+    await you(`/agents/${pane()}/prompt`, { text: `Right after a program's. [playbook Late, right after a program's] ${late} [busy 6]` })
+    await rested()
+    ok(!/From Bridge AI/.test(lineOf('Right after a program')) && read().includes("- Late, right after a program's") && !(await waiting()).length, 'the same just as it\'s done with what a program sent', { line: lineOf('Right after a program'), waits: await waiting() })
+    await clear()
+    await kit.api(`/agents/${pane()}/prompt`, { text: `A program's own. [playbook Late, a program's own] ${late} [busy 6]` })
+    const x = await until(says("Late, a program's own"), 15000)
+    await rested()
+    ok(x && !read().includes("Late, a program's own"), 'a program\'s line, shown as late: it still waits for you', { waits: await waiting() })
+    await clear()
   })
 
   await part('what isn\'t yours, in a line of yours', async () => {

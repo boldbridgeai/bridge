@@ -36,7 +36,7 @@ const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}
 const lines = out.split('\n')
 // Each step with how long it took, for the log.
 for (const l of lines) if (/^(ok|FAIL|--) /.test(l)) console.log(`  ${l}`)
-for (const name of ['server starts', 'without its key, the API is refused', 'UI is served', 'setup detects agents', 'notifications, phone, updates and diagnostics load', 'a terminal runs a command']) {
+for (const name of ['server starts', 'without its key, the API is refused', 'UI is served', 'setup detects agents', 'notifications, phone, updates and diagnostics load', 'the natural voice\'s program makes a sound', 'a terminal runs a command']) {
   ok(lines.some((l) => l.startsWith(`ok   ${name}`)), `the release's smoke test, from source: ${name}`, lines.find((l) => l.includes(name)) || out.slice(-1500))
 }
 ok(r.status === 0, 'and it passes as a whole, as each build has to before a release is published', out.slice(-2500))

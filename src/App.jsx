@@ -32,7 +32,7 @@ import { pick as pickToTranscribe, canPickFolder } from './components/meetings/t
 import { memoryTab, meetingsAt, openToKeep, setMemoryFocus } from './components/memory/open.js'
 import { openInsights } from './components/insights/open.js'
 import { openModels } from './components/models/open.js'
-import { openFirst } from './pwa.js'
+import { openFirst, tidyNotes } from './pwa.js'
 import SignInHost from './components/SignInHost.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
@@ -551,6 +551,7 @@ function App() {
   const update = { ...updates, data: withApp(updates.data) }
   const upNote = useUpdateNote(update.data)
   const prevStatus = useRef({})
+  const askNotes = useRef({}) // paneId -> this browser's notification that it needs you
   useRuntimeTheme()
 
   const set = (patch) => setL((l) => ({ ...l, ...patch }))
@@ -627,6 +628,7 @@ function App() {
   // inbox: null when closed, else { focus }.
   const [inbox, setInbox] = useState(null)
   const ny = useNeedsYou({ fleet, open: !!inbox || (phoneTabs && mtab === 'needs'), on: !cloudOnly })
+  useEffect(() => { tidyNotes(ny.data, ny.at) }, [ny.data]) // eslint-disable-line react-hooks/exhaustive-deps
   // (On a phone, each into its place: phoneTabs, above.)
   useEffect(() => {
     if (!phoneTabs) return
@@ -746,13 +748,17 @@ function App() {
     for (const a of agents) {
       if (a.reopening || a.cantReopen) continue // (not back yet: no news of it)
       const before = prevStatus.current[a.paneId]
+      // (Answered, wherever: what said it needs you goes.)
+      if (a.status !== 'blocked') { askNotes.current[a.paneId]?.close(); delete askNotes.current[a.paneId] }
       // In the Mac app, Bridge itself posts these (so they work while the window is hidden).
       if (before && before !== a.status && (a.status === 'blocked' || a.status === 'done') && document.hidden && !window.bridgeApp && !a.muted &&
         'Notification' in window && Notification.permission === 'granted') {
         const name = a.chief ? nameOf(a) : agentName(a)
         const show = (q) => {
+          if (a.status === 'blocked' && prevStatus.current[a.paneId] !== 'blocked') return
           const n = new Notification(a.status === 'blocked' ? (q?.text ? t('{name} needs you', { name }) : t('Agent needs you')) : t('Agent finished'), { body: q?.text || name, tag: a.paneId, silent: conf?.alertSounds === false })
           n.onclick = () => { window.focus(); if (a.status === 'blocked') showChat(a.paneId); openAgentRef.current?.(a.paneId); n.close() }
+          if (a.status === 'blocked') askNotes.current[a.paneId] = n
         }
         // Say what it's asking.
         if (a.status === 'blocked') api(`/agents/${encodeURIComponent(a.paneId)}/question`).then(show, () => show(null))
@@ -1337,7 +1343,6 @@ function App() {
     openAgent(pane)
     try { await sendNow(pane, running ? 'prompt' : 'queue', text, undefined, { typed: 'new' }).sent } catch (e) {
       backInBox({ pane, text })
-      window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
       window.alert(t("Couldn't send it to your Chief of Staff: {why}. It's in its message box.", { why: String(e.message || '').replace(/\.$/, '') }))
     }
   }
@@ -1563,7 +1568,7 @@ function App() {
       <div className="top-left">
       {/* On a phone, Bridge AI's icon opens the one card (src/card/): what needs you, the recording with
           its Stop, Focus and the rest, which were a button each in this bar. */}
-      {!wide && !cloudOnly ? <Quiet name="The card"><PhoneButton needs={needN} working={atWork} quota={quota.data} primary={primary} onNeeds={() => setInbox({})} onAgents={() => setMtab('agents')} /></Quiet>
+      {!wide && !cloudOnly ? <Quiet name="The card"><PhoneButton fleet={fleet} needs={needN} working={atWork} quota={quota.data} primary={primary} onNeeds={() => setInbox({})} onAgents={() => setMtab('agents')} /></Quiet>
         : <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />}
       {railBtn}
       {wide && <BackForward />}

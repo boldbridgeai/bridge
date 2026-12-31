@@ -400,7 +400,7 @@ try {
   const heat = p.locator('.mi-heat')
   ok((await heat.locator('rect.mi-cell').count()) === 7 * 10 && (await heat.locator('rect.mi-cell:not(.l0)').count()) === ins.heat.length, 'when you meet: a square for each weekday and hour from 8 to 6, the hours with meetings shaded', [await heat.locator('rect.mi-cell').count(), ins.heat.length])
   await heat.locator('rect.mi-cell:not(.l0)').first().hover()
-  ok(/^\w+ · \d+ (AM|PM)–\d+ (AM|PM)\s+\d+ (min|h).* in \d+ meetings?$/.test((await heat.locator('.tooltip').innerText().catch(() => '')).trim()), 'and pointing at one, the hour, the time and how many meetings', await heat.locator('.tooltip').innerText().catch(() => ''))
+  ok(/^\w+ · \d+ (AM|PM)–\d+ (AM|PM)\s+[\d.]+ (min|h).* in \d+ meetings?$/.test((await heat.locator('.tooltip').innerText().catch(() => '')).trim()), 'and pointing at one, the hour, the time and how many meetings', await heat.locator('.tooltip').innerText().catch(() => ''))
   // More, closed to start with.
   ok(!(await p.locator('.mi [data-section="weekdays"], .mi [data-section="signals"], .mi .mi-lede').count()), 'the rest is in More, closed to start with')
   await p.locator('.mi .in-more-btn').click()
@@ -517,8 +517,12 @@ try {
   ok(here.join() === there.join() && /Meetings \d/.test(here[0]), 'the Insights page has the same numbers and parts', { here, there })
   // Back and Forward know it, and a person in it opens in People.
   await p.goBack(); ok(!!(await until(async () => await tabBtn('insights').getAttribute('aria-selected').catch(() => '') === 'true', 10000)), 'Back goes to Meetings at Insights')
+  const step = () => p.evaluate(() => window.history.state?.bridgeNav?.i ?? -1)
+  const before = await step()
   await p.locator('.mt-view .mi-sum [data-section="people"] button.in-row').first().click()
   ok(!!(await until(async () => await tabBtn('people').getAttribute('aria-selected') === 'true' && await p.locator('.mi-person h3').isVisible(), 10000)), 'someone in it opens their page in People')
+  // Their page is a step once it has stayed a moment (src/backForward.js SETTLE): Back goes from there.
+  await until(async () => await step() > before, 5000)
   await p.goBack(); ok(!!(await until(async () => await tabBtn('insights').getAttribute('aria-selected') === 'true', 10000)), 'and Back is Insights again')
   ok(!real(desk.errors).length, 'no page errors', desk.errors)
 

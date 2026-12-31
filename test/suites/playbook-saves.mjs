@@ -8,7 +8,9 @@
 //     lines, and as many of them;
 //   an earlier save of a line you were still typing is on the later one's card, asked about once: kept
 //     with it, and when it's dropped a whole line of yours is a card of its own again;
-//   an edit put back while the Chief works is said once.
+//   an edit put back while the Chief works is said once;
+//   a line of yours on its way in, as a slow computer has it: what the Chief writes before Bridge AI sees that
+//     the line went in is yours, and a program's line, somebody else's save or a turn that's both still wait.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -168,6 +170,82 @@ try {
     look(); await sleep(3300); look(); look()
     ok(told.join() === 'playbook' && items().length === 1, 'then said once, another save of it not again', { told, waits: items().map((y) => of(y, '+')) })
     await over(); clear()
+  })
+
+  await part('a line of yours on its way in', async () => {
+    // (Each order of events as a slow computer has them, one after another, with no waiting: the line begins to
+    // go in, the Chief takes it and writes before this computer sees that it went, a look at the fleet comes in
+    // between, and then it's in. Its log and its program are Claude Code's.)
+    const id = '11111111-2222-4333-8444-555555555555'
+    const log = path.join(dir, '.claude', 'projects', chief.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    const logs = (type, content, more = {}) => fs.appendFileSync(log, `${JSON.stringify({ type, sessionId: id, cwd: chief, timestamp: new Date().toISOString(), message: { role: type, content, ...more } })}\n`)
+    const chiefIs = (status) => ({ chief: true, paneId: PANE, kind: 'claude', sessionId: id, cwd: chief, status })
+    const look = (status) => guard.observe({ agents: [chiefIs(status)] })
+    const takes = (line, add = null) => { logs('user', line); if (add) { logs('assistant', [{ type: 'tool_use', id: `t${Math.random()}`, name: 'Bash', input: { command: `echo '- ${add}' >> state/playbook.md` } }]); fs.appendFileSync(pb, `- ${add}\n`) } }
+    const ends = () => logs('assistant', [{ type: 'text', text: 'Noted.' }], { stop_reason: 'end_turn' })
+    const others = () => { origin.before(PANE, 'bridge', chiefIs('idle')); takes('A helper is done.'); origin.submitted(PANE, 'bridge', chiefIs('idle')); look('working'); ends() }
+    const rest = async () => { look('idle'); await sleep(4200); look('idle') }
+    // line: whose it is; seen: whether a look at the fleet saw the turn before it end; by: who writes, 'chief' or
+    // somebody else (nothing in the Chief's log).
+    const goesIn = async (line, { before = others, seen = true, by = 'chief' } = {}) => {
+      const was = read()
+      before()
+      if (seen) look('idle')
+      origin.before(PANE, line, chiefIs('idle'))
+      await sleep(5)
+      const add = `Written as it went in ${Math.random().toString(36).slice(2, 8)}`
+      takes('Note this.', by === 'chief' ? add : null)
+      if (by !== 'chief') fs.appendFileSync(pb, `- ${add}\n`)
+      look('working')
+      const early = read()
+      await sleep(5)
+      origin.submitted(PANE, line, chiefIs('idle'))
+      const told = origin.of(PANE).from
+      look('working')
+      const at = { early: early.includes(add), now: read().includes(add), told, waits: items().map((x) => of(x, '+')) }
+      await sleep(3300)
+      look('working')
+      Object.assign(at, { after: read().includes(add), waitsAfter: items().length })
+      ends(); await rest(); clear()
+      if (by !== 'chief' && read() !== was) fs.writeFileSync(pb, was)
+      return at
+    }
+    const kept = (r) => r.early && r.now && r.after && !r.waits.length && !r.waitsAfter && r.told === 'person'
+    const seenOver = await goesIn('person')
+    ok(kept(seenOver), 'yours, just after a turn a program sent was seen to end: what the Chief notes on it, before Bridge AI sees that your line went in, is yours', seenOver)
+    const notSeen = await goesIn('person', { seen: false })
+    ok(kept(notSeen), 'the same with the end of that turn not seen yet', notSeen)
+    const none = await goesIn('person', { before: () => {} })
+    ok(kept(none), 'the same with no turn before it', none)
+    const theirs = await goesIn('bridge')
+    ok(!theirs.early && !theirs.now && !theirs.after && theirs.waitsAfter === 1, 'a program\'s line, the same way: put back at once, and it waits for you', theirs)
+    const mine = () => { origin.before(PANE, 'person', chiefIs('idle')); takes('One of mine.'); origin.submitted(PANE, 'person', chiefIs('idle')); look('working'); ends() }
+    for (const seen of [true, false]) {
+      const after = await goesIn('bridge', { before: mine, seen })
+      ok(!after.early && !after.now && !after.after && after.waitsAfter === 1, `a program's line just after a turn of yours, its end ${seen ? 'seen' : 'not seen yet'}: what the Chief writes on it isn't taken for yours, before it's seen that it went in either`, after)
+    }
+    const another = await goesIn('person', { by: 'another' })
+    ok(!another.after && another.waitsAfter === 1, 'written by something else as your line goes in: it still waits for you', another)
+    // (Still at work on a program's as yours goes in: not yours alone, however late that's seen.)
+    const was = read()
+    origin.before(PANE, 'bridge', chiefIs('idle')); takes('A helper is done.'); origin.submitted(PANE, 'bridge', chiefIs('idle')); look('working')
+    origin.before(PANE, 'person', chiefIs('working'))
+    takes('Note this.', 'On a turn that is both')
+    look('working')
+    origin.submitted(PANE, 'person', chiefIs('working'))
+    look('working')
+    ok(origin.of(PANE).from === 'mid' && read() === was && !!says('- On a turn that is both'), 'yours while it\'s still at work on a program\'s: what it writes waits, as before', { from: origin.of(PANE).from, waits: items().map((x) => of(x, '+')) })
+    ends(); await rest(); clear()
+    // (Two of yours, one right after the other, and the Chief slow to begin on the second.)
+    origin.before(PANE, 'person', chiefIs('idle')); takes('One of mine.'); origin.submitted(PANE, 'person', chiefIs('idle')); look('working'); ends()
+    await sleep(5)
+    origin.before(PANE, 'person', chiefIs('idle')); origin.submitted(PANE, 'person', chiefIs('idle'))
+    await rest(); look('idle')
+    takes('Another of mine.', 'On the second of mine')
+    look('working')
+    ok(read().includes('- On the second of mine') && !items().length, 'two of yours in a row, the Chief slow to begin on the second: still a turn of yours', items().map((x) => of(x, '+')))
+    ends(); await rest(); clear()
   })
 
   await part('stopped as it went', async () => {

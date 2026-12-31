@@ -84,12 +84,16 @@ function readInfo() {
 // One of the host's terminals, shaped like node-pty's: what it prints before anyone listens is
 // held, so nothing is lost between picking it up and wiring it to a screen.
 class Term {
-  constructor(link, id) { Object.assign(this, { link, id, pid: null, held: [], dataFns: [], exitFns: [], ended: null }) }
+  constructor(link, id) { Object.assign(this, { link, id, pid: null, held: [], dataFns: [], exitFns: [], ended: null, got: 0 }) }
   onData(fn) { this.dataFns.push(fn); for (const d of this.held.splice(0)) fn(d) }
   onExit(fn) { this.exitFns.push(fn); if (this.ended) fn(this.ended) }
-  data(d) { if (this.dataFns.length) for (const fn of this.dataFns) fn(d); else this.held.push(d) }
+  // got: how much of what it prints has come (what press goes by).
+  data(d) { this.got += d.length; if (this.dataFns.length) for (const fn of this.dataFns) fn(d); else this.held.push(d) }
   exit(code, signal) { this.ended = { exitCode: code, signal }; for (const fn of this.exitFns) fn(this.ended) }
   write(data) { this.link.send({ t: 'write', id: this.id, data }) }
+  // Written only if nothing has come from it since `got`, nor is on its way (ptyhost.js press): whether it was.
+  // Null from a host of an older version, which can't tell.
+  async press(data, got) { return this.link.info?.press ? !!(await this.link.request({ t: 'press', id: this.id, data, got })).sent : null }
   resize(cols, rows) { this.link.send({ t: 'resize', id: this.id, cols, rows }) }
   kill(signal) { this.link.send({ t: 'kill', id: this.id, signal }) }
 }
@@ -231,7 +235,7 @@ async function connect(info, { control, keep }, seen = {}) {
       r = await link.request({ t: 'proof', proof: proof(info.token, 'server', host.nonce, mine) }, 5000)
     } else r = await link.request({ t: 'hello', token: info.token, protocol: PROTOCOL, control, keep }, 5000)
     if (!its(r)) throw new Error('not the host')
-    link.info = { ...info, version: r.version, protocol: r.protocol, ends: !!r.ends }
+    link.info = { ...info, version: r.version, protocol: r.protocol, ends: !!r.ends, press: !!r.press }
     link.proved = true
   } catch (e) {
     sock.destroy()

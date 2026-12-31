@@ -144,11 +144,13 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   // agent's screen takes to redraw (a terminal on Windows can take a while). A new question shows: in a
   // new wait (its seq), or in the same one, asked the moment the last was answered.
   const answered = new Map() // `${paneId}@${seq}` -> the question answered (its id)
-  let last = { at: 0, items: null, p: null }
+  let last = { at: 0, said: null, p: null }
   let gen = 0 // a look begun before an answer isn't kept after it
+  // { items, unsure }: unsure, what isn't among them may still wait on you (herdr isn't answering, an agent is
+  // still being reopened, or there are more than fit), so nobody takes that for answered.
   async function build() {
     const f = await fleet()
-    if (f.down) return []
+    if (f.down) return { items: [], unsure: true }
     const out = []
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered.keys()) if (!live.has(k)) answered.delete(k)
@@ -191,18 +193,22 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (cleared.length !== kept.cleared.length) { kept.cleared = cleared; dirty = true }
     for (const m of [asked, said]) for (const k of m.keys()) if (!ids.has(k)) m.delete(k)
     if (dirty) save()
-    return order(out.filter((i) => !kept.cleared.includes(i.id)).map((i) => ({ ...i, since: kept.since[i.id], active: latest(kept.since[i.id], i.seen?.you, i.seen?.project, i.seen?.space) }))).slice(0, MAX)
+    const all = order(out.filter((i) => !kept.cleared.includes(i.id)).map((i) => ({ ...i, since: kept.since[i.id], active: latest(kept.since[i.id], i.seen?.you, i.seen?.project, i.seen?.space) })))
+    return { items: all.slice(0, MAX), unsure: all.length > MAX || (f.agents || []).some((a) => a.reopening) }
   }
   // This computer's items. Asked for by the inbox, the top bar and your other devices at once, so
   // one look serves them all for a moment.
-  function items() {
+  function look() {
     if (last.p) return last.p
-    if (last.items && Date.now() - last.at < 1000) return Promise.resolve(last.items)
+    if (last.said && Date.now() - last.at < 1000) return Promise.resolve(last.said)
     const g = gen
-    last.p = build().then((x) => { if (g === gen) last = { at: Date.now(), items: x, p: null }; return x }, (e) => { if (g === gen) last.p = null; throw e })
+    last.p = build().then((x) => { if (g === gen) last = { at: Date.now(), said: x, p: null }; return x }, (e) => { if (g === gen) last.p = null; throw e })
     return last.p
   }
-  const forget = () => { gen++; last = { at: 0, items: null, p: null } }
+  const items = () => look().then((x) => x.items)
+  const forget = () => { gen++; last = { at: 0, said: null, p: null } }
+  // Answered some other way (in its Chat): what it asks now is read again, not kept from before.
+  const again = (paneId) => { for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k); forget() }
 
   // An answer from the inbox: one of the question's simple answers, typed if it still asks that.
   // A cloud agent's call or plan is allowed with its own provider (cloud.js).
@@ -211,9 +217,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (!paneId || !qid || n == null) return { ok: false, why: 'changed' }
     const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n), shown: typeof had === 'string' ? had : null })
     if (r.ok && seq != null) answered.set(`${paneId}@${Number(seq)}`, String(qid))
-    // (What it asks now is read again, not kept from before: it may ask the next thing already.)
-    for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k)
-    forget()
+    again(paneId) // (it may ask the next thing already)
     return r
   }
   // Cleared: finished work you've looked at, or a failed run you've dealt with. It comes back
@@ -225,5 +229,5 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     return () => { forget(); kept.cleared = kept.cleared.filter((x) => x !== k); save() }
   }
   const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
-  return { items, answer, clear, forget, isCleared }
+  return { items, look, again, answer, clear, forget, isCleared }
 }

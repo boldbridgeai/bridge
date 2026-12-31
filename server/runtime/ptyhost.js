@@ -20,6 +20,9 @@
 //   spawn { n, id, file, args, cwd, env, cols, rows, meta, ends } -> { re: n, ok, pid } (ends: over when
 //     the server's connection is, whatever keep says; a host that can says ends in its answer to hello)
 //   write { id, data } · resize { id, cols, rows } · kill { id, signal }
+//   press { n, id, data, got } -> { re: n, ok, sent }: written only if the server has all that terminal has
+//     printed (got: how much of it came, since its spawn or attach). A host that can says press in its
+//     answer to hello
 //   list { n } -> { re: n, terms: [{ id, pid, cols, rows, title, startedAt, lastOutput, meta, exited }] }
 //   attach { n, id } -> { re: n, ok, screen, cols, rows } (its screen and scrollback), then its output
 //   keep { on }     whether terminals outlive the server (Settings › Keep agents running)
@@ -159,7 +162,7 @@ function spawnTerm(c, m) {
     const s = ctl?.subs.get(id)
     if (s === undefined) return
     if (s) s.push(d) // waiting for its screen to be sent first
-    else send(ctl, { ev: 'data', id, d })
+    else tell(t, d)
   })
   p.onExit(({ exitCode, signal }) => {
     if (terms.get(id) !== t) return idle()
@@ -174,8 +177,24 @@ function spawnTerm(c, m) {
   })
   terms.set(id, t)
   c.subs.set(id, null)
+  t.told = 0
   log(`started ${id} (pid ${t.pid})`)
   return { pid: t.pid }
+}
+// What it prints, sent to the server, and how much that is since its spawn or attach there (press).
+function tell(t, d) {
+  t.told += d.length
+  send(ctl, { ev: 'data', id: t.id, d })
+}
+// Enter, say, on what the server has looked at: only while that's all there is. What the program has printed
+// by now is read first (a whole turn of the event loop: a terminal with something to read is read in it), so
+// a question it has drawn, on its way to the server, is never answered by it. One it draws from here on can be.
+async function press(t, m) {
+  for (let i = 0; i < 2; i++) await new Promise((r) => setImmediate(r))
+  if (t.exited || terms.get(t.id) !== t) throw new Error('gone')
+  if (ctl?.subs.get(t.id) !== null || t.told !== m.got) return { sent: false }
+  t.p.write(str(m.data))
+  return { sent: true }
 }
 function forget(t) {
   terms.delete(t.id)
@@ -192,7 +211,8 @@ function attachTerm(c, m, reply) {
     const held = c.subs.get(t.id)
     if (!Array.isArray(held) || c !== ctl) return
     reply({ ok: true, screen: snapshot(t.term, t.title), cols: t.term.cols, rows: t.term.rows })
-    for (const d of held) send(c, { ev: 'data', id: t.id, d })
+    t.told = 0
+    for (const d of held) tell(t, d)
     c.subs.set(t.id, null)
   })
 }
@@ -234,7 +254,7 @@ function onMessage(c, m) {
     if (!hello) return refuse(c, reply)
     c.authed = true
     c.same = hello.protocol === PROTOCOL
-    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR, ends: 1 }
+    const about = { protocol: PROTOCOL, pid: process.pid, version: VERSION, startedAt, dir: DIR, ends: 1, press: 1 }
     if (c.same && hello.control) {
       if (ctl && !ctl.sock.destroyed) return reply({ error: 'busy', ...about })
       ctl = c
@@ -249,6 +269,7 @@ function onMessage(c, m) {
   try {
     switch (m.t) {
       case 'write': if (t && !t.exited) t.p.write(str(m.data)); break
+      case 'press': if (c !== ctl) throw new Error('not the server'); if (!t) throw new Error('gone'); press(t, m).then((r) => reply({ ok: true, ...r }), (e) => reply({ error: e.message })); break
       case 'resize': if (t && !t.exited) { const cols = int(m.cols, 2, 1000); const rows = int(m.rows, 2, 1000); t.p.resize(cols, rows); t.term.resize(cols, rows) } break
       case 'kill': if (t && !t.exited) t.p.kill(IS_WIN ? undefined : str(m.signal) || undefined); break
       case 'keep': if (c === ctl) keep = !!m.on; break

@@ -22,7 +22,8 @@
 //   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
 //   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
-//   [busy <seconds>]: at work that long.)
+//   [busy <seconds>]: at work that long. [shows late <ms>]: its message is still seen in its box that
+//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -336,6 +337,9 @@ let doing = 'Pondering' // what its working line says
 // (What shows in its box: keys typed a few at a time, as someone typing in its terminal leaves them; and
 // words typed all in one piece, a moment later, as a busy computer draws them.)
 let shownBox = ''
+// What its box shows of what's in it: all of it, or, for a long paste, one line that says so, as Claude Code
+// has it. Bridge AI waits for a pasted message to show there (up to a second) before its Enter.
+const inBox = () => { const n = box.split('\n').length - 1; return box.length > 1000 || n > 2 ? `[Pasted text #1 +${n} lines]` : box }
 let drawSoon = null
 const draw = () => {
   const head = state === 'trust' ? trustRows() : state === 'signin' ? signinRows() : state === 'asking'
@@ -772,7 +776,9 @@ process.stdin.on('data', (d) => {
         let text = box.trim()
         box = ''
         clearTimeout(drawSoon)
-        if (shownBox) { shownBox = ''; draw() }
+        const late = shownBox && /\[shows late (\d+)\]/.exec(text)
+        if (late) setTimeout(() => { shownBox = ''; draw() }, Number(late[1]))
+        else if (shownBox && (text || !shownBox.trim())) { shownBox = ''; draw() }
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
         if (!message) note('chief-got.log', { session: id, text })
@@ -804,10 +810,11 @@ process.stdin.on('data', (d) => {
         // [no answer]: its turn ends with nothing said, as one that failed does.
         if (/\[no answer\]|no answer please/i.test(text)) { user(text); state = 'working'; began = Date.now(); draw(); setTimeout(() => { state = 'idle'; draw() }, 1000); return }
         turn(text, message ? `Followed up: ${text.split('\n')[0]}` : 'Noted.', 1000 * Number((!message && /\[busy (\d+)\]/.exec(text)?.[1]) || 1), null)
-      } else if (c === '\x7f' || c === '\b') { box = Array.from(box).slice(0, -1).join(''); if (shownBox) { shownBox = box; draw() } }
+      } else if (c === '\x7f' || c === '\b') { box = Array.from(box).slice(0, -1).join(''); if (shownBox) { shownBox = inBox(); draw() } }
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (box && !pasting && d.includes('\x1b[201~')) { clearTimeout(drawSoon); shownBox = inBox(); draw() }
   if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })
 setInterval(() => {}, 1 << 30)

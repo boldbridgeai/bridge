@@ -7,6 +7,7 @@
 // on a computer and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { startKit, startRelay, browser, page, noServiceWorker, asPerson, kitCookie, until, sleep, checks, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as asText } from '../../relay/web/link.js'
@@ -239,10 +240,40 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
   ok(!bad.length, 'nor by one whose own question has your last line over it, looking like its box', bad)
 }
 
+{
+  // What's drawn between the last look and the Enter: a terminal that says when something has come since.
+  // (comes: what comes then, each time Enter is about to go: a question, or a clock that ticks.)
+  const pressed = async (kind, comes, reply = SAID['plain words']) => {
+    const t = live(kind, reply)
+    let n = 0
+    const { read } = t.rt
+    Object.assign(t.rt, {
+      look: async (p, lines) => ({ screen: await read(p, lines), got: n }),
+      press: async (_p, got) => { const c = comes.shift(); if (c) { n++; if (Array.isArray(c)) t.asks = c } if (got !== n) return false; await t.rt.input('p', [{ keys: ['enter'] }]); return true },
+    })
+    const prompt = t.rt.prompt
+    t.rt.prompt = async (...a) => { const r = await prompt(...a); n++; return r }
+    const r = await send(t, kind, 'idle', 'yes, remove it', `g-${kind}-${Math.random()}`)
+    return { r, t }
+  }
+  const bad = [], slow = []
+  for (const kind of KINDS) {
+    const q = await pressed(kind, [NUMBERED])
+    if (q.r !== 'not_at_prompt' || q.t.did.includes('Enter')) bad.push([kind, q.r, q.t.did])
+    const c = await pressed(kind, ['tick', 'tick', 'tick'])
+    if (c.r !== 'sent' || !once(c.t, 'yes, remove it')) slow.push([kind, c.r, c.t.got])
+  }
+  ok(!bad.length, 'a question drawn after the last look, before the Enter, gets no Enter: every agent', bad)
+  ok(!slow.length, 'and anything else drawn then only has it looked at again: the message goes in, once', slow)
+  // One that never stops drawing: a box that can't be read isn't a reason to hold it.
+  const never = await Promise.all(KINDS.filter((k) => !readsBox(k)).map(async (kind) => { const c = await pressed(kind, { shift: () => 'tick' }); return c.r === 'sent' && once(c.t, 'yes, remove it') ? null : [kind, c.r, c.t.got] }))
+  ok(never.length >= 17 && !never.some(Boolean), 'one that never stops drawing gets the message too, once: every agent whose box can\'t be read', never.filter(Boolean))
+}
+
 // ---------- a server, with agents that ask ----------
 // (With the app's window, and a relay for a phone.)
 const relay = await startRelay('message-held')
-const kit = await startKit('message-held', { window: true, config: { home: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_LINK_PING_MS: '1500' } } })
+const kit = await startKit('message-held', { window: true, config: { home: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_LINK_PING_MS: '1500', BRIDGE_TEST_LATE_ENTER: path.join(data, '..', 'late-enter'), NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'late-enter.mjs')).href}` } } })
 const phones = []
 // A phone paired through the relay: what it's answered, by status and JSON.
 async function phone(name) {
@@ -278,6 +309,18 @@ if(on){if(s==='3'||s==='\\x1b'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':
 for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.'}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}
 if(!had&&buf){had=true;on=true}draw()})
 draw();setInterval(()=>{},1<<30)`
+// One free at its box, that asks as Bridge AI is about to press Enter on what it typed there (late-enter.mjs). At the bottom of its
+// terminal, as under a conversation.
+const lastMoment = (log, now) => `const fs=require('fs'),path=require('path');if(process.argv.includes('--version')){console.log('2.1.312 (Claude Code)');process.exit(0)}
+const who=path.basename(process.argv[1]),put=(x)=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({who,cwd:path.basename(process.cwd()),...x})+'\\n'),E='─'.repeat(70)
+let on=false,buf='',said='Ready.';const Q=${JSON.stringify([RULE, ...NUMBERED])}
+const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+'\\r\\n'.repeat((process.stdout.rows||24)-14)+['⏺ '+said,'',...(on?Q:[E,'❯ '+buf+'\\x1b[7m \\x1b[27m',E,'  ? for shortcuts'])].join('\\r\\n'))
+if(process.stdin.isTTY)process.stdin.setRawMode(true)
+process.stdin.on('data',(d)=>{const s=String(d).replace(/\\x1b\\[20[01]~/g,'')
+if(on){if(s==='3'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'})}return draw()}
+for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.'}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}draw()})
+setInterval(()=>{if(!on&&buf&&fs.existsSync(${JSON.stringify(now)})){fs.rmSync(${JSON.stringify(now)});on=true;draw()}},10);draw()`
+const lateEnter = path.join(kit.data, '..', 'late-enter')
 const log = path.join(kit.home, 'typed.log')
 const all = (cwd) => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.cwd === cwd) } catch { return [] } }
 const TRUST = ['  Do you trust the files in this folder?', '', '  ● 1. Trust folder', '    2. Trust parent folder', '    3. No, exit (esc)']
@@ -285,6 +328,7 @@ kit.program('gemini', askingAgent(log))
 kit.program('goose', askingAgent(log, ['◆  Goose would like to call the above tool, do you allow?', '│  ● Allow (Allow the tool call once)', '│  ○ Always Allow', '│  ○ Deny', '└']))
 kit.program('amp', askingAgent(log, TRUST))
 kit.program('copilot', lateAgent(log))
+for (const p of ['auggie', 'claude']) kit.program(p, lastMoment(log, `${lateEnter}.now`))
 // (Crush's as it draws it, over its chat, with more of that and its box under it than its last lines.)
 kit.program('crush', askingAgent(log, [...ASKS.crush, ...Array.from({ length: 12 }, (_, i) => `  the chat behind it, line ${i}`), ...boxesAt(92).crush('')]))
 kit.program('agy', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
@@ -334,6 +378,23 @@ try {
     await sleep(6000)
     const got = all('late').filter((x) => x.message).map((x) => x.message)
     ok(held && left && got.length === 1 && got[0] === 'yes, remove it', 'a message an Enter of yours sent from the agent\'s box leaves the queue: it goes once, not twice', { r, left, got })
+  }
+  // The question drawn once Bridge AI has looked for the last time, as its Enter goes: one whose box it can't
+  // read, and Claude Code, whose box it can.
+  for (const kind of ['auggie', 'claude']) {
+    const cwd = path.join(kit.home, 'code', `last-${kind}`); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind, cwd, label: `last-${kind}`, newSpace: `last-${kind}` }), P = encodeURIComponent(paneId)
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    fs.writeFileSync(lateEnter, '')
+    const r = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it' })
+    const came = !fs.existsSync(lateEnter)
+    await sleep(4500)
+    const held = r.queued && !all(`last-${kind}`).length && (await queueOf(paneId)).length === 1
+    await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
+    await until(async () => all(`last-${kind}`).some((x) => x.message), 20000, 300)
+    await sleep(1500)
+    const got = all(`last-${kind}`)
+    ok(came && held && got[0]?.chose === 'No' && got.filter((x) => x.message).length === 1 && got.find((x) => x.message).message === 'yes, remove it' && !(await queueOf(paneId)).length, `${kind} asks between Bridge AI's last look and its Enter, on a busy computer: the Enter doesn't answer it, the message is held, and goes in once you have`, { r, came, held, got, queue: await queueOf(paneId) })
   }
   {
     // Antigravity CLI after a plan: it says it's blocked, with nothing to approve.

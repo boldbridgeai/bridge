@@ -39,20 +39,35 @@ const store = async (mode, fn) => {
 
 // Kept here from now on, in place of what was kept of that file before. Given back: letGo (saved, or
 // kept there; not if something newer of the file was kept here meanwhile), by (the page's own save of
-// it, on its way), and asDraft (that save failed: its draft kept there, 'draft', or, not taken there
-// either, still here and tried again, 'here').
+// it, on its way: what it's given comes to null if it wasn't made), since (the file's time as that save
+// goes: the one before it was made), and asDraft (that save failed: its draft kept there, 'draft', or,
+// not taken there either, still here and tried again, 'here').
 export function hold(f, bytes, { name, kind = null, inParts = false, mtime = null, save = false } = {}) {
   const e = { key: keyFor(f), f: { root: f.root, path: f.path }, name, kind, inParts, mtime, at: Date.now(), save, bytes: typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes }
   all.set(e.key, e)
   unwritten.add(e.key)
-  store('readwrite', (s) => s.put(e)).then(() => { if (all.get(e.key) === e) unwritten.delete(e.key) }, () => {})
+  const write = () => store('readwrite', (s) => s.put(e)).then(() => { if (all.get(e.key) === e) unwritten.delete(e.key) }, () => {})
+  write()
   return {
     letGo: () => letGo(e),
-    by: (saving) => { const p = saving.then(() => true, () => false).finally(() => { if (sending.get(e.key) === p) sending.delete(e.key) }); sending.set(e.key, p) },
+    by: (saving) => { const p = saving.then((r) => r != null, () => false).finally(() => { if (sending.get(e.key) === p) sending.delete(e.key) }); sending.set(e.key, p) },
+    since: (time) => { e.mtime = time; if (all.get(e.key) === e) write() },
     asDraft: async () => {
       try { await keepDraft(e.f, e.bytes, { kind: e.kind, inParts: e.inParts, mtime: e.mtime }); letGo(e); return 'draft' } catch { again(); return 'here' }
     },
   }
+}
+// A file being left, till what's in it is held: a big sheet or deck takes a moment to write. Closing the
+// window meanwhile asks first, as for one held, and the file opened again waits for it (heldOf). Call
+// what's given back once it's held, or can't be.
+const leaving = new Map() // key -> { name, done }
+const TAKING = 10_000 // waited for at most
+export function takingFrom(f, name) {
+  const key = keyFor(f)
+  let end
+  const x = { name, done: new Promise((r) => { end = r }) }
+  leaving.set(key, x)
+  return () => { if (leaving.get(key) === x) leaving.delete(key); end() }
 }
 function letGo(e) {
   if (all.get(e.key) !== e) return
@@ -89,6 +104,7 @@ export function again() { timer ||= setTimeout(() => { timer = null; sendAll() }
 // or, not taken there, given to open with: { bytes, mtime, at }.
 export async function heldOf(f) {
   const key = keyFor(f)
+  if (leaving.has(key)) await Promise.race([leaving.get(key).done, new Promise((r) => setTimeout(r, TAKING))])
   // (One a window closed a moment ago left isn't taken on yet: looked for.)
   if (!all.has(key)) { const e = await store('readonly', (s) => s.get(key)).catch(() => null); if (e && !all.has(key)) all.set(key, e) }
   const e = all.get(key)
@@ -113,7 +129,10 @@ function takeOn() {
 if (typeof window !== 'undefined') {
   if (typeof indexedDB !== 'undefined') takeOn()
   window.addEventListener('online', () => { if (all.size) { tries = 0; sendAll() } })
-  holdWindow(() => unwritten.size && t("Your last changes to {name} aren't saved yet. Close or quit again to discard them.", { name: [...unwritten].map((k) => all.get(k)?.name).filter(Boolean).join(', ') }))
+  holdWindow(() => {
+    const names = new Set([...[...leaving.values()].map((x) => x.name), ...[...unwritten].map((k) => all.get(k)?.name)].filter(Boolean))
+    return names.size > 0 && t("Your last changes to {name} aren't saved yet. Close or quit again to discard them.", { name: [...names].join(', ') })
+  })
 }
 
 // What's said once a file is left with changes that weren't saved: they're kept, and where.

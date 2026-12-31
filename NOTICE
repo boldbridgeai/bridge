@@ -64,12 +64,19 @@ sherpa-onnx project. The Whisper models are by OpenAI, under the MIT License
 (https://huggingface.co/csukuangfj), or in whisper.cpp's form on a computer where sherpa-onnx can't
 run and whisper.cpp is installed. Telling voices apart in a room uses ERes2Net, by Alibaba's 3D-Speaker project, under the
 Apache License 2.0 (https://www.modelscope.cn/models/iic/speech_eres2net_sv_en_voxceleb_16k), in the
-ONNX form made by the sherpa-onnx project, downloaded when you first ask for it. The natural voice
-that reads answers aloud is Supertonic 3, by Supertone, under the BigScience OpenRAIL-M License
+ONNX form made by the sherpa-onnx project, downloaded when you first ask for it.
+
+The natural voice that reads answers aloud in English is Phonon (31M, English), by Gradium, under the
+Apache License 2.0 (https://huggingface.co/gradium/phonon-31m-en), with its voices, under the same
+licence (https://huggingface.co/gradium/phonon-voices), downloaded when you ask for them in Settings ›
+Meetings & Voice or in Talk's card. It runs on phonon-tts, by Gradium, under the MIT License or the Apache
+License 2.0, as you choose (https://github.com/gradium-ai/xn-ptts), which comes with Bridge AI, with the
+licences of what it's built from beside it (THIRD_PARTY_LICENSES.md in its folder). In the other
+languages the natural voice is Supertonic 3, by Supertone, under the BigScience OpenRAIL-M License
 (https://huggingface.co/Supertone/supertonic-3), whose use restrictions (its Attachment A) apply to
-anyone who uses it; in the int8 ONNX form made by the sherpa-onnx project, downloaded when you pick
-it in Settings › Voice. The short samples of its voices in src/voice/samples were made with it, under
-the same restrictions, and are computer-generated (their README.md says more).
+anyone who uses it; in the int8 ONNX form made by the sherpa-onnx project, downloaded when you ask
+for it in the same places. The short samples in src/voice/samples were made with these two, Supertonic's under
+its restrictions, and are computer-generated (their README.md says more).
 
 The local model runs on llama.cpp's llama-server (https://github.com/ggml-org/llama.cpp, MIT License,
 Copyright (c) 2023-2026 The ggml authors), whose release builds come with the desktop app, with

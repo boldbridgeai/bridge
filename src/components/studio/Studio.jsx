@@ -8,7 +8,7 @@ import { Menu, fileOp } from '../FileExtras.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
 import { agentName } from '../../agentTitle.js'
 import { openFile, bytesOf, loadFile, rawUrl, slimUrl, versionUrl, saveFile, changedSince, restoreVersion, base64, extOf, movedTo, saveCopy, wholeFile, keepDraft, keepUnsaved, draftOf, draftBytes, dropDraft } from './files.js'
-import { hold, heldOf, dropHeld, again, saidLeft } from './kept.js'
+import { hold, heldOf, dropHeld, again, saidLeft, takingFrom } from './kept.js'
 import { MidName } from '../files/names.jsx'
 import { useDesignPacks, PacksSection, packFor } from './packs.jsx'
 import { lineDiff, textFor, comparable } from './diff.js'
@@ -194,21 +194,29 @@ export function StudioHome({ onOpen }) {
   const [busy, setBusy] = useState(false)
   const shown = useRef(null) // the folder on screen, as New's form last saw it
   useEffect(() => { if (!where && folders[0]) setWhere(folders[0].root) }, [folders, where])
+  // What's made opens only while this is still what's shown: gone on to another file (or an agent)
+  // before its computer answered, it would open over that one, in the middle of typing there. It's in
+  // its folder then.
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const make = async (e) => {
     e.preventDefault()
     setErr(null); setBusy(true)
     try {
       const n = making
       const title = name.trim() || t(n.label)
-      if (n.make) { const made = await n.make(title); setMaking(null); setName(''); onOpen(made); return }
+      if (n.make) { const made = await n.make(title); setMaking(null); setName(''); if (here.current) onOpen(made); return }
       const file = `${title}${n.deck ? '.md' : n.ext}`
       const into = where === SHOWN && shown.current ? { root: shown.current.root, dir: shown.current.path } : { root: where === SHOWN ? folders[0]?.root : where, dir: '' }
       const r = await api('/studio/new', { method: 'POST', body: { ...into, name: file, ...(await startOf(n, title, packFor(packs.list))) } })
       // A sheet said to be for something: AI Assist makes it as it opens, to keep or discard.
       if (n.kind === 'sheet' && forWhat.trim()) (await import('./xlsx.js')).makeOnOpen(into.root, r.path, forWhat)
       setMaking(null); setName(''); setForWhat('')
-      onOpen({ root: into.root, path: r.path })
-    } catch (x) { setErr(x.message) } finally { setBusy(false) }
+      if (here.current) onOpen({ root: into.root, path: r.path })
+    } catch (x) {
+      if (here.current) setErr(x.message)
+      else window.alert(t("Couldn't make it: {error}", { error: x.message }))
+    } finally { setBusy(false) }
   }
   const pick = (n) => { setMaking(n); setErr(null); setView('files'); setWhere(shown.current ? SHOWN : folders[0]?.root || '') }
   // An empty list's way to start one (YourFiles): New of its kind, or a document on Recent; none
@@ -436,6 +444,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   const queued = useRef(null) // 'you' (Save, ⌘S) or 'auto'
   const saveRef = useRef(null)
   const letGo = useRef(false) // the window may close: what's unsaved is saved or kept
+  const handedOn = useRef(false) // left: what's here went to a last save, or its draft, newer than any save still on its way
   const conflictRef = useRef(null)
   const clash = useCallback((x) => { conflictRef.current = typeof x === 'function' ? x(conflictRef.current) : x; setConflict(conflictRef.current) }, [])
   // Moved or deleted while it was open (its save or a look at it found it gone): { looking, found:
@@ -639,20 +648,21 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     const mtime = metaRef.current?.mtime ?? meta.mtime
     let sent = null // what went to be saved, kept as a draft if it can't be
     let held = null // ...and, the file left, kept here until its computer has it (kept.js)
+    const taken = leaving ? takingFrom(f, meta.name) : null
     try {
       // An editor that can't keep everything in the file says what, before it's saved (a sheet).
-      const taking = handle.current.save()
-      const was = ahead ? await ahead : null
-      let bytes = await taking
+      let bytes = await handle.current.save()
       if (bytes && typeof bytes === 'object' && Array.isArray(bytes.notKept)) {
         if (bytes.notKept.length && !ok) { setWarn({ text: t('Saving here can\'t keep {what}. Save anyway? The file as it is now stays in its versions.', { what: bytes.notKept.join('; ') }) }); return }
         bytes = bytes.bytes
       }
       sent = bytes
-      if (leaving) held = hold(f, bytes, { name: meta.name, kind: meta.kind, inParts: !!meta.parts, mtime: was ?? mtime, save: true })
-      const going = saveFile(f, bytes, { mtime: was ?? mtime, force, auto, inParts: !!meta.parts, draft: hasDraft.current })
-      held?.by(going)
-      const r = await going
+      // Left with one on its way: kept here before that one's waited for (over a slow link it may take
+      // long, and the window close meanwhile: what was typed since was lost).
+      if (leaving) { held = hold(f, bytes, { name: meta.name, kind: meta.kind, inParts: !!meta.parts, mtime, save: true }); held.by(mine); taken() }
+      const was = ahead ? await ahead : null
+      if (was != null) held?.since(was)
+      const r = await saveFile(f, bytes, { mtime: was ?? mtime, force, auto, inParts: !!meta.parts, draft: hasDraft.current })
       finish(r.mtime)
       held?.letGo()
       saidOnce.delete(studioId(f))
@@ -672,11 +682,17 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       if (auto) setNote((x) => (x?.error ? null : x))
       else setNote({ text: t('Saved.'), brief: true })
     } catch (e) {
+      // (Left by then, with more typed since: the save made as it was left has it all, and says what
+      // becomes of it. This one's words, older, never take that one's place here.)
+      if (!leaving && handedOn.current) return
       // Moved or deleted meanwhile: what's here kept, and said (left by then: kept as its draft,
       // and said all the same).
       if (e.code === 'gone') {
         if (shownFile.current === f) lostRef.current?.()
-        else if (sent != null) keepDraft(f, sent, { kind: meta.kind, inParts: !!meta.parts }).then(() => window.alert(t('{name} was moved or deleted while it was open. What you changed is kept: open it again in Studio to save a copy.', { name: meta.name })), (x) => window.alert(t("Couldn't save {name}: {error}", { name: meta.name, error: x.message })))
+        else if (sent != null) {
+          const where = await (held || hold(f, sent, { name: meta.name, kind: meta.kind, inParts: !!meta.parts, mtime })).asDraft()
+          window.alert(where === 'draft' ? t('{name} was moved or deleted while it was open. What you changed is kept: open it again in Studio to save a copy.', { name: meta.name }) : saidLeft(meta.name, where, e.message))
+        }
         return
       }
       // Left by then: what you typed is kept, to open again with, and said, the page being gone.
@@ -696,6 +712,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       if (dirtyRef.current) draftSoon()
     } finally {
       finish(null)
+      taken?.()
       writing.current--; wrote.current++
       if (!leaving) setSaving(false)
       if (inFlight.current === mine) inFlight.current = null
@@ -718,8 +735,9 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     clearTimeout(draftAt.current)
     const auto = !!autoAt.current
     clearTimeout(autoAt.current); autoAt.current = null
-    // Gone: what's in it kept as its draft (opened again, it opens).
-    if (goneRef.current) { if (dirtyRef.current) keepRef.current?.(); return }
+    // Gone: what's in it kept as its draft (opened again, it opens), or here till its computer takes it.
+    handedOn.current = dirtyRef.current
+    if (goneRef.current) { if (dirtyRef.current) keepRef.current?.({ away: true }); return }
     shownFile.current = null
     if (!dirtyRef.current) return
     if (!conflictRef.current) { saveRef.current?.({ auto, leaving: true, ok: true }); return }

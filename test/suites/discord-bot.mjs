@@ -213,8 +213,10 @@ try {
     await dc.say({ user: '2003', text: `${M} second of the day [answer Two.]` })
     ok(!!(await postedLike(/You've asked me 1 questions today/)), 'past the limit a day: said, and nothing more answered')
     await kit.app('/bots/b1/settings', { limits: { day: 30 }, paused: true })
+    const passedOn = async () => (await st()).posted.filter((x) => /passed this on to Tester/.test(x.content)).length
+    const passedBefore = await passedOn()
     await dc.say({ user: '2001', text: `${M} while paused [answer No.]` })
-    ok(!!(await postedLike(/passed this on to Tester/)) && events().some((e) => e.type === 'refused' && e.why === 'paused' && e.platform === 'discord'), 'paused: passed to you, the asker told')
+    ok(!!(await until(async () => await passedOn() > passedBefore, 20000)) && events().some((e) => e.type === 'refused' && e.why === 'paused' && e.platform === 'discord'), 'paused: passed to you, the asker told', events().slice(-4).map((e) => [e.type, e.why]))
     await kit.app('/bots/b1/settings', { paused: false })
   })
 
