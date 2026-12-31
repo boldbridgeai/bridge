@@ -120,13 +120,18 @@ actor Sounds {
               let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(min(file.length, AVAudioFramePosition(file.processingFormat.sampleRate * 120)))) else { throw ComputerLink.Failure.badAnswer }
         try file.read(into: input)
         guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(input.frameLength) * 16000 / file.processingFormat.sampleRate) + 4096) else { throw ComputerLink.Failure.badAnswer }
-        var given = false
+        // The input block is @Sendable on Xcode 26+, so wrap the single buffer instead of capturing it directly.
+        final class OnceBuffer: @unchecked Sendable {
+            var buffer: AVAudioPCMBuffer?
+            init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
+        }
+        let once = OnceBuffer(input)
         var wrong: NSError?
         turn.convert(to: out, error: &wrong) { _, status in
-            if given { status.pointee = .endOfStream; return nil }
-            given = true
+            guard let buffer = once.buffer else { status.pointee = .endOfStream; return nil }
+            once.buffer = nil
             status.pointee = .haveData
-            return input
+            return buffer
         }
         if let wrong { throw wrong }
         let pcm = Data(bytes: out.int16ChannelData![0], count: Int(out.frameLength) * 2)
