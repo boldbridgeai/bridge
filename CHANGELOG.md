@@ -16,7 +16,7 @@ Talk sends all of what you said, an agent with subagents is told as finished onc
 - **Chief of Staff**: when a question covers a program's message in its box and you press Enter there, the message isn't counted as yours, and a playbook change it asks for waits for your OK.
 - **Bots, "forget me"**: after `!forget me`, a bot stops using anything it can't show came from somebody else, its own old answers included, and names the other bots that may have some of it. Discord and Teams work the same as Slack.
 - **Saved meeting notes**: two meetings with the same name on one day each keep their own files, and a file you changed isn't written over by another meeting's.
-- **Phone app**: the tab bar's names show in full above Android's own bar, and Tools says to open your computer when one is already paired.
+- **Phone app**: the tab bar's names show in full above Android's own bar, and with their next versions the Android and iPhone apps' Tools say to open your computer when one is already paired.
 
 ## 3.31.3
 
