@@ -55,6 +55,7 @@ import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 import { unpaste } from '../../shared/plaintext.js'
 import { undoable } from '../undoable.js'
+import { goneWhy, asksNow } from '../needs.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -513,7 +514,7 @@ function QueuedMsg({ q, agent, actions, next = false }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : q.quiet ? t('No answer from your computer yet. It\'s kept here until there is one.') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why === MAY_ASK && !isWorking(agent) ? t('Held: {name} may be asking you something. Look in the Terminal tab.', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : q.quiet ? t('No answer from your computer yet. It\'s kept here until there is one.') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
@@ -526,8 +527,6 @@ function QueuedMsg({ q, agent, actions, next = false }) {
 // Held because its agent waits on an answer from you (server/promptsafe.js), as a message, or as its
 // state in the agents' list says it (Codex's own question takes a message: asks.js).
 const FOR_ANSWER = /^a question (?:is waiting|came up) for your answer$/
-// Held because what's on its screen may be a question, which Bridge AI can't tell for sure.
-const MAY_ASK = 'it may be asking you something'
 // (takes: it says so with nothing to answer, its box free, and takes a message.)
 const waitsOnYou = (a) => !a.takes && (a.asking ? a.asking.status : a.status) === 'blocked'
 
@@ -1008,10 +1007,9 @@ function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
       const r = await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } })
       if (r?.changed) {
         // Not typed: it moved on. Said here, over what it asks now, or under the chat if it asks nothing.
-        const words = t("It isn't asking that any more.")
         const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`).catch(() => null)
-        if (now && !parseScreen(now.ansi)) onNote?.(words)
-        else setSaid(words)
+        if (now && !parseScreen(now.ansi)) onNote?.(goneWhy(r))
+        else setSaid(asksNow())
         refresh?.()
       }
     } catch (e) { if (e.code !== 'consentDeclined') setSaid(e.message) }
@@ -1357,7 +1355,6 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
       // It waits on an answer from you: typed in now, your message would have been the answer.
       const asks = r?.queued && FOR_ANSWER.test(r.reason || '')
       if (asks) setFlash(t('Held, not lost: {name} is waiting for your answer. Answer it, and your message goes in after that.', { name: agent.kindLabel || agent.kind }))
-      else if (r?.queued && r.reason === MAY_ASK) setFlash(t('Held, not lost: {name} may be asking you something. Look in the Terminal tab. It sends once that\'s answered.', { name: agent.kindLabel || agent.kind }))
       else if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
       // Your computer's answer, for what says how it went (queued or sent).

@@ -45,8 +45,7 @@ export function projectOf(a) {
 
 // One agent's item, or null. q: what it's asking (notify.question, or its own words for a cloud
 // agent or a question Codex asked); p: its last message (transcripts.preview).
-// held: a message that waits to go to it, for what its screen says (queue.js stuck).
-export function itemOf(a, { q = null, p = null, handoff = null, held = null } = {}) {
+export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   if (!a?.paneId || a.shellTab || a.kind === 'shell') return null
   // The Slack Bot's answering agents: what they answered waits in Needs You as itself (frontdesk.js).
   if (a.helper?.list) return null
@@ -71,7 +70,6 @@ export function itemOf(a, { q = null, p = null, handoff = null, held = null } = 
     const about = q?.whole || rest.filter((l) => l !== MORE).map((l) => clip(l, 300)).join('\n')
     return { ...head, type: q?.permission ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about || null, whole: q?.whole || null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title, ...(o.no ? { no: true } : {}) })) || null, qid: q?.id || null }
   }
-  if (held) return { ...head, id: `${a.paneId}@held-${held.id}`, type: 'question', held: true, text: clip(`A message is waiting to go to it: ${String(held.why || '').replace(/[.]$/, '')}. Open it to answer, or to send the message anyway.`, 400), about: clip(held.text, 200) || null }
   if (a.status !== 'done' && !handoff?.exhausted) return null
   if (a.cloud?.failed) return { ...head, type: 'failed', text: clip(a.cloud.error, 300) || null, pr: a.cloud.prUrl || null }
   const said = clip(p?.text, 300)
@@ -121,8 +119,7 @@ export function fromAgents(agents) {
 export const memoryItem = (count) => (Number(count) > 0 ? { id: 'memory', type: 'memory', count: Number(count) } : null)
 
 // engaged: engaged.js's, for when you were last on each agent (none: nothing known).
-// heldFor: the messages that wait too long for their agent, of those in fleet (queue.js stuck).
-export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = null }) {
+export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   let kept = { cleared: [], since: {} }
   try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); kept = { cleared: Array.isArray(d.cleared) ? d.cleared : [], since: d.since && typeof d.since === 'object' ? d.since : {} } } catch { /* none yet */ }
   let timer = null
@@ -147,16 +144,17 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
   // agent's screen takes to redraw (a terminal on Windows can take a while). A new question shows: in a
   // new wait (its seq), or in the same one, asked the moment the last was answered.
   const answered = new Map() // `${paneId}@${seq}` -> the question answered (its id)
-  let last = { at: 0, items: null, p: null }
+  let last = { at: 0, said: null, p: null }
   let gen = 0 // a look begun before an answer isn't kept after it
+  // { items, unsure }: unsure, what isn't among them may still wait on you (herdr isn't answering, an agent is
+  // still being reopened, or there are more than fit), so nobody takes that for answered.
   async function build() {
     const f = await fleet()
-    if (f.down) return []
+    if (f.down) return { items: [], unsure: true }
     const out = []
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered.keys()) if (!live.has(k)) answered.delete(k)
     const signIns = new Set()
-    const waits = new Map((heldFor?.(f.agents || []) || []).map((x) => [x.a.paneId, x]))
     for (const a of f.agents || []) {
       if (a.cantReopen) { const it = itemOf(a); if (it) out.push({ ...it, seen: engaged?.of(a) || null }); continue }
       // Its account's sign-in ended (signins.js): one item for the account, however many wait on it.
@@ -167,8 +165,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
         continue
       }
       const handoff = exhaustedOf?.(a.paneId) || null
-      const held = waits.get(a.paneId) || null
-      if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted && !held) continue
+      if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
       const q = a.status === 'blocked' ? await questionOf(a) : null
       if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) {
         if (!q?.id || q.id === answered.get(`${a.paneId}@${a.seq}`)) continue
@@ -180,7 +177,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
         if (!said.has(key)) { try { said.set(key, preview(a)) } catch { said.set(key, null) } }
         p = said.get(key)
       }
-      const it = itemOf(a, { q, p, handoff, held })
+      const it = itemOf(a, { q, p, handoff })
       if (it) out.push({ ...it, seen: engaged?.of(a) || null })
     }
     const ids = new Set(out.map((i) => i.id))
@@ -196,18 +193,22 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
     if (cleared.length !== kept.cleared.length) { kept.cleared = cleared; dirty = true }
     for (const m of [asked, said]) for (const k of m.keys()) if (!ids.has(k)) m.delete(k)
     if (dirty) save()
-    return order(out.filter((i) => !kept.cleared.includes(i.id)).map((i) => ({ ...i, since: kept.since[i.id], active: latest(kept.since[i.id], i.seen?.you, i.seen?.project, i.seen?.space) }))).slice(0, MAX)
+    const all = order(out.filter((i) => !kept.cleared.includes(i.id)).map((i) => ({ ...i, since: kept.since[i.id], active: latest(kept.since[i.id], i.seen?.you, i.seen?.project, i.seen?.space) })))
+    return { items: all.slice(0, MAX), unsure: all.length > MAX || (f.agents || []).some((a) => a.reopening) }
   }
   // This computer's items. Asked for by the inbox, the top bar and your other devices at once, so
   // one look serves them all for a moment.
-  function items() {
+  function look() {
     if (last.p) return last.p
-    if (last.items && Date.now() - last.at < 1000) return Promise.resolve(last.items)
+    if (last.said && Date.now() - last.at < 1000) return Promise.resolve(last.said)
     const g = gen
-    last.p = build().then((x) => { if (g === gen) last = { at: Date.now(), items: x, p: null }; return x }, (e) => { if (g === gen) last.p = null; throw e })
+    last.p = build().then((x) => { if (g === gen) last = { at: Date.now(), said: x, p: null }; return x }, (e) => { if (g === gen) last.p = null; throw e })
     return last.p
   }
-  const forget = () => { gen++; last = { at: 0, items: null, p: null } }
+  const items = () => look().then((x) => x.items)
+  const forget = () => { gen++; last = { at: 0, said: null, p: null } }
+  // Answered some other way (in its Chat): what it asks now is read again, not kept from before.
+  const again = (paneId) => { for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k); forget() }
 
   // An answer from the inbox: one of the question's simple answers, typed if it still asks that.
   // A cloud agent's call or plan is allowed with its own provider (cloud.js).
@@ -216,9 +217,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
     if (!paneId || !qid || n == null) return { ok: false, why: 'changed' }
     const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n), shown: typeof had === 'string' ? had : null })
     if (r.ok && seq != null) answered.set(`${paneId}@${Number(seq)}`, String(qid))
-    // (What it asks now is read again, not kept from before: it may ask the next thing already.)
-    for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k)
-    forget()
+    again(paneId) // (it may ask the next thing already)
     return r
   }
   // Cleared: finished work you've looked at, or a failed run you've dealt with. It comes back
@@ -230,5 +229,5 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = 
     return () => { forget(); kept.cleared = kept.cleared.filter((x) => x !== k); save() }
   }
   const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
-  return { items, answer, clear, forget, isCleared }
+  return { items, look, again, answer, clear, forget, isCleared }
 }

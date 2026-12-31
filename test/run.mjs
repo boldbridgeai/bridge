@@ -81,7 +81,7 @@ const SUITES = [
   { name: 'studio-deck-looks', build: 'dist', browser: true, covers: [/^src\/components\/studio\/(deck\.js|deck\.css|pptx\.js|pptxdoc\.js|pptxdraw\.js|Studio\.jsx)$/, /^src\/components\/studio\/editors\/(Deck|Slides)/, /^test\/lib\/bgdecks\.mjs$/] },
   // Your notes in Obsidian: Save's notes settled without losing your edits, dictations a note a day,
   // and Bridge AI Sync (its key, its routes and the plugin's own sync), in folders standing in for vaults.
-  { name: 'obsidian-sync', build: null, covers: [/^server\/(meetings|dictnotes|dictations|obsidian|apiauth|meetwork|index)\.js$/, /^shared\/(notesync|places)\.js$/, /^obsidian-plugin\//] },
+  { name: 'obsidian-sync', build: null, covers: [/^server\/(meetings|dictnotes|dictations|obsidian|memvault|apiauth|meetwork|index)\.js$/, /^shared\/(notesync|places)\.js$/, /^obsidian-plugin\//] },
   { name: 'meetings-limit', build: null, covers: [/^server\/(meetings|consult|accounts|chatmodels)\.js$/, /^shared\/(limitreset|router)\.js$/, /^test\/stand-ins\/claude\.cjs$/] },
   // A long meeting stays light: alone, as perf, since it measures.
   { name: 'meeting-long', build: 'dist', browser: true, alone: true, covers: [/^server\/(meetings|voices|livewords|strain|perf)\.js$/, /^src\/components\/meetings\/(Meetings|recording|FloatCard|recorder|meetingpoll)\.jsx?$/, /^src\/components\/meetings\/meetings\.css$/, /^shared\/listdelta\.js$/, /^desktop\/strain\.js$/] },
@@ -120,6 +120,7 @@ const SUITES = [
   { name: 'undo', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(trash|meetings|meetvideo|meetsmart|index)\.js$/, /^src\/(undo\.js|settled\.(jsx|css))$/, /^src\/components\/trash\//, /^src\/components\/meetings\/(undoing|actions|bulk|merge|Meetings|RailMeetings|player|context)\.jsx?$/, /^src\/components\/(Settings|Palette)\.jsx$/, /^test\/stand-ins\/clock\.mjs$/] },
   { name: 'link-path', minutes: 2, covers: [/^server\/(holding|files|places|meetings|index)\.js$/, /^server\/tools\/docpdf\.js$/] },
   { name: 'undo-rest', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(trash|undoonce|ideas|prompts|routines|widgets|home|studio|boards|dictations|pointers|remindme|bots|botmemory|projmemory|meetmemory|places|market|archive|queue|needsyou|index)\.js$/, /^src\/(undo|undoable)\.js$/, /^src\/settled\.jsx$/, /^src\/components\/trash\//] },
+  { name: 'undo-memory', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(trash|undoonce|meetmemory|projmemory|memtidy|botmemory|frontdesk|index)\.js$/, /^src\/(undo|undoable)\.js$/, /^src\/components\/(trash|memory)\//, /^test\/lib\/bots\.mjs$/] },
   { name: 'scroll-ui', build: 'dist', browser: true, covers: [/^src\/styles\.css$/, /^src\/scrolling\.js$/, /^src\/main\.jsx$/, /^src\/components\/meetings\/meetings\.css$/] },
   { name: 'rail-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|Palette|Tour|Console)\.jsx$/, /^src\/components\/meetings\/(RailMeetings|bulk)\.jsx$/, /^src\/App\.jsx$/, /^src\/styles\.css$/, /^server\/(meetings|threads)\.js$/] },
   // Look and feel your way: an accent of any color, a wallpaper behind the frame, theme files and the

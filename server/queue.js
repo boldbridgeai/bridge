@@ -9,7 +9,7 @@ import { adapter } from './agents.js'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy, spokenNow, mine, keeps } from './runtime/origin.js'
-import { boxUp, readsBox, holds, leftText, leftOf, leftBefore } from './promptsafe.js'
+import { boxUp, readsBox, WAITS } from './promptsafe.js'
 import { asking, boxFree, footOf } from './asking.js'
 import { promptUp } from '../src/components/questionParse.js'
 import { hasScreen } from '../shared/remote.js'
@@ -27,8 +27,8 @@ const save = () => { changed++; fs.mkdirSync(path.dirname(FILE), { recursive: tr
 const ours = () => { if (adopt(q)) save(); return Object.keys(q).filter(inView) }
 
 // What's waiting, by pane: { id, text, at, now?, cid?, pick?, sending?, editing? } each, first to go
-// first (pick: a model menu's, models.js, not a message). (Not what's only for here: inBox, told.)
-export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k].map((x) => { if (!x.inBox && !x.told) return x; const { inBox, told, ...rest } = x; return rest })]))
+// first (pick: a model menu's, models.js, not a message).
+export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k]]))
 export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
 
 // Delivered lately, by pane: the app shows each as sent until the agent's chat has it, so a
@@ -106,12 +106,10 @@ let added = null
 export const onAdd = (fn) => { added = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
-// why: what holds it, as it was found while it was typed in (promptsafe.js). Kept with it then too: what that try left
-// in the agent's box (inBox), taken out before the next goes in, after a restart of Bridge AI too: not sent twice.
+// why: what holds it, as it was found while it was typed in (promptsafe.js).
 // asks: whether an @screen in it is the person's own ask (screenuse.js claim), kept for when it's
 // changed or sent again: a program's, or a file's name, doesn't become one by that.
 export function add(paneId, text, { now = false, cid = null, pick = false, asks = false, spoken = spokenNow(), why = null } = {}) {
-  const inBox = why ? leftOf(paneId) : null
   ours()
   const k = paneKey(paneId)
   if (cid) {
@@ -121,7 +119,7 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
   const had = q[k]
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(why ? { why, since: new Date().toISOString() } : {}), ...(inBox ? { inBox } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(why ? { why } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   // (Not kept, a full disk say: refused, so it's back in the message box, and isn't held here as well.)
   try { save() } catch (e) { if (had) q[k] = had; else delete q[k]; throw e }
@@ -136,7 +134,6 @@ export function follow(from, to) {
   ours()
   const a = paneKey(from), b = paneKey(to)
   if (a === b) return
-  for (const x of q[a] || []) delete x.inBox // (its box is another now)
   if (sent.has(a)) { sent.set(b, [...sent.get(a), ...(sent.get(b) || [])]); sent.delete(a) }
   readySince.delete(a); missing.delete(a)
   if (!q[a]) return
@@ -232,12 +229,11 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
 const plain = (ansi) => String(ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
 const MODAL = /(enter to (continue|confirm|select|submit)|esc to (cancel|go back|exit|close)|do you want to|\(y\/n\)|\[y\/n\]|press enter|❯\s*\d+\.|to change · |allow .* \?|trust this folder)/i
 const PANEL = /esc to (cancel|go back|exit|close)|press enter|to change · /i
-// mine: words of a message left in its box by a held try, which are no question of its.
-export function looksBusy(screen, kind = null, mine = null) {
+export function looksBusy(screen, kind = null) {
   // (Its input box showing: those words are its reply's, "Do you want to keep it?", not a dialog's.)
   if (kind && boxUp(kind, screen)) return false
   // (One whose box Bridge AI can't read: as its state is read, asking.js, and what only a panel says.)
-  if (kind && !readsBox(kind) && adapter(kind).prompt !== 'screen') return asking(kind, screen, mine) || PANEL.test(footOf(kind, screen, mine))
+  if (kind && !readsBox(kind) && adapter(kind).prompt !== 'screen') return asking(kind, screen) || PANEL.test(footOf(kind, screen))
   if (kind && adapter(kind).prompt === 'screen' && boxFree(kind, screen)) return promptUp(screen)
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
   return MODAL.test(tail)
@@ -270,15 +266,8 @@ async function go(k, next, a, prompt) {
     // again and again. Anything else (its box covered, say): tried again next pass, and why is kept.
     if (e.code === 'not_taken' || e.code === 'agent_gone') next.failed = e.message
     if (e.code === 'not_at_prompt') next.why = e.reason
-    if (next.failed || next.why) next.since ||= new Date().toISOString()
     throw e
-  } finally {
-    delete next.sending
-    // (Whichever of them it's from, it's one box.)
-    const k2 = Object.keys(q).find((x) => q[x].includes(next)), inBox = leftOf(paneOfKey(k2 || k))
-    for (const x of q[k2 || k] || []) delete x.inBox
-    if (inBox) next.inBox = inBox
-  }
+  } finally { delete next.sending }
 }
 function out(was, it, r) {
   leaves(it)
@@ -288,28 +277,6 @@ function out(was, it, r) {
   if (!q[k].length) delete q[k]
   sent.set(k, [...(sent.get(k) || []), { id: it.id, cid: it.cid, text: it.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(it.pick ? { pick: true } : {}) }])
   readySince.delete(k)
-}
-// The first message of each agent that waits for you to look, not for its turn to end: held for what its
-// screen says, or not taken, for STUCK_MS by now. (A bot, a routine or Chief of Staff may have sent it, so
-// there's nobody at its chat to see it: Needs You and a notification say so.) [{ a, id, text, why }]
-const STUCK_MS = Number(process.env.BRIDGE_STUCK_MS) || 2 * 60 * 1000
-export function stuck(agents) {
-  const out = []
-  for (const a of agents || []) {
-    const next = q[paneKey(a.paneId)]?.[0], why = next?.failed || next?.why
-    // (One that asks something, is signed out or didn't come back is said already.)
-    if (!why || !next.since || next.sending || next.pick || a.reopening || a.cantReopen || a.signIn || (!a.takes && !['idle', 'done'].includes(a.asking?.status || a.status))) continue
-    if (Date.now() - Date.parse(next.since) >= STUCK_MS && !(next.editing && Date.parse(next.editing) > Date.now())) out.push({ a, id: next.id, text: next.text, why })
-  }
-  return out
-}
-// Whether it's to be said now: once for each message, over a restart too.
-export function tell({ a, id }) {
-  const it = held(a.paneId, id)
-  if (!it || it.told) return false
-  it.told = true
-  save()
-  return true
 }
 export const held = (paneId, id) => (q[paneKey(paneId)] || []).find((x) => x.id === id) || null
 // One of them now, whatever its agent waits on (Send Anyway).
@@ -336,8 +303,7 @@ export function went(paneId, text) {
 // Send the oldest queued message to each agent that has been ready for a few seconds
 // and has no dialog up. One per agent per pass: the agent goes busy again and the next
 // one waits its turn.
-// pastes(paneId): whether what's typed there goes in as one paste (promptsafe.js holds).
-export async function deliver(agents, prompt, readScreen, pastes = () => false) {
+export async function deliver(agents, prompt, readScreen) {
   let changed = false
   const live = new Set(agents.map((a) => a.paneId))
   for (const k of ours()) {
@@ -356,13 +322,11 @@ export async function deliver(agents, prompt, readScreen, pastes = () => false) 
     }
     missing.delete(k)
     const a = agents.find((x) => x.paneId === paneId)
-    // (From before a restart, with the words of one of them still in its box.)
-    for (const x of q[k]) if (x.inBox) leftBefore(paneId, x.inBox, a)
     // A question Codex asked shows it as needing you (asks.js); a message can still go in.
     // (takes: it says it waits, over its free box: promptsafe.js atQuestion.)
     if (!a.takes && !['idle', 'done'].includes(a.asking?.status || a.status)) {
       // (At work again: what held one before is over.)
-      if (a.status === 'working' && q[k][0]?.why) { delete q[k][0].why; delete q[k][0].since; changed = true }
+      if (a.status === 'working' && q[k][0]?.why) { delete q[k][0].why; changed = true }
       readySince.delete(k)
       continue
     }
@@ -376,11 +340,7 @@ export async function deliver(agents, prompt, readScreen, pastes = () => false) 
     if (!readySince.has(k)) readySince.set(k, Date.now())
     if (Date.now() - readySince.get(k) < (next.now ? 400 : 3000)) continue
     // (Why it waits is kept with it: Chat says it, and whether it may be sent anyway: index.js.)
-    try {
-      const s = await readScreen(paneId)
-      const why = (!readsBox(a.kind) && holds(paneId, a.kind, s, next.text, pastes(paneId))) || (looksBusy(s, a.kind, leftText(paneId)) ? 'a menu or dialog is open' : null)
-      if (why) { if (!next.why) { next.why = why; next.since ||= new Date().toISOString(); changed = true } continue }
-    } catch { continue }
+    try { if (looksBusy(await readScreen(paneId), a.kind)) { if (!next.why) { next.why = readsBox(a.kind) ? 'a menu or dialog is open' : WAITS; changed = true } continue } } catch { continue }
     // (Or while its screen was read: that one doesn't go.)
     if (q[k]?.[0] !== next || next.sending || (next.editing && Date.parse(next.editing) > Date.now())) continue
     // (Written down as each goes, not after the last: stopped in between, one that went in went again.)

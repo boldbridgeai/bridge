@@ -22,7 +22,7 @@ import { openTool } from './tools/toolsapi.js'
 import { openToKeep } from './memory/open.js'
 import './needsyou.css'
 import { plainError } from '../../shared/failures.js'
-import { countOf, needWords, whereWords, ASK_KEY } from '../needs.js'
+import { countOf, needWords, whereWords, ASK_KEY, movedOn, goneWhy, askAt, askedKey, lookAgain } from '../needs.js'
 import { undoable, undoableAll } from '../undoable.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
@@ -79,7 +79,17 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
   // While it's open, the other devices are asked for their news more often (live).
   const openRef = useRef(open)
   openRef.current = open
-  const load = useCallback((q = '') => hostApi(`/needs-you${q || (openRef.current ? '?live=1' : '')}`).then((d) => { at.current = Date.now(); setData({ ...d, items: (d?.items || []).map(asItem).filter(Boolean) }); setFailed(0) }).catch(() => setFailed((n) => n + 1)), [])
+  // (An answer to a look made before the last one shown is let go: it's older, and would put back what's gone.)
+  const looks = useRef({ asked: 0, shown: 0 })
+  const load = useCallback((q = '') => {
+    const n = ++looks.current.asked
+    const latest = () => { if (n < looks.current.shown) return false; looks.current.shown = n; return true }
+    return hostApi(`/needs-you${typeof q === 'string' && q ? q : openRef.current ? '?live=1' : ''}`).then((d) => {
+      if (!latest()) return null // (not shown, so nobody goes by it either: lookAgain)
+      at.current = Date.now(); setData({ ...d, items: (d?.items || []).map(asItem).filter(Boolean) }); setFailed(0)
+      return d
+    }).catch(() => { if (latest()) setFailed((x) => x + 1); return null })
+  }, [])
   const [tells, setTells] = useState(told)
   useEffect(() => feed.subscribe(() => setTells(told())), [])
   useEffect(() => {
@@ -128,14 +138,13 @@ const GROUPS = [['ask', tx('Waiting on you')], ['review', tx('To review')]]
 const groupOf = (i) => (i.type === 'review' ? 'review' : 'ask')
 const since = (i) => Date.parse(i.since || 0) || 0
 export const answerWhy = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open it to answer.")
-  : r?.why === 'changed' ? t("It isn't asking that any more.")
-    : r?.why === 'open' ? t('Open it to answer: not all of it was on show here.')
-      : r?.status === 404 ? t('Update Bridge AI on {name} to answer from here.', { name: device })
-        : r?.message || t("That didn't work. Open it to answer."))
+  : r?.why === 'open' ? t('Open it to answer: not all of it was on show here.')
+    : r?.status === 404 ? t('Update Bridge AI on {name} to answer from here.', { name: device })
+      : r?.message || t("That didn't work. Open it to answer."))
 
 // The question's own card (Question.jsx), read from the agent's screen wherever it is, for what a
 // Yes or No can't answer: a menu of choices, an answer of your own, a review of several answers.
-function LiveQuestion({ it, onDone, setNote }) {
+function LiveQuestion({ it, onDone }) { // (onDone: once it's answered; with what came of it, when it wasn't)
   const [ansi, setAnsi] = useState(null)
   const [busy, setBusy] = useState(false)
   const q = ansi == null ? null : parseScreen(ansi)
@@ -146,15 +155,15 @@ function LiveQuestion({ it, onDone, setNote }) {
   // (One that lets something happen is answered here only under all of what it's about.)
   const some = lets(q) && (q.roles ? leftOut(q.context) || hasUnseen(q.context) : !q.shows?.all)
   if (!q || some) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
-  const send = async (steps, picked) => {
-    if (!still.ok()) return
+  const send = (steps, picked) => (still.ok() ? answer(steps, picked) : false) // (false: not taken yet)
+  const answer = async (steps, picked) => {
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     const expect = expectOf(q, steps)
     try {
       const r = await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label })
-      if (r?.changed) setNote({ id: it.id, text: answerWhy({ why: 'changed' }, it.device) })
-    } catch (e) { setNote({ id: it.id, text: answerWhy(e, it.device) }) }
+      if (r?.changed) onDone?.(r)
+    } catch (e) { onDone?.(e) }
     setTimeout(() => { load(); setBusy(false); onDone?.() }, 500)
   }
   return <div className="ny-live" ref={still.ref}><Question key={newAt(q)} q={inChat(q)} send={send} busy={busy} /></div>
@@ -266,25 +275,31 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const still = useStill(key)
   const [seen, setSeen] = useState(null) // the one whose whole has been on show
   const read = !h.all || seen === key
-  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !it.held && !h.cut ? 'live' : null) // 'reply' | 'live'
+  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !h.cut ? 'live' : null) // 'reply' | 'live'
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
-  // answer takes a while), and the question back, with why, if its device turns it down.
-  const [sending, setSending] = useState(null)
+  // answer takes a while), and the question back, with why, if its device turns it down. That question's
+  // alone: the next one, asked in the same wait, can be here before the answer to the first has come back.
+  const [sent, setSent] = useState(null) // { key, title }
+  const sending = sent?.key === key ? sent.title : null
   const ref = useRef(null)
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: 'nearest' }) }, [focused])
   const off = !it.online
   const ty = TYPE[it.type] || TYPE.question
-  const say = (r) => setNote({ id: it.id, text: answerWhy(r, it.device) })
+  // What went wrong with an answer, with the question until it's pressed again; one that wasn't asked any
+  // more is off the list instead, and said quietly.
+  const [problem, setProblem] = useState(null) // { key, text }
+  const say = (r) => (movedOn(r) ? onGone(it, goneWhy(r), 'moved') : setProblem({ key, text: answerWhy(r, it.device) }))
   const answer = async (o) => {
     setBusy(true)
-    setSending(o.title)
+    setProblem(null)
+    setSent({ key, title: o.title })
     try {
       const r = await answerIt(it, o)
       if (r.ok) onGone(it, t('Answered {answer}', { answer: o.title }))
-      else { setSending(null); say(r) }
-    } catch (e) { setSending(null); say(e) } finally { setBusy(false) }
+      else { setSent(null); say(r) }
+    } catch (e) { setSent(null); say(e) } finally { setBusy(false) }
   }
   const reply = async (e) => {
     e.preventDefault()
@@ -311,7 +326,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
-  const canReply = !off && !it.reopen && !it.held && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
+  const canReply = !off && !it.reopen && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
@@ -325,7 +340,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     <article ref={ref} className={`ny-item t-${it.type} ${off ? 'off' : ''} ${focused ? 'focus' : ''} ${top ? 'top' : ''}`} aria-label={`${t(ty.label)}: ${a.title}`}>
       <div className="ny-top">
         <StatusDot status={ty.status} size={8} />
-        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : it.held ? t('Message waiting') : t(ty.label)}</span>
+        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : t(ty.label)}</span>
         <span className="ny-age" title={it.since ? new Date(it.since).toLocaleString() : ''}>{it.since ? ago(it.since) : ''}</span>
         <span className="ny-grow" />
         <span className={`ny-device ${it.machine ? '' : 'here'}`} title={off ? (it.asOf ? t('{name} is offline. As of {when}.', { name: it.device, when: ago(it.asOf) }) : t('{name} is offline', { name: it.device })) : t('On {name}', { name: it.device })}>
@@ -334,7 +349,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {pin}
       </div>
       {top && <Why it={it} />}
-      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen || it.held || h.how === 'pick' ? 'all' : ''}`}>{what}</p>}
+      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen || h.how === 'pick' ? 'all' : ''}`}>{what}</p>}
       {h.all ? <Whole key={key} text={h.all} className="ny-about" onSeen={() => { setSeen(key); onShown?.(key) }} /> : it.about && <code className="ny-about">{it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
@@ -342,13 +357,14 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {a.branch && <span className="ny-branch"><Icon name="branch" size={10} />{a.branch}</span>}
         <span className="muted">{a.cloud ? t('{label} cloud', { label: a.cloud }) : a.kindLabel}{a.account ? ` · ${a.account}` : ''}</span>
       </div>
+      {problem?.key === key && <p className="ny-problem" role="alert"><Icon name="alert" size={12} />{problem.text}</p>}
       <div className="ny-acts" ref={still.ref}>
         {h.how === 'pick' && it.answers.map((o, i) => (
-          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy || (!read && !isNo(o))} onClick={still.hold(() => answer(o))}>{o.title}</button>
+          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy || (!read && !isNo(o))} {...still.press(() => answer(o))}>{o.title}</button>
         ))}
         {h.how === 'open' && h.cut && <button type="button" className="btn small primary" onClick={() => onOpen(it, 'read')}>{t('Open to Read It All')}</button>}
-        {h.no && <button type="button" className="btn small" disabled={busy} onClick={still.hold(() => answer(h.no))}>{h.no.title}</button>}
-        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={still.hold(again)}>{busy ? t('Trying…') : t('Try Again')}</button>}
+        {h.no && <button type="button" className="btn small" disabled={busy} {...still.press(() => answer(h.no))}>{h.no.title}</button>}
+        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} {...still.press(again)}>{busy ? t('Trying…') : t('Try Again')}</button>}
         {!off && isAsk(it) && it.qid && !it.old && !h.cut && !a.cloud && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}
@@ -364,7 +380,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
           <button type="submit" className="btn small primary" disabled={busy || !text.trim()}><Icon name="send" size={12} /> {t('Send')}</button>
         </form>
       )}
-      {mode === 'live' && !off && <LiveQuestion it={it} onDone={() => onGone(it, null, true)} setNote={setNote} />}
+      {mode === 'live' && !off && <LiveQuestion it={it} onDone={(r) => (r ? say(r) : onGone(it, null, true))} />}
     </article>
   )
 }
@@ -938,7 +954,7 @@ export function NeedsYouPanel({ data, refresh, failed = 0, heard = 0, phone: sma
   const pickSort = (v) => { setBy(v); try { localStorage.setItem('cc-needs-sort', v) } catch { /* no storage */ } }
   // An item by its device and its id: each device numbers its own panes, so two can have the same.
   const uid = (i) => `${i.machine || 'here'}|${i.id}`
-  const all = (data?.items || []).filter((i) => !gone[uid(i)])
+  const all = (data?.items || []).filter((i) => !gone[askedKey(i)])
   const asked = Object.fromEntries(ASKS.map((k) => [k, (data?.[k] || []).filter((x) => !gone[`${ASK_KEY[k]}|${x.id}`])]))
   const counted = countOf(data && { ...data, ...asked, items: all })
   const devices = (data?.devices || []).filter((d) => counted.by[d.id || HERE] || all.some((i) => (i.machine || null) === d.id))
@@ -950,10 +966,13 @@ export function NeedsYouPanel({ data, refresh, failed = 0, heard = 0, phone: sma
   const top = new Set(live.filter((i) => groupOf(i) === 'ask').slice(0, TOP).map(uid))
   // Answered: off the list here at once, and the device it's on asked again as it moves on.
   const onGone = (it, said, soft = false) => {
-    if (soft === 'back') setGone((g) => { const n = { ...g }; delete n[uid(it)]; return n }) // (Undo)
-    else if (!soft) setGone((g) => ({ ...g, [uid(it)]: Date.now() }))
+    const back = () => setGone((g) => { const n = { ...g }; delete n[askedKey(it)]; return n })
+    if (soft === 'back') back() // (Undo)
+    else if (soft !== true) setGone((g) => ({ ...g, [askedKey(it)]: Date.now() }))
     if (said) setNote({ text: `${said} · ${it.agent?.title || ''}` })
-    const q = it.machine ? `?fresh=${encodeURIComponent(it.machine)}` : ''
+    // (Moved on: asked again at once, and back only if it's still asked after all.)
+    if (soft === 'moved') { lookAgain(refresh, it.machine).then(back); return }
+    const q = askAt(it.machine)
     for (const ms of [0, 1500, 4000]) setTimeout(() => refresh(q), ms)
   }
   // Yes to every permission asked here and now, each by its own question, once all of each has been on
@@ -977,7 +996,7 @@ export function NeedsYouPanel({ data, refresh, failed = 0, heard = 0, phone: sma
       const o = it.answers[0]
       try {
         const r = await answerIt(it, o)
-        if (r.ok) { done++; setGone((g) => ({ ...g, [uid(it)]: Date.now() })) } else missed++
+        if (r.ok) { done++; setGone((g) => ({ ...g, [askedKey(it)]: Date.now() })) } else missed++
       } catch { missed++ }
     }
     setBusy(false)
@@ -997,15 +1016,15 @@ export function NeedsYouPanel({ data, refresh, failed = 0, heard = 0, phone: sma
   // Clear all that have gone quiet, each on its own device: off the list at once, and back with a
   // note for any its device couldn't clear.
   const clearQuiet = async (list) => {
-    setGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [uid(i), Date.now()])) }))
+    setGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [askedKey(i), Date.now()])) }))
     const missed = [], keys = []
     await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
-    if (missed.length) setGone((g) => { const n = { ...g }; for (const i of missed) delete n[uid(i)]; return n })
+    if (missed.length) setGone((g) => { const n = { ...g }; for (const i of missed) delete n[askedKey(i)]; return n })
     const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: list.length - missed.length, m: missed.length }) : t('Cleared {n}', { n: list.length })
     if (!keys.length) setNote({ text })
     else {
       undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (done) => {
-        setGone((g) => { const n = { ...g }; for (const i of done) delete n[uid(i)]; return n })
+        setGone((g) => { const n = { ...g }; for (const i of done) delete n[askedKey(i)]; return n })
         refresh('')
       } })
     }

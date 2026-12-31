@@ -35,7 +35,7 @@ export const isNo = (o) => o?.no === true || (o?.no === undefined && NO.test(Str
 export function howTo(it) {
   if (it.online === false) return { how: 'off' }
   if (it.reopen) return { how: 'again' }
-  if (it.old || it.held || it.type === 'signin') return { how: 'open' }
+  if (it.old || it.type === 'signin') return { how: 'open' }
   if (it.answers?.length) {
     const about = it.type === 'permission' || !!it.about || /…$/.test(it.text || '')
     if (!about) return { how: 'pick', all: null }

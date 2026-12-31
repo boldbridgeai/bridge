@@ -163,8 +163,7 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const enc = encodeURIComponent
 // Stand-ins at their prompt that write nothing themselves: each one's log is written here, as the
 // conversation above. Antigravity's: its models (agy models), what it was started with
-// (~/agy-args.log); what's typed shows as it's typed, and sent it draws ~/agy-screen.txt, a turn begun and
-// done (OSC 7501);
+// (~/agy-args.log); a message typed in draws ~/agy-screen.txt, a turn begun and done (OSC 7501);
 // and a turn begun again whenever ~/agy-turn is there.
 const standIn = (name, agy) => [
   "const fs = require('node:fs'), path = require('node:path'), os = require('node:os');",
@@ -176,7 +175,7 @@ const standIn = (name, agy) => [
     "const osc = (s) => process.stdout.write('\\x1b]7501;state=' + s + '\\x07');",
     "let typed = '';",
     "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
-    "process.stdin.on('data', (d) => { typed += d.toString(); if (!/\\r/.test(typed.replace(/\\x1b\\[20[01]~/g, ''))) return process.stdout.write(d.toString().replace(/\\x1b\\[20[01]~/g, '')); const f = path.join(os.homedir(), 'agy-screen.txt'); typed = ''; if (!fs.existsSync(f)) return process.stdout.write('\\r\\x1b[K> '); osc('working'); process.stdout.write('\\x1b[2J\\x1b[H' + fs.readFileSync(f, 'utf8').split('\\n').join('\\r\\n')); setTimeout(() => osc('done'), 300) });",
+    "process.stdin.on('data', (d) => { typed += d.toString(); if (!/\\r/.test(typed.replace(/\\x1b\\[20[01]~/g, ''))) return; const f = path.join(os.homedir(), 'agy-screen.txt'); typed = ''; if (!fs.existsSync(f)) return; osc('working'); process.stdout.write('\\x1b[2J\\x1b[H' + fs.readFileSync(f, 'utf8').split('\\n').join('\\r\\n')); setTimeout(() => osc('done'), 300) });",
     "setInterval(() => { const f = path.join(os.homedir(), 'agy-turn'); if (fs.existsSync(f)) { fs.rmSync(f); osc('working'); setTimeout(() => osc('done'), 300) } }, 100);",
   ].join('\n') : '',
   'setInterval(() => {}, 1000);',

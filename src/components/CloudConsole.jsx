@@ -178,7 +178,7 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
               <div className="cloud-ask" ref={still.ref}>
                 <p>{c.ask || t('{name} needs an answer. Reply below.', { name: c.label })}</p>
                 {c.canApprove && !allows && <span className="muted small">{t("What it asks to do can't be shown here. Open it in {where} to answer.", { where: c.label })}</span>}
-                {c.canApprove && allows && <button className="btn primary small" onClick={still.hold(approve)} disabled={busy === 'approve' || !whole.seen}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
+                {c.canApprove && allows && <button className="btn primary small" {...still.press(approve)} disabled={busy === 'approve' || !whole.seen}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
               </div>
             </div>
           )}

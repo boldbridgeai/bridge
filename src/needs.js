@@ -50,3 +50,24 @@ export function whereWords(c) {
   if (!at.some((d) => (d.id || HERE) !== SHOWN)) return ''
   return at.map((d) => (d.online ? t('{n} on {name}', { n: c.by[d.id || HERE], name: d.name }) : t('{n} on {name} (offline)', { n: c.by[d.id || HERE], name: d.name }))).join(', ')
 }
+
+// An answer to what isn't asked any more: it was answered somewhere else meanwhile (its terminal, a phone,
+// another computer, a rule), or its agent asks the next thing. Nothing went wrong, so it's never said as if it
+// had: what became of it, quietly (goneWhy), and over what that agent asks now, if anything, why it's
+// there (asksNow). askAt: the look that asks that computer again at once, not what it last said (lookAgain).
+export const movedOn = (r) => r?.why === 'changed' || r?.changed === true
+const ASKS_ON = ['another question', 'another wait', 'no such answer'] // (server/notify.js typeIt)
+export const goneWhy = (r) => (r?.what === 'gone' ? t('It has closed') : ASKS_ON.includes(r?.what) ? t('It has changed since') : t('Already answered'))
+export const asksNow = () => t('It has changed since. This is what it asks now.')
+export const askAt = (machine) => (machine ? `?fresh=${encodeURIComponent(machine)}` : '')
+// ...until it has said (a computer far away can take longer than one look waits: fresh false), or a few times.
+export async function lookAgain(refresh, machine) {
+  for (let left = 4; ; left--) {
+    const d = await refresh?.(askAt(machine))
+    if ((d && d.fresh !== false) || left <= 1) return
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+}
+// What hides one answered here until the list catches up: the question itself, so its agent's next one
+// shows, asked in the same wait.
+export const askedKey = (i) => `${i.uid || `${i.machine || 'here'}|${i.id}`}${i.qid ? `|${i.qid}` : ''}`

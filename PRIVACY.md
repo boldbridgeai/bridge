@@ -191,7 +191,9 @@ when what's past its 30 days goes, and every six hours while it runs.
 The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
 recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
 reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
-memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+memory note you drop. In Memory it goes for a name you take out, a Tidy Up, two names you merge and
+what you keep of the nightly tidy's changes. A name or note deleted for good takes what's kept of it
+there with it. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
 the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
 whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
 the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
