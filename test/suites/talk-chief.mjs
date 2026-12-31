@@ -488,6 +488,11 @@ try {
     await until(() => chiefGot().length > k + 1, 15000, 100); await sleep(2500)
     const g = chiefGot().slice(k + 1).map((x) => x.text)
     ok(h3.queued && g.length === 1 && g[0].startsWith('(Said out loud) tell payments to run the export test on the new branch and the old one\n') && /takes that one's place/.test(g[0]), 'said on again: the message that waited has all of it, and goes once', g.map((x) => x.slice(0, 200)))
+    const c7 = bridge('send', pay, 'Run the export test on both branches')
+    const s7 = await until(async () => (await sends())[0], 5000, 100)
+    ok(s7?.brief === 'Run the export test on both branches', 'and what it sends for that is held and said first, as for anything said out loud', s7)
+    if (s7) await person(`/talk/sends/${s7.id}`, { do: 'stop' })
+    await c7
     // new and delegate too.
     const c4 = bridge('new', '--cwd', path.join(kit.home, 'payments'), '--space', 'Docs', '--name', 'docs writer', 'Write the docs')
     const s4 = await until(async () => (await sends())[0], 6000, 100)

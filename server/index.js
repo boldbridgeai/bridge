@@ -2970,7 +2970,7 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talk.open()
   const n = talk.conversation(id, true, req.body?.first === true, { ago: req.body?.ago, page: pageOfTalk(req.body?.page) })
   hearNow()
-  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile, below.)
+  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile.)
   if (req.body?.first === true) speech.warmVoice(cfg).catch(() => {})
   saidNames().catch(() => {})
   const f = await fleetView()

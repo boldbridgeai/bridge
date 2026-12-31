@@ -262,6 +262,8 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
       else delete it.asks
       if (by) it.origin = both ? 'quoted' : by
       else { delete it.origin; delete it.spoken }
+      // (Said out loud, as the words it takes the place of were: what its agent sends for it is said first, and held.)
+      if (spokenNow()) it.spoken = true
     }
     delete it.editing
     afresh(it)

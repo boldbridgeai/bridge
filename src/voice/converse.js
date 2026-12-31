@@ -44,7 +44,7 @@ import { keepSaid, needSetup, liveOk, screenNow, micId } from '../dictation/cont
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink, notThere } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, handAfter, goesWith, SAME_MS, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, handAfter, goesWith, SAME_MS, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, justNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -52,7 +52,7 @@ const PAUSE = 150 // ms of quiet before what's been said so far is turned into t
 const SAME = 0.12 * RATE // a sound this short after a pause (a breath, lips) isn't more words
 const LONG = 12 * RATE // the text of a stretch this long is kept at its next pause, and the next look goes on from there
 const WHOLE_AT = 400 // ms of quiet before what was heard in parts is heard again as one
-const WHOLE_MS = 700 // the most that's waited for, past when it would have gone to the Chief of Staff
+const WHOLE_MS = 1000 // the most that's waited for, past when it would have gone to the Chief of Staff
 const VOICED = 250 // ms of a voice that comes out as no words is still something said: it's waited on...
 const NONE_MS = 950 // ...this long, and what's said next is heard with it
 const MORE_THAN_YEAH = 700 // ms of a voice are more than a "yeah": a few words the model couldn't make out come out as one
@@ -216,7 +216,7 @@ export function converse(o) {
       p.track.onmute = () => setTimeout(() => { if (pcm === p && p.track.muted) gone(t('Something else has the microphone.')) }, 1500)
     }
     p.handTo(heard, CHUNK)
-    if (paused) rest()
+    if (paused) closeMic()
     show()
   }
   function gone(why) {
@@ -233,7 +233,7 @@ export function converse(o) {
     show()
   }
   // Paused: nothing's heard, so the microphone is off meanwhile, and comes back after.
-  function rest() { pcm?.cancel(); pcm = null; level = 0 }
+  function closeMic() { pcm?.cancel(); pcm = null; level = 0 }
   // Try again, in the card; and going on after a pause.
   // (One at a time: pressed twice, the second microphone would have nobody to turn it off.)
   let opening = false
@@ -339,7 +339,8 @@ export function converse(o) {
     me.ms = performance.now() - t0
     const said = hearing.voiced() > VOICED
     const nod = me.over && slight(whole) && !(said && goesOn(me, whole))
-    me.need = nod ? (whole ? 350 : PAUSE) : whole ? quietAfter(whole) : said ? NONE_MS : PAUSE
+    // (No words in a short sound, just after something that's about to go: it may be a "no", so all of it says.)
+    me.need = nod ? (whole ? 350 : PAUSE) : whole ? quietAfter(whole) : said ? NONE_MS : due ? WHOLE_AT : PAUSE
     if (whole && !nod) me.real = true
     me.quick = w.asking ? { words: w.asking, look } : null
     // (No microphone any more: there's no quiet to wait for.)
@@ -356,11 +357,13 @@ export function converse(o) {
     w.look.heard.then((x) => { w.ms = x.ms || 0; w.raw = x.raw; w.text = x.text || '' }, () => { w.text = '' })
     return w
   }
-  // What they said now, by all of it heard at once: '' if that has no more in it than what came before.
+  // What they said now, by all of it heard at once: '' if that has no more in it than what came before. (One word more
+  // may be the same words heard otherwise; not a "no" after the same last word.)
   function rest(me) {
     const all = me.whole?.text?.split(' ') || []
-    const n = me.whole?.on?.you.split(' ').length || 0
-    return all.length > n + 1 ? all.slice(n).join(' ') : ''
+    const had = me.whole?.on?.you.split(' ') || []
+    const more = all.slice(had.length)
+    return more.length > 1 || (more.length && justNo(more[0]) && (!had.length || sameWords(all[had.length - 1], had.at(-1)))) ? more.join(' ') : ''
   }
   // known: what it was is settled. Else it may have been a no, so what's about to go waits for a press.
   function dropTurn(known = false) {
@@ -412,8 +415,9 @@ export function converse(o) {
     } else if ((reading || due || o.working()) && saysNod(words)) { carryOn(); return }
     usual = [...usual, hearing.loudness()].slice(-5)
     const at = performance.now() - quiet
+    const to = hearing.last()
     dropTurnKeep(me)
-    taken(words, me, { at, sure: quiet, text: me.ms }, no)
+    taken(words, me, { at, to, sure: quiet, text: me.ms }, no)
   }
   // The turn over, with its quick answer still on its way.
   function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(true); level = 0; last = Date.now() }
@@ -440,7 +444,7 @@ export function converse(o) {
     // "Stop" while it's speaking: it stops, and that's all.
     const cut = me.over && voice.busy()
     // (A stop to what's only about to go to the Chief of Staff: it doesn't.)
-    const never = due && (no === 'only' || saysStop(words) || onlyNo(words)) ? due : null
+    const never = due && (no === 'only' || justNo(words)) ? due : null
     if (never) { due = null; talked.pop(); toQuick = Math.min(toQuick, talked.length) }
     if (never || no === 'only' || (cut && saysStop(words))) {
       cutOff()
@@ -470,7 +474,7 @@ export function converse(o) {
       if (read) voice.stop(); else if (cut || voice.busy()) o.stopVoice(); else voice.go()
     } else if (cut) { cutOff(); o.stopVoice() } else voice.go()
     // (hand: how long a quiet after it before the Chief of Staff has it. Talk let go: it's all said.)
-    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null, joins: had, sounds: [...(was?.sounds || []), ...(me.missed?.sounds || []), me.sound.id], hand: me.done ? 0 : handAfter(words) }
+    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null, joins: had, sounds: [...(was?.sounds || []), ...(me.missed?.sounds || []), me.sound.id], hand: me.done ? 0 : handAfter(words, /[?？]/.test(talked.at(-1)?.it || '')) }
     if (me.whole && me.whole.on === was) e.whole = me.whole
     else { me.whole?.look.drop(); if (inParts(me, was)) e.whole = hearWhole(me, was) }
     // (Its sound, for Dictations: with the first half of it.)
@@ -507,13 +511,17 @@ export function converse(o) {
   }
   // To the Chief of Staff, once it's sure enough to be all they had to say: they may only have stopped to think, and
   // what's said next is the rest of it (goesOn). Meanwhile all of it is heard again, where it was heard in parts.
+  // (The quiet is counted in the sound that's been heard: on a busy computer that's behind the clock, and a word already
+  // said may not have been heard yet. Nor while something may be the first of one. LATE_MS: for as long as that may take.)
+  const LATE_MS = 600
+  const quietFor = (e) => !pcm || e.mark.to == null || (hearing.at() - e.mark.to >= e.hand / 1000 * RATE && !hearing.stirs())
   async function hand(e) {
     due = e
     show()
     for (;;) {
       const left = e.mark.at + e.hand - performance.now()
       const w = e.whole
-      if (((!turn && !held) || left < -GOING_ON) && left <= 0 && (!w || w.text != null || left < -WHOLE_MS)) break
+      if (((!turn && !held) || left < -GOING_ON) && left <= 0 && (quietFor(e) || left < -LATE_MS) && (!w || w.text != null || left < -WHOLE_MS)) break
       await wait(left > 0 ? Math.min(left, 40) : 20)
       if (due !== e || over) return
     }
@@ -671,7 +679,7 @@ export function converse(o) {
       // (Long after, a meeting's over say: whoever's there says they want to go on before anything counts.)
       const long = paused && !why && Date.now() - pausedAt > stillMs
       if (!paused) pausedAt = Date.now()
-      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
+      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); closeMic() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
     },
     paused: () => paused,
     asking: () => !!still,

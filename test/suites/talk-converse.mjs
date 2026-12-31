@@ -43,7 +43,12 @@ await part('words', async () => {
   ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'He said yes to the offer', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
   // Something for the Chief of Staff, and going on from it.
   ok(W.handAfter('Restart the web agent.') > W.quietAfter('Restart the web agent.') + 300 && W.handAfter("What's blocked?") === W.quietAfter("What's blocked?"), 'what may only be the first half waits a moment more before the Chief of Staff has it; a whole question doesn\'t')
-  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?']]
+  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?'], ['Restart the web agent.', 'Please.']]
+  ok(W.handAfter('Okay.') > 2000 && W.handAfter('Yes.', true) === W.quietAfter('Yes.'), '"okay" by itself waits for more; not as the answer to a question')
+  const nos = ['No.', 'Stop.', 'Cancel.', 'No, wait.', 'Never mind.', 'Stop, please.', 'Please stop.', 'No, thanks.', 'No, thank you.', 'Cancel that, please.', 'Okay, stop.', 'Hold on.', "Don't.", 'Stop right there.', 'Nein, danke.', 'No, gracias.', 'Non merci.']
+  ok(nos.every(W.justNo) && !nos.some((x) => W.goesWith('Restart the web agent.', x)), 'a stop, a no or a cancel by itself, with "please" or "thanks" beside it too, stops what was just asked', nos.filter((x) => !W.justNo(x)))
+  const kind = ['Okay.', 'Thanks.', 'Please.', 'Thank you.', 'No, the billing agent']
+  ok(!kind.some(W.justNo), '"thanks", "okay" and "please" by themselves stop nothing', kind.filter(W.justNo))
   const not = [['Restart the web agent.', 'What\'s blocked?'], ['Restart the web agent.', 'Stop.'], ['Restart the web agent.', 'No.']]
   ok(on.every((x) => W.goesWith(...x)) && !not.some((x) => W.goesWith(...x)) && !W.goesWith('The refund test keeps failing.', "What's blocked?", true), 'what\'s said just after goes on from it; a stop doesn\'t, nor a whole question after something to do', [on.filter((x) => !W.goesWith(...x)), not.filter((x) => W.goesWith(...x))])
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
@@ -94,7 +99,7 @@ await part('hearing', async () => {
     return null
   }
   const room = noise(1, 0.001)
-  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1)]
+  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1, 0.02)]
   const f1 = from(soft)
   ok(f1 != null && f1 >= 0.4 && f1 <= 1, 'the first words said softly: kept from the first of them, not from where they got louder', f1)
   const f2 = from([room, noise(0.02, 0.6), noise(2, 0.001), voice(1)])
@@ -105,6 +110,14 @@ await part('hearing', async () => {
   ok(f4 > 1.9, 'what the microphone has left of the answer itself: not a part of it', f4)
   const f5 = from(soft, { before: (() => { let was = false; return (h, t) => { if (t >= 1.8 && !was) { was = true; h.reset() } } })() })
   ok(f5 >= 1.78, 'nor anything from before it was listening', f5)
+  {
+    const h = H.makeHearing()
+    const x = Float32Array.from([...room, ...voice(1)])
+    let first = null
+    let start = null
+    for (let i = 0; i + 320 <= x.length && start == null; i += 320) { if (h.push(x.subarray(i, i + 320)).started) start = i / R * 1000; if (first == null && h.stirs()) first = i / R * 1000 }
+    ok(first != null && first - 1000 <= 70 && start - first >= 40, 'the first of a word is known of before it\'s sure to be a voice', [first, start])
+  }
   ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
 })
 
@@ -807,6 +820,18 @@ try {
     ok(s.at - a.to < 1900, `and it's there ${Math.round(s.at - a.to)} ms after the last word`)
     ok(await T.you().then((x) => /its cache/.test(x)), 'the card has those words too', await T.you())
     await T.hush(await T.now()); await sleep(1500)
+    // The next word starts just as it would go (1.4 s): not yet heard as a voice, but it's there.
+    c0 = chiefGot().length
+    await T.say('restart the docs agent [1310] and clear its cache')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === 'Restart the docs agent and clear its cache.', 'going on just as the first half would go: still one message', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
+    // "Okay", a moment to think, and then what it's about.
+    c0 = chiefGot().length
+    await T.say('okay [1300] ask the docs agent to shorten the introduction')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === 'Okay ask the docs agent to shorten the introduction.', '"okay" and a stop: it waits for what comes, and that\'s one message', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
     // Longer than that, and the first of it is on its way already.
     c0 = chiefGot().length
     await T.say('write down the ledger [2300] for the finance team')
@@ -821,7 +846,7 @@ try {
     c0 = chiefGot().length
     await T.say('stop the refund test [1150] on the staging database')
     await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
-    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', told(c0))
+    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', [told(c0), (await T.p.evaluate(() => window.__talk.asked)).slice(-6)])
     await T.hush(await T.now()); await sleep(1500)
     c0 = chiefGot().length
     await T.say('have a look at the logs and [1400] tell me what went wrong')
@@ -836,7 +861,7 @@ try {
     await until(() => chiefGot()[c0], 30000, 50); await sleep(1200)
     const want = `${long.replace(/ \[\d+\]/g, '').replace(/^a/, 'A')}.`
     ok(told(c0).join('|') === want, 'eighteen seconds of it: every word, as heard at once', told(c0))
-    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 6, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
+    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 8, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
     await T.set('parts', null)
     const n = standIn.heard.filter((x) => x.all).length
     await T.hush(await T.now()); await sleep(1500)
@@ -850,11 +875,23 @@ try {
   await part('about to go to the Chief of Staff', async () => {
     const T = await open({ name: 'about to go', quickOff: true, sound: { sttMs: 60 } })
     const go = async () => { await T.tap(); await sleep(600); return chiefGot().length }
-    // "Stop", just before it goes.
+    // A stop, just before it goes, each way of saying it.
     let c0 = await go()
-    await T.say('restart the web agent [1080] stop')
-    await sleep(4500)
-    ok(chiefGot().length === c0 && T.voice.asked.includes('Stopped.') && await T.state() === 'listening', '"stop" just after it: it never goes, and it says so', [told(c0), T.voice.asked, await T.state()])
+    for (const no of ['stop', 'no', 'cancel', 'stop please', 'no thanks']) {
+      const said = T.voice.asked.length
+      const x = await T.say(`restart the web agent [1080] ${no}`)
+      await sleep(Math.max(0, x.to - await T.now()) + 3200)
+      ok(chiefGot().length === c0 && T.voice.asked.slice(said).includes('Stopped.') && await T.state() === 'listening', `"${no}" just after it: it never goes, and it says so`, [told(c0), T.voice.asked.slice(said), await T.state()])
+      c0 = chiefGot().length
+      await T.hush(await T.now()); await sleep(500)
+    }
+    // A short one no words came of by itself.
+    await T.set('parts', { no: '' })
+    const x0 = await T.say('restart the web agent [1080] no')
+    await sleep(Math.max(0, x0.to - await T.now()) + 3200)
+    ok(chiefGot().length === c0 && await T.state() === 'listening', 'a "no" that by itself is heard as nothing: it never goes either', [told(c0), await T.state()])
+    c0 = chiefGot().length
+    await T.set('parts', null); await T.hush(await T.now()); await sleep(500)
     // Another thing altogether.
     await T.say("restart the web agent [1080] what's blocked?")
     await until(() => chiefGot().length >= c0 + 2, 9000, 50); await sleep(1500)
@@ -863,7 +900,7 @@ try {
     // "Thanks": it goes, and the conversation ends.
     c0 = chiefGot().length
     await T.say('restart the docs agent [1080] thanks')
-    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', told(c0))
+    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', [told(c0), T.voice.asked.slice(-3)])
     // End, pressed.
     c0 = await go()
     const x = await T.say('restart the billing agent')

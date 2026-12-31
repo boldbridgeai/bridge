@@ -36,7 +36,7 @@
 
     { "kind": "slow start", "voice": "phonon:spencer", "said": ["Okay,", 900, "ask the docs agent to shorten the introduction."] },
     { "kind": "slow start", "voice": "supertonic:0", "said": ["So,", 1200, "the pricing page needs one more pass before Monday."] },
-    { "kind": "slow start", "voice": "pocket:loona", "said": ["Could you", 700, "move the design review to Friday afternoon?"] },
+    { "kind": "slow start", "voice": "phonon:imogen", "said": ["Could you", 700, "move the design review to Friday afternoon?"] },
     { "kind": "slow start", "voice": "phonon:everly", "said": ["The payments agent,", 1100, "tell it to use the staging keys."] },
 
     { "kind": "slow speaker", "voice": "supertonic:5", "speed": 0.8, "said": ["Ask the payments agent", 550, "to write down", 450, "every test", 700, "that failed this week."] },

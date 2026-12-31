@@ -81,7 +81,8 @@ export const quietAfter = (s) => ({ done: 550, maybe: 950, more: 2300 })[howDone
 // How long a quiet after it is before the Chief of Staff has it. A moment more where it may only be the first half:
 // people stop for longer than 950 ms in the middle of what they're saying about once in ten times, longer than this
 // about once in fifty (pauses of one speaker: half are under 450 to 600 ms, and they spread as a log-normal does).
-export const handAfter = (s) => ({ done: 550, maybe: 1400, more: 2300 })[howDone(s)]
+// ("Okay" or "yes" by itself is mostly how something begins; not as an answer to what it asked.)
+export const handAfter = (s, asked = false) => ({ done: 550, maybe: 1400, more: 2300 })[saysNod(s) && !asked ? 'more' : howDone(s)]
 // ...and going on this soon after the last word is still the same thing said, with the first of it at the Chief of
 // Staff's already.
 export const SAME_MS = 4000
@@ -119,7 +120,7 @@ export const saysStop = (s) => says(STOP, s)
 
 // Whether what's said a moment after something for the Chief of Staff goes on from it. Not a stop, nor a whole question
 // of its own, after something to do or something it has already (gone): that has an answer of its own, sooner.
-export const goesWith = (first, then, gone = false) => !saysStop(then) && !onlyNo(then)
+export const goesWith = (first, then, gone = false) => !justNo(then)
   && !(howDone(first) !== 'more' && (gone || saysDo(first)) && howDone(then) === 'done' && !saysReply(then) && !saysNod(then))
 
 // While something is about to be sent, anything that sounds like a no stops it, wherever it is in what's said:
@@ -166,3 +167,6 @@ export function onlyNo(s, to = '') {
   const names = new Set(plain(to).split(' '))
   return NO_IN.test(w) ? w.replace(/ /g, '').length <= 12 : w.split(' ').every((x, i, all) => isNo(x, i, all) || WITH_NO.has(x) || names.has(x))
 }
+// Nothing but a no, with one in it ("thanks" and "okay" only go with one).
+const NO_THANKS = /^((nein|nee) danke|no gracias|non merci|no grazie|não obrigad[oa]|(stop|halt) (right )?there)$/
+export const justNo = (s) => (saysNo(s) && onlyNo(s)) || NO_THANKS.test(plain(s))
