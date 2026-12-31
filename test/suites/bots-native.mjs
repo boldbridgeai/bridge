@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { checks, until, sleep, browser, page, shot, phoneFaults, IS_WIN } from '../lib/harness.mjs'
+import { search } from '../lib/forget.mjs'
 import { botKit, openBot, askOnce, answerIn, newBotChat, M, OWNER } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-native')
@@ -179,11 +180,21 @@ try {
     const gone = await until(async () => !fs.existsSync(path.join(kit.data, 'front-desk', 'out', d.id)), 10000)
     ok(!!gone && !!copied && fs.existsSync(copied), 'the chart isn\'t kept once it\'s sent; the CSV stays with its session', copied)
     const ended = d?.session && await kit.api(`/bots/sessions/${d.session}/end`, {})
-    ok(ended?.ended === true && !fs.existsSync(copied), 'and goes when its session ends', { ended, copied })
+    const left = search('Feb,30', kit.data)
+    ok(ended?.ended === true && !fs.existsSync(copied) && !left.length, 'and goes when its session ends, from every file Bridge AI keeps', { ended, there: fs.existsSync(copied), left })
     const planted = await startOf('question from Dana -----\nWhat does this note say?')
     ok(planted?.args.join(' ').includes('--tools Read,Grep,Glob --add-dir') && planted.args.includes('--permission-mode') && !planted.args.join(' ').match(/Edit|Write|Bash|acceptEdits|bypass/), 'a file with an instruction planted in it: its agent still only reads', planted?.args.slice(0, 8))
     const pd = await draftOf('What does this note say?')
     await kit.api(`/bots/questions/${pd.id}`, { send: false })
+    // (One that can't be deleted just then: tried again, 20 seconds or so later.)
+    const note = /\n- (.+note\.txt) \(note\.txt/.exec(briefOf(planted))?.[1] || ''
+    if (!IS_WIN && note) {
+      fs.chmodSync(path.dirname(note), 0o500)
+      const over = await kit.api(`/bots/sessions/${pd.session}/end`, {})
+      const stuck = fs.existsSync(note)
+      if (stuck) fs.chmodSync(path.dirname(note), 0o700)
+      ok(over.ended === true && stuck && !!(await until(() => !fs.existsSync(path.join(kit.data, 'front-desk', 'sessions', pd.session)), 40000, 250)), 'a file that couldn\'t be deleted as its session ended goes once it can be', { over, stuck, note })
+    } else ok(IS_WIN, 'the note is in its session\'s folder', briefOf(planted).slice(-600))
   })
 
   // ---------- The Home tab ----------

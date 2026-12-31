@@ -111,6 +111,23 @@ try {
     await t.app('/bots/b1/history', null, 'DELETE').catch(() => {})
     ok(!(await t.none(['Nightshade', 'Goldenrod'])), 'and all of it goes the next time', t.find('Nightshade'))
   }
+  // A file they sent that can't be deleted as its session ends.
+  if (unix) {
+    await t.app('/trash/restore', { ids: [(await t.app('/trash')).items.find((y) => y.kind === 'bot').id] })
+    await t.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
+    await t.app('/bots/b1/settings', { paused: false, answerers: ['agent:claude'], auto: true, trustYou: true })
+    await t.connected()
+    await t.ask('U0DANA', `${M} What's in this? [answer A list.]`, { files: [{ name: 'list.txt', content: 'Hawthorn' }] })
+    const at = t.find('Hawthorn').find((f) => /front-desk\/sessions\/.*list\.txt$/.test(f)) || ''
+    const dir = path.dirname(path.join(t.D, at))
+    if (at) fs.chmodSync(dir, 0o500)
+    const said = await t.forgetMe()
+    const stuck = t.find('Hawthorn')
+    if (at && fs.existsSync(dir)) fs.chmodSync(dir, 0o700)
+    ok(!!at && stuck.includes(at) && !DONE.test(said) && /couldn't delete/.test(said), 'a file they sent that can\'t be deleted: they\'re told not all of it could be', { at, stuck, said })
+    const again = await t.forgetMe()
+    ok(!t.find('Hawthorn').length && DONE.test(again), 'asked again once it can be: deleted, and Done', { left: t.find('Hawthorn'), again })
+  }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(t?.kit.log().slice(-3000))
