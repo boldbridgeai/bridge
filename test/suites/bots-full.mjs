@@ -192,7 +192,8 @@ try {
 
   await part('your link', async () => {
     const q = await slack.ask({ user: OWNER.id, text: `${M} Share the report. [share report.html] [answer Here you go.]` })
-    const ans = await replyIn(q.ts, /Here you go\./)
+    // (Posted in pieces, as an answer is: read once its link is all there.)
+    const ans = await replyIn(q.ts, /Here you go\.[^]*#s=[\w-]{43}/) || await replyIn(q.ts, /Here you go\./, 1000)
     ok(new RegExp(`Here's a link to report\\.html, for you, for a day: ${relay.shareUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/v/[\\w-]{22}#s=[\\w-]{43}`).test(ans?.text || ''), 'your link is made at once and posted', ans?.text)
     const list = (await kit.api('/shares')).shares
     const s = list.find((x) => x.title === 'report.html')

@@ -48,7 +48,7 @@ const path = require('node:path')
 const crashes = require('./crashes.js')
 const apiToken = require('./apitoken.js')
 const screenHelper = require('./screenhelper.js')
-const { floatWindow, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
+const { floatWindow, snapped, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
 // The pages the app shows itself (splash.js).
 const splashPages = require('./splash.js')
 // Its server, one at a time, and the main window's page back once it's there (serverkeep.js).
@@ -775,7 +775,9 @@ function backForward(w) {
 // or after it failed; nothing else loads, and only Restart's one line runs).
 function splash(text) { return splashPages.page(text, { dark: nativeTheme.shouldUseDarkColors }) }
 
-async function createWindow() {
+// quiet: made, and not shown (Talk from the menu bar with it closed): the Dock, the menu bar and everything
+// that brings it forward show it, as one that records behind a closed window is.
+async function createWindow({ quiet = false } = {}) {
   const saved = loadBounds()
   const b = onScreen(saved, { width: 420, height: 500 })
   win = new BrowserWindow({
@@ -788,7 +790,7 @@ async function createWindow() {
   })
   mainPage = null
   if (saved.maximized) win.maximize()
-  win.once('ready-to-show', () => { win.show(); closeOpening() })
+  win.once('ready-to-show', () => { if (!quiet) win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
   for (const ev of ['minimize', 'restore', 'hide', 'show']) win.on(ev, () => cardMoved())
   // (Its page gone, so is the conversation.)
@@ -1966,9 +1968,17 @@ function startTalkKey() {
   talkKey.ready.catch((e) => console.error('talk key:', e.message))
   floatLook?.()
 }
-// Its card over other apps, while its microphone is on and the main window isn't in front (talkcard.js).
+// Its card over other apps, while the main window isn't in front (talkcard.js), where you last left it.
+const TALK_STATE = path.join(app.getPath('userData'), 'talk.json')
 let talkCard = null
-const cardOver = () => (talkCard ||= makeTalkCard({ BrowserWindow, screen, onscreen, preload: path.join(__dirname, 'preload.js'), URL_BASE, main: () => win, tellPage: (d) => toTalk(d).catch(() => {}), log: desktopLog }))
+const cardOver = () => (talkCard ||= makeTalkCard({
+  BrowserWindow, screen, onscreen, preload: path.join(__dirname, 'preload.js'), URL_BASE, main: () => win, tellPage: (d) => toTalk(d).catch(() => {}), log: desktopLog,
+  saved: { read: () => { try { return JSON.parse(fs.readFileSync(TALK_STATE, 'utf8')) } catch { return null } }, write: (at) => { try { fs.writeFileSync(TALK_STATE, JSON.stringify(at)) } catch { /* read-only */ } } },
+  other: () => (float && !float.isDestroyed() && float.isVisible() ? float.getBounds() : null),
+  // (Open Bridge AI, on the card, and its chat: brought forward, as from the menu bar.)
+  open: (what) => { showMain(); if (what === 'chat') tellMain("window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'chief', view: 'chat' } }))", true).catch(() => {}) },
+  say: (line) => notifyMenu('Talk couldn\'t start', line, showMain),
+}))
 ipc.handle('bridge:talk-card', async (e, o) => {
   if (!fromApp(e)) return null
   if (talkCard?.owns(e.sender)) { talkCard.pressed(o); return null }
@@ -2307,7 +2317,7 @@ function floatAt(w, h) {
   return { x: a.x + a.width - w - 12, y: a.y + 12 }
 }
 function showFloat() {
-  if (float && !float.isDestroyed()) { if (!float.isVisible()) float.showInactive(); return }
+  if (float && !float.isDestroyed()) { if (!float.isVisible()) { float.showInactive(); talkCard?.aside() } return }
   if (!gate.proven) return // (a server the app can't prove it started: servergate.js)
   const W = 324, H = 150
   const at = floatAt(W, H)
@@ -2321,7 +2331,7 @@ function showFloat() {
   float.on('moved', () => { try { const b = float.getBounds(); fs.writeFileSync(FLOAT_STATE, JSON.stringify({ x: b.x, y: b.y })) } catch { /* read-only */ } })
   floatResize = floatResizer(float, screen)
   float.on('closed', () => { floatResize?.stop(); float = null })
-  float.once('ready-to-show', () => float?.showInactive())
+  float.once('ready-to-show', () => { float?.showInactive(); talkCard?.aside() })
   float.loadURL(`${URL_BASE}/?float=1`)
 }
 // (The helper that says whether the screen is shared keeps running while a card waits for it.)
@@ -2397,13 +2407,9 @@ function startMenuBar() {
   card.listen(ipc, { from: fromApp, act: (what, arg) => menuBar.do(what, arg) })
   menuBar = menuBarDesk.create({
     Tray, Menu, nativeImage, appName: APP_NAME, card,
-    // Talk to Chief of Staff, as its key tapped (startTalkKey), in the main window, where it shows that
-    // it's listening, with Stop.
-    talk: async () => {
-      const at = Date.now()
-      if (await tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } }))`, true, true) === null) return
-      toTalk({ type: 'up', at: at + 60 }).catch(() => {})
-    },
+    // Talk to Chief of Staff: a conversation, over what you're doing (talkcard.js start); the main window
+    // stays where it is.
+    talk: () => cardOver().start({ page: () => mainReady({ quiet: true }) }),
     shot: IS_MAC ? { check: shotCheck, take: shotTake, allow: () => perms.ask('screen').catch(() => null) } : null,
     api: ownApi,
     tellMain,
@@ -2471,20 +2477,8 @@ ipc.on('bridge:float-move', (e, x, y) => {
   if (!fromFloat(e)) return
   const b = float.getBounds()
   if (x == null || y == null) {
-    // Let go near an edge of the screen (within 24 points of the card): against it, as a widget.
-    // The card sits 12 of its pixels inside its window (more points when it's zoomed), so the
-    // window goes that far past the edge's line.
-    const a = screen.getDisplayMatching(b).workArea
-    const m = Math.round(12 * zoomOf(float))
-    const near = (v, edge) => Math.abs(v - edge) <= 24
-    let { x: nx, y: ny } = b
-    if (near(b.x + m, a.x)) nx = a.x - m + 8
-    else if (near(b.x + b.width - m, a.x + a.width)) nx = a.x + a.width - b.width + m - 8
-    if (near(b.y + m, a.y)) ny = a.y - m + 8
-    else if (near(b.y + b.height - m, a.y + a.height)) ny = a.y + a.height - b.height + m - 8
-    nx = Math.max(a.x - m, Math.min(nx, a.x + a.width - b.width + m))
-    ny = Math.max(a.y, Math.min(ny, a.y + a.height - b.height + m))
-    if (nx !== b.x || ny !== b.y) float.setPosition(Math.round(nx), Math.round(ny))
+    const n = snapped(float, screen)
+    if (n.x !== b.x || n.y !== b.y) float.setPosition(n.x, n.y)
     try { const n = float.getBounds(); fs.writeFileSync(FLOAT_STATE, JSON.stringify({ x: n.x, y: n.y })) } catch { /* read-only */ }
     return
   }
@@ -2496,11 +2490,12 @@ ipc.on('bridge:float-move', (e, x, y) => {
 // Switched to another of your computers, it's that one's page: what's for this computer (a meeting,
 // an ask to allow something, an agent's notification) brings this computer's back first, rather
 // than telling the other's.
-async function mainReady() {
+// quiet: one made for it isn't shown.
+async function mainReady({ quiet = false } = {}) {
   // (Its page only from the server the app proved it started: servergate.js.)
   if (BUNDLED && !(await proveServer())) return null
   if (!win || win.isDestroyed()) {
-    await createWindow()
+    await createWindow({ quiet })
     await new Promise((r) => setTimeout(r, 1500)) // the page sets itself up
   } else if (pages.of(win.webContents.getURL())?.kind === 'machine') {
     await win.loadURL(URL_BASE).catch(() => {})
@@ -3043,14 +3038,14 @@ app.whenReady().then(async () => {
   app.on('browser-window-created', (_e, w) => keepClearOf(w))
   // A screen added, taken away or changed (its size, its scaling, the taskbar moved): every window
   // made whole on a screen again (onscreen.js), but the companion (which covers a whole screen on
-  // purpose, remote.js) and pages drawn off screen. The floating card may sit its see-through margin
-  // past the edge, as it does when put against one.
+  // purpose, remote.js) and pages drawn off screen. The floating card, and Talk's, may sit its see-through
+  // margin past the edge, as it does when put against one.
   // Remote Screen's own windows are left where it put them (the badge's place is told to the server,
   // which refuses an agent's click there, and Windows doesn't say when a window is moved for it), but
   // for a screen in a window of its own, which is yours to move.
   onscreen.watch(screen, () => BrowserWindow.getAllWindows()
     .filter((w) => !w.isDestroyed() && w !== card?.window() && !w.webContents.isOffscreen?.() && !remote?.companions?.().includes(w) && !(remote?.windows?.().includes(w) && !remote?.isView?.(w)))
-    .map((w) => (w === float ? { win: w, slack: Math.round(12 * zoomOf(w)) } : w)))
+    .map((w) => (w === float || talkCard?.owns(w.webContents) ? { win: w, slack: Math.round(12 * zoomOf(w)) } : w)))
   // Screenshot Studio's captures (screenshot.js): Bridge AI's own tools' pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
   // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's

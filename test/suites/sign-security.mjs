@@ -611,7 +611,7 @@ try {
     messages: /senders\.create\(PORT, \{ ports: machinePorts, proven: \(\) => gate\.proven \}\)/.test(mainJs),
     feed: /if \(!gate\.feed\(\)\) continue/.test(mainJs),
     card: /function showFloat\(\) \{[^]*?if \(!gate\.proven\) return/.test(mainJs),
-    main: /async function mainReady\(\) \{[^]*?if \(BUNDLED && !\(await proveServer\(\)\)\) return null/.test(mainJs),
+    main: /async function mainReady\([^)]*\) \{\n[^\n]*\n\s+if \(BUNDLED && !\(await proveServer\(\)\)\) return null/.test(mainJs),
     feedGone: /serverGone\(\)/.test(mainJs),
   }
   ok(Object.values(wired).every(Boolean), 'the app wires it so: every request any window makes, held-back pages, messages and permissions, the feed, the card and the main window', wired)

@@ -3,15 +3,21 @@ import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
-import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, showOver, notSeen, setListening, setTalking, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice, muteTalk, stayTalking, micAgain, keepCard, setTalkMeeting, startTalk, openTalk } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, showOver, notSeen, setListening, setTalking, talkSend, configureTalk, talkState, getVoice, plainVoice, keepCard, setTalkMeeting, startTalk, openTalk, onBeside } from './talk.js'
 import { micLevel } from './converse.js'
 import { playingNow } from './player.js'
 import { sampleOf } from './speak.js'
 import SampleButton from './SampleButton.jsx'
+import { useBetter } from './better.js'
 import PhoneTalk from './PhoneTalk.jsx'
-import { forCard } from '../../shared/talk/ear.js'
+import TalkFace from './TalkFace.jsx'
+import { viewOf, goesOver } from './view.js'
+import { useCard, setCard, press, startFromBar } from './card.js'
+import { useSpot } from './spot.js'
+import { tellOver } from './levels.js'
 import { usePoll, cloudOnly } from '../api.js'
 import { takeTalkLink } from '../earlyLink.js'
+import { desktopApp } from '../permissions.js'
 import { t, tx } from '../i18n/index.js'
 import './voice.css'
 
@@ -83,6 +89,14 @@ export function TalkKeys({ conf }) {
   // (?talk in the address: once the settings are in, as they say whether a tap is a conversation.)
   const linked = useRef(undefined)
   useEffect(() => { linked.current ??= takeTalkLink(); if (linked.current && conf) { linked.current = false; openTalk() } }, [conf])
+  // Talk in the menu bar (desktop/talkcard.js start): once the settings are in, or soon, as they say the same.
+  const now = useRef(null)
+  now.current = conf
+  useEffect(() => {
+    const start = async (e) => { for (let i = 0; i < 20 && !now.current; i++) await new Promise((r) => setTimeout(r, 100)); startFromBar(e.detail || {}) }
+    window.addEventListener('bridge-talk-start', start)
+    return () => window.removeEventListener('bridge-talk-start', start)
+  }, [])
   const accel = talkKeyNow(conf, useKeyStatus())
   useEffect(() => {
     const k = accel ? parseKey(accel, keysPlatform()) : null
@@ -106,8 +120,9 @@ export function TalkKeys({ conf }) {
     }
     const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
     const blur = () => { if (held) { held = false; talkRelease() } }
-    // From the desktop app: { type: 'down' | 'up' | 'cancel', at } (and its status: key.js).
-    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now(), { away: d.away === true || document.hidden }) } else if (d.type === 'end') endTalk(); else if (d.type === 'stop') stopSends(d.id || null); else if (d.type === 'stay') stayTalking(); else if (d.type === 'unseen') notSeen(); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
+    // From the desktop app: { type: 'down' | 'up' | 'cancel', at }, what was pressed on the card over other apps
+    // (card.js press), and its status (key.js).
+    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now(), { away: d.away === true || document.hidden }) } else if (d.type === 'unseen') notSeen(); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel(); else { if (d.type === 'talk') setCard({ away: true }); press(d.type, d.id) } }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blur)
@@ -138,8 +153,12 @@ export function doingLine(d) {
 }
 
 // A send held a moment: who to and a few words of it, the time left, Stop and Send now.
-export function Sends({ sends }) {
-  const { refused, anyway } = useTalk()
+// act: where its buttons go, on the card over other apps (TalkFace.jsx), which is told refused and anyway too.
+export function Sends({ sends, act = null, refused: r = null, anyway: a = false }) {
+  const talk = useTalk()
+  const refused = act ? r : talk.refused
+  const anyway = act ? a : talk.anyway
+  const does = act || ((what, id) => { if (what === 'stop') stopSends(sends.find((s) => s.id === id)); else talkSend(id, what === 'now' ? 'now' : 'stop') })
   return (
     <ul className="talk-sends" aria-label={t('Waiting to send')}>
       {sends.map((s) => (
@@ -152,9 +171,9 @@ export function Sends({ sends }) {
             {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
           </span>
           <span className="talk-send-acts">
-            {s.missed ? <button type="button" className="btn small" onClick={() => talkSend(s.id, 'stop')}>{t('Close')}</button> : <>
-              <button type="button" className="btn small" onClick={() => stopSends(s)}><Icon name="stop" size={11} /> {t('Stop')}</button>
-              <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>
+            {s.missed ? <button type="button" className="btn small" onClick={() => does('close', s.id)}>{t('Close')}</button> : <>
+              <button type="button" className="btn small" onClick={() => does('stop', s.id)}><Icon name="stop" size={11} /> {t('Stop')}</button>
+              <button type="button" className="btn small primary" onClick={() => does('now', s.id)}>{t('Send now')}</button>
             </>}
           </span>
         </li>
@@ -164,10 +183,10 @@ export function Sends({ sends }) {
 }
 
 // No good voice here yet: the natural one's download, with its size, and the basic one as the other choice.
-// Answers show in the card meanwhile.
-function VoiceOffer({ offer: o }) {
+// Answers show in the card meanwhile. act: as Sends'.
+export function VoiceOffer({ offer: o, act = null }) {
   const size = t('{n} MB', { n: o.mb })
-  const plain = o.plain && <button type="button" className="link-btn talk-plain" onClick={plainVoice}>{t('Use the basic voice')}</button>
+  const plain = o.plain && <button type="button" className="link-btn talk-plain" onClick={act ? () => act('plain') : plainVoice}>{t('Use the basic voice')}</button>
   if (o.downloading != null) {
     return (
       <div className="talk-voice" role="status">
@@ -179,14 +198,11 @@ function VoiceOffer({ offer: o }) {
   return (
     <div className="talk-voice" role="group" aria-label={t('Voice')}>
       <span className="talk-voice-line">{o.error ? t('The voice didn\'t download: {why}', { why: o.error }) : t('To answer aloud, it needs a natural voice: one {size} download.', { size })}</span>
-      <span className="talk-voice-acts"><button type="button" className="btn small primary talk-voice-get" onClick={getVoice}><Icon name="download" size={12} /> {o.error ? t('Try again') : t('Download')}</button>{sampleOf(o.name) && <SampleButton name={o.name} className="btn small talk-voice-hear">{t('Hear it')}</SampleButton>}{plain}</span>
+      <span className="talk-voice-acts"><button type="button" className="btn small primary talk-voice-get" onClick={act ? () => act('voice') : getVoice}><Icon name="download" size={12} /> {o.error ? t('Try again') : t('Download')}</button>{sampleOf(o.name) && <SampleButton name={o.name} className="btn small talk-voice-hear">{t('Hear it')}</SampleButton>}{plain}</span>
     </div>
   )
 }
 
-// What's going on in a conversation, told apart at a glance: a microphone in a ring that swells with your voice
-// (listening), three dots (thinking), bars that move with its voice (speaking), a microphone crossed out (muted,
-// or gone), a pause. Moved here rather than by drawing the card again, and still where less motion is asked for.
 // useLoud: how loud you, or it, are right now, as --loud (0 to 1) on an element.
 export function useLoud(state) {
   const el = useRef(null)
@@ -205,16 +221,6 @@ export function useLoud(state) {
     return () => cancelAnimationFrame(id)
   }, [state])
   return el
-}
-function Mark({ state }) {
-  const el = useLoud(state)
-  return (
-    <span ref={el} className={`tk-mark s-${state}`} aria-hidden="true">
-      {state === 'speaking' ? <span className="tk-bars"><i /><i /><i /><i /><i /></span>
-        : state === 'thinking' ? <span className="tk-dots"><i /><i /><i /></span>
-          : <Icon name={state === 'paused' ? 'pause' : state === 'muted' || state === 'lost' || state === 'far' || state === 'ended' ? 'mic-off' : 'mic'} size={22} />}
-    </span>
-  )
 }
 export const STATE = { listening: tx('Listening'), thinking: tx('Thinking'), speaking: tx('Speaking'), muted: tx('Muted'), paused: tx('Paused'), lost: tx('No microphone'), away: tx('Reconnecting'), far: tx('Not connected'), ended: tx('Ended') }
 // Which of them it's said to be in: no answer from the computer for long is another thing than a moment.
@@ -249,157 +255,53 @@ export function convLine(s, c, phone = false) {
   return s.heard ? t('Go on, or say "that\'s all".') : t('Just talk. It answers when you pause.')
 }
 
-// The card moved out of the way, by its top: a conversation can be open a good while, over buttons you need. Where
-// it was put is kept till the window is loaded again.
-let put = null // { x, y }
-function useMoved(phone) {
-  const [at, setAt] = useState(put)
-  const down = (e) => {
-    if (phone || e.button !== 0 || e.target.closest('button')) return
-    e.preventDefault()
-    const c = e.currentTarget.parentElement.getBoundingClientRect()
-    const dx = e.clientX - c.left
-    const dy = e.clientY - c.top
-    // (Not over the top bar, where the desktop app takes the mouse for moving the window.)
-    const move = (m) => { put = { x: Math.max(8, m.clientX - dx), y: Math.max(54, m.clientY - dy) }; setAt(put) }
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-  }
-  return { down, style: at && !phone ? { left: `min(${at.x}px, calc(100vw - 396px))`, top: `min(${at.y}px, calc(100vh - 300px))`, right: 'auto', bottom: 'auto' } : undefined }
-}
-
-// A conversation's card.
-function Conversation({ s, phone, onOpenChief, notes, meeting }) {
-  const moved = useMoved(phone)
-  const c = s.conv || { state: 'ended' }
-  const you = c.live || s.heard
-  const it = s.report || forCard(s.answer)
-  const el = useRef(null)
-  useEffect(() => { const x = el.current; if (x) x.scrollTop = x.scrollHeight }, [it, you])
-  const state = stateOf(s)
-  return (
-    <div className={`talk-card tk-conv${phone ? ' phone' : meeting ? ' low' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-state={state} data-phase={s.phase} data-esc>
-      <div className="talk-head" onPointerDown={moved.down}>
-        <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
-        <button type="button" className="win-btn talk-x" onClick={endTalk} aria-label={t('End')} title={t('End the conversation')}><Icon name="x" size={13} /></button>
-      </div>
-      <div className="tk-now">
-        <Mark state={state} />
-        <span className="tk-state" role="status">{labelOf(s)}</span>
-        <span className="tk-line">{convLine(s, c)}</span>
-      </div>
-      {(you || it) && (
-        <div className="tk-said" ref={el}>
-          {you && <p className={`tk-you${c.talking ? ' now' : ''}`}>{you}</p>}
-          {it && !c.talking && <p className="tk-it">{it}</p>}
-        </div>
-      )}
-      {notes}
-      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
-      {!s.ended && (
-        <div className="tk-acts">
-          {c.lost ? <button type="button" className="btn" onClick={micAgain}><Icon name="repeat" size={14} /> {t('Try again')}</button>
-            : c.paused === 'call' ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Talk Anyway')}</button>
-            : c.asking || c.leaving != null ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Keep going')}</button>
-              : <button type="button" className={`btn tk-mute${c.muted ? ' on' : ''}`} aria-pressed={!!c.muted} disabled={!!c.paused} onClick={() => muteTalk(!c.muted)}><Icon name={c.muted ? 'mic' : 'mic-off'} size={14} /> {c.muted ? t('Unmute') : t('Mute')}</button>}
-          {c.half && c.state === 'speaking' && !s.sends.length && <button type="button" className="btn talk-stop" onClick={stopVoice}><Icon name="stop" size={12} /> {t('Stop')}</button>}
-          <button type="button" className="btn talk-end" onClick={endTalk}><Icon name="x" size={14} /> {t('End')}</button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// The card: over whatever you're on, never taking you from it. With it closed, the sends held a
-// moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
+// The card (TalkFace.jsx), over whatever you're on, never taking you from it. In the desktop app the same card is over
+// your other apps while this window isn't in front (desktop/talkcard.js), told here what to show (view.js). With it
+// closed, the sends held a moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
 // meeting: one is being recorded in this window, whose voices aren't yours. elsewhere: what else has a microphone
 // open (server/listening.js), and by which page, since when. call: the apps on a call on this computer ([{ app, browser }]). talking: the newest conversation, on whichever device.
 export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, at = 0, call = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
   const talk = useTalk()
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
+  const { away, pinned, beside } = useCard()
   // (Talk held while a conversation is paused: one question.)
   const s = talk.conv?.paused && (mic.phase === 'opening' || mic.phase === 'listening') ? { ...talk, conv: { ...talk.conv, state: 'listening', holding: true, live: mic.live || '' } } : talk
-  const answerEl = useRef(null)
-  const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
-  // (In the desktop app: the same, small, over other apps while its microphone is on, or lost. Not while a dictation or a
-  // meeting has it; paused for a call, it's there to say so, with Talk Anyway.)
-  const c = s.conv
-  const over = !phone && (c ? !c.paused || c.paused === 'call' : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
-  const overState = c ? stateOf(s) : 'listening'
-  const overLabel = c ? labelOf(s) : t('Listening')
-  const overLine = over ? (c ? convLine(s, c) : s.sends.some((x) => !x.waits) ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
+  const better = useBetter(s.open)
+  const v = s.open ? viewOf(s, mic, { keys, status: phone ? null : status, chat: !!onOpenChief, away, small: !!s.small, pinned, better }) : null
+  const over = !phone && goesOver(s, mic, away)
+  const told = JSON.stringify(over ? v : null)
+  useEffect(() => { showOver(over ? v : null) }, [told])
+  useEffect(() => { onBeside((b) => setCard({ beside: b })); return () => onBeside(null) }, [])
+  // (Closed, so the next one is wherever it's asked for.)
+  const was = useRef(false)
+  useEffect(() => { if (was.current && !s.open) setCard({ away: false, beside: null }); was.current = s.open }, [s.open])
+  // How loud it is, for the card over other apps, while that's the one looked at.
   useEffect(() => {
-    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), anyway: c?.paused === 'call', sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
-  }, [over, overState, overLabel, overLine, s.sends])
+    if (!over || !desktopApp()?.talkCard) return undefined
+    const look = () => tellOver(document.hidden || !document.hasFocus())
+    look()
+    const on = [[window, 'focus'], [window, 'blur'], [document, 'visibilitychange']]
+    for (const [x, e] of on) x.addEventListener(e, look)
+    return () => { for (const [x, e] of on) x.removeEventListener(e, look); tellOver(false) }
+  }, [over])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.map((x) => x.app).join()])
   useEffect(() => { setTalking(talking) }, [talking])
-  useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
+  const spot = useSpot({ off: phone, low: meeting, beside })
   if (!s.open) {
     if (!sends.length) return null
     return (
-      <div className={`talk-card talk-only-sends${phone ? ' phone' : ''}`} role="region" aria-label={t('Chief of Staff')}>
+      <div className={`float-card talk-card tkf here talk-only-sends${phone ? ' phone' : ''}`} style={spot.style} role="region" aria-label={t('Chief of Staff')}>
         <Sends sends={sends} />
       </div>
     )
   }
-  const notes = (
-    <>
-      {s.offer && <VoiceOffer offer={s.offer} />}
-      {!s.voice && !s.offer && (s.report || s.answer) && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
-      {s.note && <p className="muted small talk-note">{s.note}</p>}
-      {!phone && keyLost(keys, status) && <p className="muted small talk-note talk-key-lost">{t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) })} <button type="button" className="link-btn" onClick={() => keyStatus('retry')}>{t('Try again')}</button></p>}
-    </>
-  )
   if (phone && s.full) return <PhoneTalk s={s} mic={mic.phase} />
-  if (s.conv || ['quiet', 'still', 'taken', 'unsent', 'unsure'].includes(s.ended)) return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
-  const listening = mic.phase === 'opening' || mic.phase === 'listening'
-  const writing = mic.phase === 'working'
-  const held = s.sends.some((x) => !x.waits) && !writing && (!listening || s.follow)
-  const waits = !held && s.sends.length > 0 && !writing && !listening && !s.speaking
-  const line = held ? (listening ? t('About to send. Say "stop" to cancel it.') : t('About to send. Press Stop to cancel it.'))
-    : waits ? t('Waiting for you.')
-    : listening ? (mic.phase === 'opening' ? t('Turning on the microphone…') : mic.mode === 'free' ? t('Listening… press Talk again when you\'re done') : t('Listening… let go when you\'re done'))
-    : writing ? (mic.early ? t('Still writing out the last one…') : t('Turning it into text…'))
-      : s.phase === 'asking' ? t('Asking…')
-        : s.phase === 'error' ? s.error
-          : s.queued ? t('It\'s finishing something first; yours is next.')
-            : s.speaking ? (s.report ? t('Reading an update aloud…') : t('Reading the answer aloud…'))
-              : s.phase === 'answering' ? (s.ended ? t('Still working on it. The microphone is off, and the answer is read out when it comes.') : doingLine(s.doing) || t('The Chief of Staff is working on it…'))
-                : s.phase === 'answered' ? (s.lone ? t('An update from your Chief of Staff.') : keys?.follow === false ? t('Tap Talk to ask one more thing.') : t('Tap Talk for a conversation, or hold it to ask one more thing.'))
-                  : t('Tap Talk and just talk, or hold it to ask one thing.')
-  const you = listening || writing ? mic.live || '' : s.heard
-  const busy = !waits && (s.phase === 'asking' || (s.phase === 'answering' && !s.speaking))
-  const shown = s.report || s.answer
+  const act = (what, id) => { if (what !== 'chat') press(what, id); else if (onOpenChief) onOpenChief(); else window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'chief', view: 'chat' } })) }
   return (
-    <div className={`talk-card${phone ? ' phone' : meeting ? ' low' : ''}${listening ? ' on' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase} data-esc onPointerMove={keepCard} onFocus={keepCard}>
-      <div className="talk-head" onPointerDown={moved.down}>
-        <span className={`talk-mark${listening ? ' on' : ''}`} aria-hidden="true"><Icon name={listening ? 'wave' : 'talk-back'} size={14} /></span>
-        <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
-        <button type="button" className="win-btn talk-x" onClick={endTalk} aria-label={t('End')} title={t('End the conversation')}><Icon name="x" size={13} /></button>
-      </div>
-      <p className={`talk-line${s.phase === 'error' ? ' error' : ''}`} role="status">
-        {(busy || writing) && <Icon name="refresh" size={11} className="spin" />}
-        {listening && <span className={`talk-dot${s.follow ? ' follow' : ''}`} aria-hidden="true" />}
-        <span>{line}</span>
-      </p>
-      {you && <p className="talk-you"><span className="talk-who">{t('You')}</span> {you}</p>}
-      {shown && <div className="talk-answer" ref={answerEl}>{s.report || forCard(s.answer)}</div>}
-      {notes}
-      {(s.sends.length > 0 || s.missed.length > 0) && <Sends sends={[...s.sends, ...s.missed]} />}
-      <div className="talk-acts">
-        <TalkButton className="talk-main" />
-        {/* (With a send held, its own Stop is the only one: it stops the send and the voice.) */}
-        {s.speaking && !s.sends.length && <button type="button" className="btn small talk-stop" onClick={stopVoice}><Icon name="stop" size={11} /> {t('Stop')}</button>}
-        {!s.speaking && s.voice && shown && (s.phase === 'answered' || s.lone) && <button type="button" className="btn small talk-again" onClick={sayAgain}><Icon name="repeat" size={11} /> {t('Again')}</button>}
-        {s.phase === 'error' && onOpenChief && <button type="button" className="btn small talk-chat" onClick={onOpenChief}>{t('Open its chat')}</button>}
-        <span className="talk-gap" />
-        <button type="button" className="btn small talk-end" onClick={endTalk}>{t('End')}</button>
-      </div>
-    </div>
+    <TalkFace v={v} act={act} phone={phone} up={spot.up} className={spot.low ? 'here low' : 'here'} style={spot.style} dragging={spot.dragging} drag={spot.drag} cardRef={spot.ref} onUse={keepCard}
+      data={{ 'data-mic': v.kind === 'conv' ? undefined : mic.phase, 'data-phase': s.phase }} talkButton={v.kind === 'conv' ? null : <TalkButton className="talk-main" size={12} />} />
   )
 }

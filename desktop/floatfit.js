@@ -105,4 +105,36 @@ function fitWhileResizing(win, screen, resizer, w, h, low) {
   fitFloat(win, screen, win.getContentSize()[0] / zoomOf(win), h, low)
 }
 
-module.exports = { floatPlace, floatSize, zoomOf, floatWindow, fitFloat, LIMITS, resizedBounds, floatResizer, fitWhileResizing }
+// Let go near an edge of the screen (within 24 points of the card): against it, as a widget. The card
+// sits 12 of its pixels inside its window (more points when it's zoomed), so the window goes that far
+// past the edge's line. Where it goes, { x, y }: kept on that screen, near an edge or not.
+function snapped(win, screen) {
+  const b = win.getBounds()
+  const a = screen.getDisplayMatching(b).workArea
+  const m = Math.round(12 * zoomOf(win))
+  const near = (v, edge) => Math.abs(v - edge) <= 24
+  let { x, y } = b
+  if (near(b.x + m, a.x)) x = a.x - m + 8
+  else if (near(b.x + b.width - m, a.x + a.width)) x = a.x + a.width - b.width + m - 8
+  if (near(b.y + m, a.y)) y = a.y - m + 8
+  else if (near(b.y + b.height - m, a.y + a.height)) y = a.y + a.height - b.height + m - 8
+  return { x: Math.round(Math.max(a.x - m, Math.min(x, a.x + a.width - b.width + m))), y: Math.round(Math.max(a.y, Math.min(y, a.y + a.height - b.height + m))) }
+}
+
+// Two cards at once (a meeting recorded while you talk: talkcard.js): Talk's window b, clear of the meetings
+// card's, o, on the screen a: neither is over the other, open or not. As it was where they're apart already; else
+// level with it on its left, or on its right where there's no room. (Their 12 points round each card may meet.)
+const OPEN = { talk: 330, meeting: 400 } // about as tall as each is, open
+function beside(b, o, a) {
+  const upper = (r) => r.y + r.height / 2 < a.y + a.height / 2 // (it opens down; the others up)
+  const span = (r, h) => (upper(r) ? [r.y, r.y + Math.max(r.height, h)] : [r.y + r.height - Math.max(r.height, h), r.y + r.height])
+  const [b0, b1] = span(b, OPEN.talk), [o0, o1] = span(o, OPEN.meeting)
+  if (b.x >= o.x + o.width - 12 || b.x + b.width <= o.x + 12 || b0 >= o1 || o0 >= b1) return b
+  const left = o.x + 12 - b.width, right = o.x + o.width - 12
+  const x = left >= a.x - 12 ? left : right + b.width <= a.x + a.width + 12 ? right : null
+  if (x == null) return b
+  const y = upper(o) ? o.y : o.y + o.height - b.height
+  return { ...b, x: Math.round(x), y: Math.round(Math.max(a.y, Math.min(y, a.y + a.height - b.height + 12))) }
+}
+
+module.exports = { snapped, beside, floatPlace, floatSize, zoomOf, floatWindow, fitFloat, LIMITS, resizedBounds, floatResizer, fitWhileResizing }

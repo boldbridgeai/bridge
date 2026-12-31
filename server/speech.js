@@ -134,7 +134,7 @@ export const VOICE = {
   repo: 'csukuangfj/speaker-embedding-models', rev: '0743f301363dec56491a490f6d6cbc9d67f9a3bf',
   files: [{ name: '3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx', bytes: 26485263, sha256: 'c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5' }],
 }
-// The natural voice that reads answers aloud (voicespeak.js): Supertone's Supertonic 3, in the int8
+// The natural voice that reads answers aloud (voicespeak.js), in every language but English: Supertone's Supertonic 3, in the int8
 // ONNX form the sherpa-onnx project made, ten voices (five women's, then five men's) in 31
 // languages. Not speech to text, so not in the list above; downloaded when you pick it in Settings ›
 // Voice & Meetings › Spoken Answers. It reads the words as they're written: of the voices sherpa-onnx runs, the
@@ -165,8 +165,66 @@ export const NATURAL = {
     { name: 'vector_estimator.int8.onnx', bytes: 78400833, sha256: '20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd' },
   ],
 }
-// Every voice made on the computer, the first the one it reads with till another is picked.
-export const NATURALS = [NATURAL]
+// The natural voice for English: Gradium's Phonon, 31 million weights, which sounds like a person talking and
+// gives its sound as it's made, a twelfth of a second at a time, so the first of it is heard at once. English
+// only: Supertonic reads the other languages. It runs as WebAssembly (the npm package phonon-tts) in the voice's
+// own process, so there's no program to sign, notarize or be stopped by a virus scanner, and it's the same on
+// every computer; its makers' own program has no way to give the sound before the end, and wants macOS 15,
+// glibc 2.35 or a processor with AVX2.
+// FIRST_VOICE: the one it reads with till another is picked. Changing the default is changing this name.
+// Its voices are files of their own (a repository beside the model's), 0.26 MB each, and come with it. BEST: the
+// short list in Settings; the rest are under More voices.
+export const FIRST_VOICE = 'zoey'
+const BEST = ['zoey', 'juniper', 'maeve', 'easton', 'micah', 'hugh']
+const PHONON_VOICES = [ // name, its file there, its SHA-256, British
+  ['zoey', 'NbpkqMVS3CJeq2j8', '97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23'],
+  ['juniper', 'NIWIOv5vTi5eRMj8', '444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35'],
+  ['everly', 'vjFyp2BcCyTlUmYb', '958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e'],
+  ['harper', '4SZHfMpw-p46Ywgs', '6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123'],
+  ['hadley', 'bXwrkHhURL1VFJdG', 'a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2'],
+  ['delia', 'nGzMHMPAWGaJFHOo', 'a0c3dcb91b2247eca56536be9ae8e8becc1c807b1136c5fe101552d6a155b24a'],
+  ['marlowe', 'Bla6SbVMczYnOhfK', 'f739e8c4c76ee7f92e7c94a82002748c8cd22e99582ac49f7b9b94cd63786e18'],
+  ['brooklyn', 'D6COLz20Hw7uh3UK', 'b7bf782fc1bc8b4f6200becee34d2b40f97a11bdcea0d0385e0880a3d70fda8f'],
+  ['easton', 'LMDIYE0Oa377Qh6Z', '45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4'],
+  ['micah', '40QrMVgAxFiUnP9f', '0de1098d1051686a138d068e83ff09deb5053328bc74ec9541a1fdb90bfc24da'],
+  ['trevor', '0zLApsZfVLLNaEGl', 'dc1341c8937af5534e6bbcc5c0fc5e7c10312229b59061228074f93683fe2261'],
+  ['russell', '_6Aslh2DxfmnRLmP', 'beae9e4030efce0a935fcb0f807dc0784d598bcaa87ad4aacb047436b1eaa411'],
+  ['preston', 'qIxlZ7Ei8KvWlyQH', '6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1'],
+  ['miles', 'd9XCyhjo4JhkHF1d', 'eab20e4f159b48cfbc01b1885804e24f681f80e7a64f909182763a4e3361bee8'],
+  ['sterling', '6MFfc37kq0sBjBjy', '0447c106505097813fd0101518973934e288341b187adbfb2d0bf9b4c9a0c02e'],
+  ['maeve', '6PWnV0Nq4wu7RVBT', '56494ee67d533ad227ff0dfd0b1c13ff5aa91f1ad6e596e66c2986ba3005e844', true],
+  ['freya', 'GgfEkEJtxZR7gnpy', 'eb3cd47418349e618408c16bea7153988b3ad04b41a6033039dd474a9a4dcd23', true],
+  ['pippa', 'uem82D50GRv2Dwma', 'd41a8f01d6e33450f1ce062d332914da10beee99e585dab531750706f187c48a', true],
+  ['imogen', 'gDT1nz7Ie36ZhL-C', '1980ab3c35fa98a25b5f3b5e643fd852e14ca8a12a4a26b06aaf1abf2a8c68b1', true],
+  ['lottie', 'm9MxpY6IUGXtWp76', 'a906ebf17e43fded12b3d6bd077abb2df33bc86eff51c1beeb82e5d416527db3', true],
+  ['bryony', 'gfP44RlHwr2kEwk7', 'bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b', true],
+  ['tilly', '4rdlkbxRv4m3UQTW', '1825368996affd46d115dc77a8e3b0b07dbc375e86109f8e3db44897d842c079', true],
+  ['alfie', 'X6NceqF285Gr04gb', '4de75497fff3030168e8aa6dca23ffeb332b1bc8c25d0bf3507ceadac953ae9c', true],
+  ['hugh', 'YyKcxPG7iIgS3jsK', '3169d74b47a54d1eb15e4c243f56393abe9fe90c7e1c308ecf96ee67618b152a', true],
+  ['edwin', 'zUCxzrOrugTSis03', 'ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e', true],
+  ['spencer', 'JOW0vchyswkQUMDS', 'cc9ac1107b0ffce282374a19beb7bfa95847724e6b7afbac991b4ae4277d5e6d', true],
+  ['toby', 'dME3IWyZBvmh1n1q', '09ab315c7f4b72b4d71e66cb756184cedfb1f14d222d096e115bf95bfe7b29dc', true],
+  ['teddy', 'Zn7g6NxLqXlJb7Qi', 'baea0ea9506f3237a5ebfc61afb7c72dbd189c5603b199ef42fbb00dbda379e0', true],
+  ['reuben', 'CF0NgaMwHMMrHZn0', 'dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a', true],
+]
+const theBest = [...new Set([FIRST_VOICE, ...BEST])].slice(0, BEST.length)
+const inOrder = [...theBest.map((n) => PHONON_VOICES.find((v) => v[0] === n)), ...PHONON_VOICES.filter((v) => !theBest.includes(v[0]))]
+// human: it reads ahead of a device's own Premium voice, once it's here and unless one was picked (src/voice/speak.js).
+export const PHONON = {
+  engine: 'phonon', pace: 1, human: true,
+  voices: inOrder.map(([id, , , british]) => ({ sid: id, name: id.replace(/^\w/, (c) => c.toUpperCase()), about: british ? 'british' : 'american', best: theBest.includes(id) })),
+  id: 'phonon', runtime: 'wasm', label: 'Phonon', mb: 72, memGB: 4, license: 'Apache-2.0', by: 'Gradium', languages: ['en'],
+  repo: 'gradium/phonon-31m-en', rev: 'a924866d9e6e2ad91fc3c797d3ef28587f021026',
+  files: [
+    { name: 'config.json', bytes: 4634, sha256: 'b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85' },
+    { name: 'tokenizer.json', bytes: 277967, sha256: '691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936' },
+    { name: 'model.q8.gguf', bytes: 64512352, sha256: 'a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae' },
+    ...inOrder.map(([id, file, sha256]) => ({ name: `${id}.safetensors`, bytes: 256136, sha256, repo: 'gradium/phonon-voices', rev: '6eb682034a8b7ddf8b0cc14664975b93f1bcb403', at: `voices/${file}.safetensors` })),
+  ],
+}
+// Every voice made on the computer. The first that speaks the app's language is the one it reads with till
+// another is picked (voicespeak.js naturalFor).
+export const NATURALS = [PHONON, NATURAL]
 const standIns = (() => { try { return JSON.parse(fs.readFileSync(process.env.BRIDGE_SPEECH_MODELS, 'utf8')) } catch { return {} } })()
 export const filesOf = (m) => standIns[m.id]?.files || m.files
 const DIR = () => path.join(DATA, 'models')
@@ -184,7 +242,7 @@ export const specOf = (m, { language = null } = {}) => {
   const lang = m.whisper && language && language !== 'auto' ? String(language).toLowerCase().split('-')[0] : ''
   return { key: m.whisper ? `${m.id}:${lang || 'auto'}` : m.id, id: m.id, dir: dirOf(m), files: rolesOf(m), sizes: sizesOf(m), hotwords: !!m.hotwords, ...(m.whisper ? { whisper: { language: lang } } : {}) }
 }
-const urlOf = (m, f) => (process.env.BRIDGE_MODELS_URL ? `${HF()}/${m.id}/${f.name}` : `${HF()}/${m.repo}/resolve/${m.rev}/${f.name}`)
+const urlOf = (m, f) => (process.env.BRIDGE_MODELS_URL ? `${HF()}/${m.id}/${f.name}` : `${HF()}/${f.repo || m.repo}/resolve/${f.rev || m.rev}/${f.at || f.name}`)
 const size = (f) => { try { return fs.statSync(f).size } catch { return -1 } }
 // Downloaded: every file there at its full size (each was checked against its SHA-256 before it
 // got its name).
@@ -212,6 +270,13 @@ async function damaged(m) {
   }
   return bad
 }
+// Those taken out, so its download is asked for again: their names (voicespeak.js too).
+export async function setAsideDamaged(m) {
+  const bad = await damaged(m)
+  for (const name of bad) await fs.promises.rm(path.join(dirOf(m), name), { force: true }).catch(() => {})
+  if (bad.length) setAside.add(m.id)
+  return bad
+}
 // The engine couldn't run this model, in what's said to you. Its files (it couldn't load them, or it
 // stopped as it loaded them): checked, and any that aren't right are set aside, so the next voice
 // note or dictation asks for the download again (needs: 'model'), and this one says so. Else what
@@ -219,10 +284,8 @@ async function damaged(m) {
 async function engineFailed(e, m) {
   if (!e?.engine) return e
   if (e.kind === 'model' || e.kind === 'load' || e.loading) {
-    const bad = await damaged(m).catch(() => [])
+    const bad = await setAsideDamaged(m).catch(() => [])
     if (bad.length) {
-      for (const name of bad) await fs.promises.rm(path.join(dirOf(m), name), { force: true }).catch(() => {})
-      setAside.add(m.id)
       if (fitted) fitted.at = 0
       // Put right in the background: only what was set aside comes again (the rest is kept).
       try { fetchModel(m.id) } catch { /* said when it's asked for */ }
@@ -429,7 +492,7 @@ export function fetchModel(id) {
 }
 // Stops its download first, if one is going (Windows won't delete a file still being written).
 export async function removeModel(id) {
-  const m = [VOICE, NATURAL].find((x) => x.id === id) || modelById(id)
+  const m = [VOICE, ...NATURALS].find((x) => x.id === id) || modelById(id)
   if (!m) throw new Error('No such model')
   const d = downloads.get(m.id)
   if (d) { d.stop.abort(); await d.done }

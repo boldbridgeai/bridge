@@ -7,7 +7,7 @@
 // a look dropped halfway is asked for again from the part it had got to.
 import { apiUrl, viaRelay } from '../api.js'
 import { plainError } from '../../shared/failures.js'
-import { soundOf } from './player.js'
+import { soundOf, growing } from './player.js'
 import { linkUp, linkDown, notThere, untilThere } from './link.js'
 import { RATE } from './hearing.js'
 
@@ -26,8 +26,8 @@ function ask(head, sound) {
   out.set(new Uint8Array(sound.buffer, sound.byteOffset, sound.length * 2), 4 + j.length)
   return out.buffer
 }
-// The parts of an answer as they come: [json, sound], or null for a sign of life.
-async function* parts(body) {
+// The parts of an answer as they come: [json, sound], or null for a sign of life. (speak.js has its sentences so too.)
+export async function* parts(body) {
   const r = body.getReader()
   let buf = new Uint8Array(0)
   try {
@@ -51,6 +51,8 @@ async function* parts(body) {
     }
   } finally { r.cancel().catch(() => {}) }
 }
+// About how long a sentence takes to say, seconds, till its sound is all there.
+export const readsIn = (text, rate = 1) => Math.max(0.5, String(text).length / 18 / rate)
 const away = (m = 'gone') => Object.assign(new Error(m), { away: true })
 
 // A turn of the conversation `conv`. live(): whether the words are wanted as they're said, onLive(text) with them.
@@ -100,14 +102,18 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
     // The next thing that changes: { it, done, pass, says } are looked at again. ms: at most.
     l.more = (ms) => new Promise((r) => { const k = setTimeout(() => { wake = null; r(false) }, ms); wake = () => { clearTimeout(k); wake = null; r(true) } })
     let seen = 0
+    const coming = new Map() // a sentence's number -> its sound, as it's made
     const take = ([j, sound]) => {
       if ('text' in j) gotText({ text: j.text, raw: j.raw, ms: j.ms, asking: j.asking })
       if ('it' in j) { l.it = j.it; l.done = j.done; l.pass = j.pass }
-      if ('say' in j) { let s = null; try { s = sound && soundOf(sound) } catch { s = null } l.says.push({ piece: true, text: j.say, para: j.para, ...(s ? { sound: Promise.resolve(s) } : {}) }) }
+      // (k: its sound comes as it's made, this the first of it; then the rest, under the same number.)
+      if (j.k != null && !('say' in j)) { const s = coming.get(j.k); if (sound) s?.push(sound); if (j.over) { coming.delete(j.k); if (j.failed) s?.fail(new Error(j.failed)); else s?.end() } }
+      if ('say' in j) { let s = null; try { s = sound && (j.k == null ? soundOf(sound) : growing(j.rate, { expect: readsIn(j.say) })); if (s && j.k != null) { s.push(sound); coming.set(j.k, s) } } catch { s = null } l.says.push({ piece: true, text: j.say, para: j.para, ...(s ? { sound: Promise.resolve(s) } : {}) }) }
       if (j.error) fail(Object.assign(new Error(plainError(j.error, { status: j.status })), { status: j.status, setup: j.status === 409 && /^needs-/.test(j.code || '') ? j.error || true : null }))
       if (j.end) l.over = true
     }
-    const fail = (e) => { l.error = e; l.over = true; noText(e) }
+    const cut = (e) => { for (const s of coming.values()) s.fail(e); coming.clear() }
+    const fail = (e) => { l.error = e; l.over = true; cut(e); noText(e) }
     const once = async () => {
       const from = head.words != null ? to : Math.max(base, Math.min(have, to))
       const stop = l.stop = new AbortController()
@@ -149,6 +155,7 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
     l.drop = ({ next = false } = {}) => {
       if (l.dropped) return
       l.dropped = true
+      cut(away())
       wake?.()
       if (l.over) return
       l.stop?.abort()

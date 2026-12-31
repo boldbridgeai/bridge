@@ -21,6 +21,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import WebSocket from 'ws'
+import { voiceRuns } from './smokevoice.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = process.env.SMOKE_DIST ? path.resolve(process.env.SMOKE_DIST) : path.join(ROOT, 'desktop', 'dist')
@@ -366,6 +367,18 @@ try {
     if (!s.machine?.sherpa?.ok) throw new Error(`sherpa-onnx didn't load: ${s.machine?.sherpa?.error || JSON.stringify(s.hidden)}`)
     if (!s.local.models.some((m) => m.id === 'parakeet-v3')) throw new Error('Parakeet isn\'t offered')
     return `${s.machine.platform} ${s.machine.arch}${s.machine.os ? ` ${s.machine.os}` : ''}${s.machine.glibc ? `, glibc ${s.machine.glibc}` : ''}`
+  })
+  // The natural voice's program (Phonon, WebAssembly) runs in the app's own Node under its own rules, and makes a sound:
+  // with a voice made up here, as the real one is a download (smokevoice.mjs).
+  await step('the natural voice\'s program makes a sound', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-smoke-voice-'))
+    try {
+      return await voiceRuns({
+        node: app.node, root: app.root, listText, dir,
+        flags: SOURCE ? SERVER_NODE_FLAGS : serverFlags.serverArgs(app.root, { lockdown: serverFlags.lockdownOf(app.root, listText) }).slice(0, -1),
+        env: SOURCE ? process.env : serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }),
+      })
+    } finally { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch { /* Windows may still hold files */ } }
   })
   // The program that reads your agents' logs for Usage and Insights (ccusage) is in the app and runs in it:
   // with no logs it answers that there's nothing yet, and without it this fails.

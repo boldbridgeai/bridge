@@ -1167,12 +1167,12 @@ export const solid = async (p, sel) => {
 }
 
 // Speech models from this computer instead of Hugging Face: a small fake model's files (for
-// Parakeet and Parakeet English, the natural voice's (voice), the speaker model's, and Whisper's:
+// Parakeet and Parakeet English, the natural voices' (voice: Supertonic's, phonon: English's), the speaker model's, and Whisper's:
 // large turbo and base, and whisper.cpp's Base English with Silero, for a computer where sherpa-onnx
 // can't run), served with ranges, and the file (BRIDGE_SPEECH_MODELS) that gives the
 // server their sizes and checksums. Whisper small's has the wrong checksum, so its download is
 // thrown away. env: what a kit needs to use them (with no Mac speech standing in, and the stand-in
-// engine's log in the kit's folder: sherpa.log). cut: the next encoder download stops after that
+// engine's log in the kit's folder: sherpa.log). cut: the next encoder's (or Phonon's model's) download stops after that
 // many bytes, as a dropped connection would. slow: ms between pieces, so progress shows. asked:
 // each request, { model, name, range }.
 export async function startSpeechModels(name) {
@@ -1180,6 +1180,8 @@ export async function startSpeechModels(name) {
   const files = { 'tokens.txt': Buffer.from('<unk> 0\n▁the 1\n▁work 2\n'), 'decoder.int8.onnx': fake(40_000, 1), 'joiner.int8.onnx': fake(30_000, 2), 'encoder.int8.onnx': fake(1_500_000, 3) }
   // And the natural voice that reads answers aloud (Supertonic 3), in files of its own names.
   const voice = { 'tts.json': Buffer.from('{}'), 'unicode_indexer.bin': fake(2_000, 5), 'voice.bin': fake(3_000, 6), 'duration_predictor.int8.onnx': fake(20_000, 7), 'text_encoder.int8.onnx': fake(200_000, 8), 'vocoder.int8.onnx': fake(150_000, 9), 'vector_estimator.int8.onnx': fake(600_000, 10) }
+  // And English's (Phonon), with a small file for each of its voices, which says whose it is (stand-ins/phonon.mjs).
+  const phonon = { 'config.json': Buffer.from('{"stand": "in"}'), 'tokenizer.json': fake(4_000, 23), 'model.q8.gguf': Buffer.concat([Buffer.from('GGUF'), fake(800_000, 24)]), ...Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'server', 'speech.js'), 'utf8').matchAll(/^ {2}\['([a-z]+)', '[\w-]{16}'/gm)].map(([, v]) => [`${v}.safetensors`, Buffer.from(`${v}\nstand-in`)])) }
   // Whisper's three files, named as each model's are (turbo-encoder.int8.onnx…).
   const whisperFiles = (stem, seed) => ({ [`${stem}-tokens.txt`]: Buffer.from('<|endoftext|> 0\nthe 1\n'), [`${stem}-decoder.int8.onnx`]: fake(60_000, seed), [`${stem}-encoder.int8.onnx`]: fake(400_000, seed + 1) })
   const whisper = { ...whisperFiles('turbo', 11), ...whisperFiles('base', 13), ...whisperFiles('small', 15) }
@@ -1193,22 +1195,22 @@ export async function startSpeechModels(name) {
   const catalog = path.join(OUT, 'kits', `${name}-speech-models.json`)
   fs.mkdirSync(path.dirname(catalog), { recursive: true })
   fs.writeFileSync(catalog, JSON.stringify({
-    'parakeet-v3': { files: sherpa }, 'parakeet-en': { files: sherpa }, 'supertonic-3': { files: list(voice) }, voices: { files: list(speaker) },
+    'parakeet-v3': { files: sherpa }, 'parakeet-en': { files: sherpa }, 'supertonic-3': { files: list(voice) }, phonon: { files: list(phonon) }, voices: { files: list(speaker) },
     'whisper-turbo': { files: list(pick('turbo')) }, 'whisper-base': { files: list(pick('base')) },
     'whisper-small': { files: list(pick('small')).map((f) => (f.name.includes('encoder') ? { ...f, sha256: '0'.repeat(64) } : f)) },
     'base.en-q5_1': { files: list({ 'ggml-base.en-q5_1.bin': ggml['ggml-base.en-q5_1.bin'] }) }, vad: { files: list({ 'ggml-silero-v6.2.0.bin': ggml['ggml-silero-v6.2.0.bin'] }) },
   }))
-  const me = { asked: [], cut: 0, slow: 0, files, voice, whisper, speaker, ggml, sha }
+  const me = { asked: [], cut: 0, slow: 0, files, voice, phonon, whisper, speaker, ggml, sha }
   const srv = http.createServer(async (req, res) => {
     const [, model, file] = req.url.split('/')
-    const body = files[file] || voice[file] || whisper[file] || speaker[file] || ggml[file] || null
+    const body = files[file] || voice[file] || phonon[file] || whisper[file] || speaker[file] || ggml[file] || null
     me.asked.push({ model, name: file, range: req.headers.range || null })
     if (!body) { res.writeHead(404); res.end(); return }
     const m = /bytes=(\d+)-/.exec(req.headers.range || '')
     const from = m ? Number(m[1]) : 0
     const part = body.subarray(from)
     res.writeHead(m ? 206 : 200, { 'content-length': part.length, ...(m ? { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}` } : {}) })
-    const cut = file === 'encoder.int8.onnx' && me.cut ? me.cut : 0
+    const cut = (file === 'encoder.int8.onnx' || file === 'model.q8.gguf') && me.cut ? me.cut : 0
     if (cut) me.cut = 0
     for (let o = 0; o < part.length; o += 100_000) {
       if (cut && o >= cut) { res.destroy(); return }
@@ -1220,7 +1222,7 @@ export async function startSpeechModels(name) {
   const port = await freePort()
   await new Promise((r) => srv.listen(port, '127.0.0.1', r))
   me.url = `http://127.0.0.1:${port}`
-  me.env = (more = {}) => ({ bin }) => ({ BRIDGE_MODELS_URL: me.url, BRIDGE_SPEECH_MODELS: catalog, BRIDGE_SPEECH: path.join(OUT, 'no-such-bridgespeech'), BRIDGE_SHERPA_LOG: path.join(path.dirname(bin), 'sherpa.log'), ...more })
+  me.env = (more = {}) => ({ bin }) => ({ BRIDGE_MODELS_URL: me.url, BRIDGE_SPEECH_MODELS: catalog, BRIDGE_SPEECH: path.join(OUT, 'no-such-bridgespeech'), BRIDGE_SHERPA_LOG: path.join(path.dirname(bin), 'sherpa.log'), BRIDGE_PHONON: path.join(TEST, 'stand-ins', 'phonon.mjs'), BRIDGE_PHONON_IS: path.join(path.dirname(bin), 'phonon-is'), ...more })
   me.stop = () => srv.close()
   return me
 }
