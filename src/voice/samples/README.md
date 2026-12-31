@@ -6,7 +6,7 @@ hear them before the download. Each is named after its voice there and says the 
 These are computer-generated voices, not recordings of anyone. They were made by the app's own voice process at its
 usual pace, from the files the app downloads, and saved as MP3 (24 kHz, 40 kbit/s):
 
-- Zoey, Juniper, Maeve, Easton, Micah, Hugh and the other 23 English ones with Phonon (31M, English) by Gradium
+- Micah, Easton, Everly, Zoey, Maeve, Imogen and the other 23 English ones with Phonon (31M, English) by Gradium
   (https://huggingface.co/gradium/phonon-31m-en) and its voices (https://huggingface.co/gradium/phonon-voices), both
   under the Apache License 2.0.
 - Clara, Lily, Emma, Leo, Henry, Will, Nora, June, James and Sam with Supertonic 3 by Supertone

@@ -12,6 +12,11 @@
 //   the meeting and in Settings), and Save writing Bridge AI's version with yours kept beside it; a
 //   renamed meeting whose note you changed keeping that note rather than a second copy; a deleted
 //   meeting's notes kept and marked; a folder that can't be written saying why.
+//   One name (BR-496), in a second kit: meetings of one name on one day, saved together or one after the
+//   other, each in a file of its own ("… 2") and in the same one again; two an earlier version saved over
+//   each other apart again as Bridge AI starts; a file of yours with the name left as it is; one renamed,
+//   renamed back, or renamed only in its capitals; without front matter; one deleted; and the same for
+//   subtitles, Word files, Smart Summaries, and Smart Summaries of several.
 //   Dictations: a note a day when turned on, updated as one is added, marked when its day's are gone.
 //   Bridge AI Sync: off until turned on (no key file); on, a key file readable by you only with this
 //   server's address; that key reads only the sync routes; the plugin writes the meetings, their
@@ -49,6 +54,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import http from 'node:http'
+import JSZip from 'jszip'
 import { startKit, checks, until, rawFetch, IS_WIN, windowHeader } from '../lib/harness.mjs'
 import * as notesync from '../../shared/notesync.js'
 import { sync, take, moveNotes, keyOf } from '../../obsidian-plugin/src/engine.js'
@@ -759,5 +765,139 @@ try {
   })
 } finally {
   kit.stop()
+}
+
+// ---------- One name, several meetings (BR-496) ----------
+// In a folder that's no vault. Meetings an earlier version saved over each other are in it from the start.
+const SAME = (n) => `2026-11-${n}T12:00:00.000Z`
+const docx = async (word) => { const z = new JSZip(); z.file('word/document.xml', `<w:document>${word}</w:document>`); return z.generateAsync({ type: 'nodebuffer' }) }
+const seedNames = ({ data, home }) => {
+  const notes = path.join(home, 'Notes')
+  const one = (id, title, at, said, more = {}) => {
+    const d = path.join(data, 'meetings', id)
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: at, endedAt: new Date(Date.parse(at) + 1800e3).toISOString(), status: 'done', seconds: 1800, kind: 'general', call: 'off', summarizedAt: at, event: null, captures: [], ...more }))
+    fs.writeFileSync(path.join(d, 'summary.md'), `## Summary\n\n${said}\n`)
+    fs.writeFileSync(path.join(d, 'transcript.jsonl'), `${JSON.stringify({ engine: 'test', src: 'you', t0: 1, t1: 3, text: `Said in it: ${said}` })}\n`)
+  }
+  for (const [i, x] of ['One', 'Two', 'Three'].entries()) one(`m${i + 1}`, 'Weekly sync', SAME(20).replace('12:00', `12:0${i}`), `${x} of the syncs.`)
+  for (const [i, x] of ['First', 'Second'].entries()) one(`p${i + 1}`, 'Pricing', SAME(21).replace('12:00', `12:0${i}`), `${x} pricing call.`)
+  one('c1', 'budget review', SAME(22), 'The budget.')
+  one('d1', 'Standup', SAME(23), 'Early standup.')
+  one('d2', 'Standup', SAME(23).replace('12:00', '12:30'), 'Late standup.')
+  // As 3.31.3 left two of one name: both say they're saved in the one file, which has the later one's words.
+  const [y, m, d] = localDay(SAME(24))
+  const file = path.join(notes, y, m, d, 'Handover-summary.md'), tr = path.join(notes, y, m, d, 'Handover-transcript.md')
+  const block = '# Handover\n\n## Summary\n\nLater handover.'
+  const front = (type) => `---\nmeeting_id: h2\ntype: ${type}\nsource: bridge-ai\nbridge_rev: ${notesync.revOf(block)}\n---\n`
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, `${front('note')}${block}\n`)
+  fs.writeFileSync(tr, `${front('transcript')}${block}\n`)
+  const was = (h) => ({ saved: file, savedFiles: [file, tr], savedHashes: { [file]: h, [tr]: h }, savedKinds: { [file]: 'note', [tr]: 'transcript' } })
+  one('h1', 'Handover', SAME(24), 'Early handover.', { ...was('r0000000000000000'), savedAt: '2026-11-24T13:00:00.000Z' })
+  one('h2', 'Handover', SAME(24).replace('12:00', '12:30'), 'Later handover.', { ...was(notesync.revOf(block)), savedAt: '2026-11-24T13:30:00.000Z' })
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ keepAgents: false, home: { on: false }, name: 'Tester', setupDone: true, meetings: { folder: notes } }))
+  return { BRIDGE_TEST_SAVE_APART_MS: '300' }
+}
+const kit2 = await startKit('obsidian-sync-names', { window: true, env: seedNames })
+try {
+  const { api: api2 } = kit2
+  const N = path.join(kit2.home, 'Notes')
+  const folderOf = (n) => path.join(N, ...localDay(SAME(n)))
+  const names = (n) => { try { return fs.readdirSync(folderOf(n)).sort() } catch { return [] } }
+  const put = (p, body) => fetch(`${kit2.url}/api${p}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body }).then((r) => r.json())
+  const save = (id) => api2(`/meetings/${id}/save`, {})
+  const has = (f, words) => !!read(f)?.includes(words)
+
+  await part('saved over each other before', async () => {
+    const at = folderOf(24)
+    const back = await until(() => has(path.join(at, 'Handover-summary 2.md'), 'Early handover.') && has(path.join(at, 'Handover-transcript 2.md'), 'Early handover.'), 15000)
+    ok(back && has(path.join(at, 'Handover-summary.md'), 'Later handover.'), 'two meetings an earlier version saved to one file: as Bridge AI starts, the one written over has a file of its own again', names(24))
+  })
+
+  await part('two meetings, one name', async () => {
+    const at = folderOf(20)
+    // All at once, as three that finish together are.
+    const [a, b2, c] = await Promise.all(['m1', 'm2', 'm3'].map(save))
+    const all = [a, b2, c].flatMap((r) => r.files)
+    ok(new Set(all).size === 6 && ['One', 'Two', 'Three'].every((w, i) => [a, b2, c][i].files.every((f) => has(f, `${w} of the syncs.`))), 'three meetings of one name on one day, saved together: each in files of its own, with its own words', { files: names(20) })
+    ok(JSON.stringify(names(20)) === JSON.stringify(['Weekly sync-summary 2.md', 'Weekly sync-summary 3.md', 'Weekly sync-summary.md', 'Weekly sync-transcript 2.md', 'Weekly sync-transcript 3.md', 'Weekly sync-transcript.md']), 'named "… 2" and "… 3", as Bridge AI Sync names them', names(20))
+    ok([a, b2, c].every((r) => { const n = (f) => / (\d)\.md$/.exec(f)?.[1] || '1'; return n(r.files[0]) === n(r.files[1]) && has(r.files[0], `[[${path.basename(r.files[1], '.md')}]]`) }), 'a note and its transcript have the same number, and the link between them', [a, b2, c].map((r) => r.files.map((f) => path.basename(f))))
+    const again = await save('m2')
+    await api2('/meetings/m2/notes', { text: 'Bring the numbers.' }, 'PUT')
+    const kept = await until(() => has(b2.file, 'Bring the numbers.'), 15000)
+    ok(kept && again.file === b2.file && names(20).length === 6, 'saved again, by you and by itself as it changes: its own file again, no other one', names(20))
+    ok((await api2('/meetings/saving')).misplaced === 0, 'and Settings doesn\'t say it\'s in the wrong place', (await api2('/meetings/saving')).misplaced)
+    // One you changed: held, whichever of them is saved.
+    fs.writeFileSync(a.file, read(a.file).replace('One of the syncs.', 'One of the syncs, in my words.'))
+    await save('m2'); await save('m3')
+    ok(has(a.file, 'in my words'), 'one you changed isn\'t written over by another meeting\'s save')
+    // Renamed: only its own files move, and it keeps clear of the others'.
+    await api2('/meetings/m3', { title: 'Planning' }, 'PATCH')
+    const moved = await until(() => has(path.join(at, 'Planning-summary.md'), 'Three of the syncs.') && !fs.existsSync(c.file), 15000)
+    ok(moved && has(b2.file, 'Two of the syncs.') && has(a.file, 'in my words'), 'one renamed: its notes move to the new name, the others stay', names(20))
+    await api2('/meetings/m3', { title: 'Weekly sync' }, 'PATCH')
+    const home2 = await until(() => has(c.file, 'Three of the syncs.') && !fs.existsSync(path.join(at, 'Planning-summary.md')), 15000)
+    ok(home2 && has(b2.file, 'Two of the syncs.') && has(a.file, 'in my words'), 'and back: the first number free, over neither of them', names(20))
+  })
+
+  await part('a file of yours with that name', async () => {
+    const at = folderOf(21)
+    fs.mkdirSync(at, { recursive: true })
+    fs.writeFileSync(path.join(at, 'Pricing-summary.md'), 'My own page about pricing.\n')
+    const r = await save('p1')
+    ok(read(path.join(at, 'Pricing-summary.md')) === 'My own page about pricing.\n' && path.basename(r.file) === 'Pricing-summary 2.md' && !r.held.length && !r.kept.length, 'a file of yours where the note would go: left as it is, and the note goes beside it', { files: names(21), r })
+    // No front matter: nothing in the file says whose it is.
+    await api2('/settings', { meetings: { frontmatter: false } }, 'PATCH')
+    const [x, y] = [await save('p1'), await save('p2')]
+    ok(x.file === r.file && y.file !== x.file && has(x.file, 'First pricing call.') && has(y.file, 'Second pricing call.') && (await save('p1')).file === x.file, 'without front matter: each still in a file of its own', names(21))
+    await api2('/settings', { meetings: { frontmatter: true } }, 'PATCH')
+  })
+
+  await part('only the case of its name changed', async () => {
+    const r = await save('c1')
+    await api2('/meetings/c1', { title: 'Budget review' }, 'PATCH')
+    const now = await until(() => { const l = names(22); return l.includes('Budget review-summary.md') && l.length === 2 ? l : null }, 10000)
+    ok(now && has(path.join(path.dirname(r.file), 'Budget review-summary.md'), 'The budget.'), 'renamed from "budget review" to "Budget review": its notes are still there, under the new name', names(22))
+  })
+
+  await part('exports', async () => {
+    const at = folderOf(23)
+    await save('d1'); await save('d2')
+    // Subtitles and text of the transcript.
+    const [s1, s2] = [await api2('/meetings/d1/transcript/srt', {}), await api2('/meetings/d2/transcript/srt', {})]
+    ok(s1.file !== s2.file && has(s1.file, 'Early standup.') && has(s2.file, 'Late standup.') && path.basename(s2.file) === 'Standup 2.srt', 'the transcripts of two meetings of one name saved as subtitles: two files', names(23))
+    ok((await api2('/meetings/d1/transcript/srt', {})).file === s1.file, 'saved again: over its own')
+    fs.writeFileSync(s1.file, `${read(s1.file)}\nMy own line.\n`)
+    const s3 = await api2('/meetings/d1/transcript/srt', {})
+    ok(has(s1.file, 'My own line.') && path.basename(s3.file) === 'Standup (updated).srt' && s3.kept === s1.file && has(s3.file, 'Early standup.'), 'one you changed since: kept as it is, the new one beside it, and it says so', { s3, files: names(23) })
+    // Word files.
+    const w1 = await put('/meetings/d1/export?format=docx', await docx('one')), w2 = await put('/meetings/d2/export?format=docx', await docx('two'))
+    ok(path.basename(w1.file || '') === 'Standup-summary.docx' && path.basename(w2.file || '') === 'Standup-summary 2.docx' && !w2.kept, 'saved as Word: the second beside its own note, not as an update of the first', { w1, w2 })
+    const w3 = await put('/meetings/d2/export?format=docx', await docx('two again'))
+    ok(w3.file === w2.file && fs.readdirSync(at).filter((f) => f.endsWith('.docx')).length === 2, 'and again: over its own', w3)
+    const g1 = await put('/meetings/d1/export?format=smart-docx', await docx('smart one')), g2 = await put('/meetings/d2/export?format=smart-docx', await docx('smart two'))
+    ok(path.basename(g1.file || '') === 'Standup Smart Summary.docx' && path.basename(g2.file || '') === 'Standup Smart Summary 2.docx', 'their Smart Summaries: two files', { g1, g2 })
+    // Two pairs of meetings from the same day, each pair's Smart Summary together.
+    const pair = async (ids, word) => put(`/meetings/many/keep?format=docx&smart=1&ids=${ids}`, await docx(word))
+    const t1 = await pair('m1,m2', 'pair one'), t2 = await pair('m2,m3', 'pair two'), t3 = await pair('m2,m3', 'pair two, again')
+    ok(t1.file && t2.file && t1.file !== t2.file && t3.file === t2.file, 'the Smart Summaries of two different pairs from one day: two files, each saved again over its own', [t1, t2, t3])
+    fs.appendFileSync(t1.file, 'mine')
+    const was = fs.readFileSync(t1.file)
+    const t4 = await pair('m1,m2', 'pair one, again')
+    ok(t4.file !== t1.file && fs.readFileSync(t1.file).equals(was), 'one you changed since isn\'t written over', t4)
+  })
+
+  await part('one of two deleted', async () => {
+    const at = folderOf(24)
+    const [f1, f2] = [path.join(at, 'Handover-summary 2.md'), path.join(at, 'Handover-summary.md')]
+    // (h1's record still naming the file that has h2's words, as an earlier version left it.)
+    const meta = path.join(kit2.data, 'meetings', 'h1', 'meeting.json')
+    fs.writeFileSync(meta, JSON.stringify({ ...JSON.parse(read(meta)), savedFiles: [f2, f1] }))
+    await kit2.app('/meetings/h1', null, 'DELETE')
+    ok(await until(() => prop(read(f1), 'bridge_deleted'), 10000) && !prop(read(f2), 'bridge_deleted'), 'a meeting deleted: its note says so, the other meeting\'s doesn\'t', { one: read(f1), other: read(f2) })
+  })
+} finally {
+  kit2.stop()
 }
 process.exit(done().fail ? 1 : 0)

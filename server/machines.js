@@ -565,12 +565,20 @@ let seenTimer = null
 const keep = (id, s) => {
   if (s) kept.set(id, s)
   else kept.delete(id)
-  clearTimeout(seenTimer)
-  seenTimer = setTimeout(() => {
-    try { ensureDir(path.dirname(SEEN)); writeFileAtomic(SEEN, JSON.stringify(Object.fromEntries([...kept].filter(([k]) => byId(k))))) } catch { /* next time */ }
-  }, 2000)
+  // (Two seconds from the first word not written yet, not from the last: computers with a lot going on say
+  // something more often than that, and it would never be written.)
+  if (seenTimer) return
+  seenTimer = setTimeout(writeSeen, 2000)
   seenTimer.unref?.()
 }
+function writeSeen() {
+  clearTimeout(seenTimer)
+  seenTimer = null
+  try { ensureDir(path.dirname(SEEN)); writeFileAtomic(SEEN, JSON.stringify(Object.fromEntries([...kept].filter(([k]) => byId(k))))) } catch { /* next time */ }
+}
+// Quit with something not written yet: written now, or a computer that's offline would have nothing to show
+// when this one opens again.
+process.on('exit', () => { if (seenTimer) writeSeen() })
 // The computers that keep one of this computer's devices out as it comes through here (forDevice),
 // as each last said in its summary: those it keeps out (keepOut), or, with a guardrail set there,
 // the only ones it lets in (letIn), so one it hasn't let in yet sees nothing of it either. What this
@@ -1383,10 +1391,11 @@ const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-app
 // so a computer older than this, which marks none of them, is told apart and asked to update.
 const SAID_ROUTES = /^\/api\/(bots|routines|memory|connections)(\/|$)|^\/api\/(agents\/launch|agents\/[^/]+\/(asks|continue)|panes\/[^/]+\/attach-pass|chief\/(launch|tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
 // Your own time and what Insights makes of it (index.js /api/insights/you), what it found, and the
-// report (/api/insights/findings, /story): a computer says and answers it only for a Bridge AI page, so one of this
+// report (/api/insights/findings, /story), and messages of yours that never went in (/api/not-sent), to go back in a
+// message box: a computer says and answers it only for a Bridge AI page, so one of this
 // computer's going there is marked as that (x-bridge-person: page, for a window, a browser tab let in
 // or a phone of its). A program holding this computer's key isn't, and gets nothing of it.
-const PAGE_ROUTES = /^\/api\/insights(\/(you|here|findings|story)(\/|$)|$)/
+const PAGE_ROUTES = /^\/api\/(insights(\/(you|here|findings|story)(\/|$)|$)|not-sent$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req, max = MAX_BODY) => {

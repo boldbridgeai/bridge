@@ -1,0 +1,82 @@
+{
+  "names": ["Kestrel", "Acme mobile", "Lumen", "Tolliver", "billing-export", "Marisol", "Claude Code", "Codex", "worktree"],
+  "clips": [
+    { "kind": "question", "voice": "phonon:micah", "said": ["What's blocked right now?"] },
+    { "kind": "question", "voice": "phonon:zoey", "said": ["How is the payments agent doing?"] },
+    { "kind": "question", "voice": "supertonic:2", "said": ["Which agents are waiting for me?"] },
+    { "kind": "question", "voice": "pocket:bria", "said": ["Did the phone build pass last night?"] },
+
+    { "kind": "short request", "voice": "phonon:easton", "said": ["Ask the docs agent for a shorter version."] },
+    { "kind": "short request", "voice": "phonon:maeve", "said": ["Tell the web agent to run the tests again."] },
+    { "kind": "short request", "voice": "supertonic:6", "said": ["The export is ready for the billing team."] },
+    { "kind": "short request", "voice": "pocket:loona", "said": ["Put the launch plan on my list for Thursday."] },
+    { "kind": "short request", "voice": "phonon:toby", "said": ["Open a pull request with only the header change."] },
+    { "kind": "short request", "voice": "supertonic:1", "said": ["Stop the web agent and start it from scratch."] },
+
+    { "kind": "stops 0.4 s", "voice": "phonon:micah", "said": ["Restart the web agent", 400, "and clear its cache first."] },
+    { "kind": "stops 0.4 s", "voice": "supertonic:3", "said": ["The refund test keeps failing", 400, "on the staging database."] },
+    { "kind": "stops 0.4 s", "voice": "pocket:bria", "said": ["Tell the payments agent that", 400, "the new keys are in the vault."] },
+    { "kind": "stops 0.4 s", "voice": "phonon:imogen", "said": ["Which of the agents", 400, "is using the most tokens today?"] },
+    { "kind": "stops 0.7 s", "voice": "phonon:spencer", "said": ["Put the design review on my list", 700, "for Thursday morning."] },
+    { "kind": "stops 0.7 s", "voice": "supertonic:7", "said": ["I want the billing agent to", 700, "check last week's invoices again."] },
+    { "kind": "stops 0.7 s", "voice": "phonon:everly", "said": ["Stop the docs agent", 700, "once it has saved its work."] },
+    { "kind": "stops 0.7 s", "voice": "pocket:loona", "said": ["Have a look at the logs and", 700, "tell me what went wrong last night."] },
+    { "kind": "stops 1.1 s", "voice": "phonon:zoey", "said": ["Restart the web agent", 1100, "and clear its cache first."] },
+    { "kind": "stops 1.1 s", "voice": "supertonic:8", "said": ["The refund test keeps failing", 1100, "on the staging database."] },
+    { "kind": "stops 1.1 s", "voice": "phonon:easton", "said": ["Ask for a new page", 1100, "about the pricing change, by Monday."] },
+    { "kind": "stops 1.1 s", "voice": "pocket:bria", "said": ["Compare the numbers from last week", 1100, "with the ones from the week before."] },
+    { "kind": "stops 1.6 s", "voice": "phonon:toby", "said": ["Put the design review on my list", 1600, "for Thursday morning."] },
+    { "kind": "stops 1.6 s", "voice": "supertonic:4", "said": ["Stop the docs agent", 1600, "once it has saved its work."] },
+    { "kind": "stops 1.6 s", "voice": "phonon:maeve", "said": ["Ask the billing agent to write a summary", 1600, "of the three biggest refunds."] },
+    { "kind": "stops 1.6 s", "voice": "pocket:loona", "said": ["Tell the payments agent that", 1600, "the new keys are in the vault."] },
+    { "kind": "stops 2.0 s", "voice": "phonon:micah", "said": ["Merge the header change", 2000, "but leave the footer alone."] },
+    { "kind": "stops 2.0 s", "voice": "supertonic:9", "said": ["Restart the web agent", 2000, "and clear its cache first."] },
+    { "kind": "stops 2.0 s", "voice": "phonon:imogen", "said": ["The customer wants the report", 2000, "before the end of the month."] },
+    { "kind": "stops 2.0 s", "voice": "pocket:bria", "said": ["Have a look at the logs and", 2000, "tell me what went wrong last night."] },
+
+    { "kind": "slow start", "voice": "phonon:spencer", "said": ["Okay,", 900, "ask the docs agent to shorten the introduction."] },
+    { "kind": "slow start", "voice": "supertonic:0", "said": ["So,", 1200, "the pricing page needs one more pass before Monday."] },
+    { "kind": "slow start", "voice": "pocket:loona", "said": ["Could you", 700, "move the design review to Friday afternoon?"] },
+    { "kind": "slow start", "voice": "phonon:everly", "said": ["The payments agent,", 1100, "tell it to use the staging keys."] },
+
+    { "kind": "slow speaker", "voice": "supertonic:5", "speed": 0.8, "said": ["Ask the payments agent", 550, "to write down", 450, "every test", 700, "that failed this week."] },
+    { "kind": "slow speaker", "voice": "supertonic:2", "speed": 0.8, "said": ["I think", 600, "the pricing page", 500, "needs one more pass", 800, "before Monday."] },
+    { "kind": "slow speaker", "voice": "phonon:toby", "said": ["Open a", 500, "pull request", 650, "with only", 400, "the header", 550, "change in it."] },
+
+    { "kind": "quiet start", "soft": 0.12, "voice": "phonon:micah", "said": ["Could you please", 60, "move the design review to Friday afternoon."] },
+    { "kind": "quiet start", "soft": 0.12, "voice": "supertonic:6", "said": ["Before you merge it,", 60, "run the whole phone suite again."] },
+    { "kind": "quiet start", "soft": 0.12, "voice": "phonon:maeve", "said": ["Not the staging one,", 60, "restart the production database."] },
+    { "kind": "quiet start", "soft": 0.12, "voice": "pocket:bria", "said": ["In the payments space,", 60, "close every agent that is done."] },
+
+    { "kind": "long", "voice": "phonon:easton", "said": ["Ask the payments agent to go through every refund from last week,", 250, "match each one to its invoice,", 250, "write down the ones where the amounts differ by more than a dollar,", 250, "and put them in a sheet for the finance team,", 250, "with the customer's name, the date and the reason for each of them."] },
+    { "kind": "long", "voice": "supertonic:3", "said": ["For the launch on Tuesday I need the web agent to finish the pricing page,", 250, "the docs agent to update the setup guide with the new pictures,", 250, "and the phone agent to check that the sign in screen still works on an older phone,", 250, "and then all three of them should tell me what is left before five o'clock."] },
+    { "kind": "long", "voice": "pocket:loona", "said": ["The customer said the export stops after about two thousand rows,", 250, "but only when the file has dates in the first column,", 250, "so ask the billing agent to make a file like that,", 250, "find out where it stops,", 250, "and fix it without changing how the smaller exports look today."] },
+    { "kind": "long", "voice": "phonon:zoey", "said": ["Write a note to the team that the release moves to Wednesday,", 400, "because two of the checks on the phone are still failing,", 700, "that nobody has to do anything about it today,", 300, "and that the next build", 500, "will be ready for them to try tomorrow after lunch."] },
+
+    { "kind": "names", "voice": "phonon:spencer", "said": ["Ask Marisol about the Kestrel release."] },
+    { "kind": "names", "voice": "supertonic:1", "said": ["Move Lumen and Tolliver to the Acme mobile space."] },
+    { "kind": "names", "voice": "pocket:bria", "said": ["Merge the billing export branch into Kestrel."] },
+    { "kind": "names", "voice": "phonon:imogen", "said": ["Start Claude Code in a new worktree", 700, "and give Codex the review."] },
+    { "kind": "names", "voice": "supertonic:7", "said": ["Tell Tolliver that", 1000, "Lumen has the newest build."] },
+
+    { "kind": "numbers", "voice": "phonon:micah", "said": ["Set the limit to two hundred and fifty dollars a month."] },
+    { "kind": "numbers", "voice": "supertonic:4", "said": ["Move the call to three thirty on the fourteenth of January."], "or": ["Move the call to 3:30 on the 14 of January."] },
+    { "kind": "numbers", "voice": "pocket:loona", "said": ["Port seven thousand four hundred and twenty is taken,", 800, "so use eight thousand and eighty."] },
+    { "kind": "numbers", "voice": "phonon:everly", "said": ["Close pull requests six ninety two", 1100, "and six ninety five."], "or": ["Close pull requests 692 and 695."] },
+
+    { "kind": "room noise", "noise": 0.012, "voice": "phonon:toby", "said": ["Ask the docs agent for a list of the open questions."] },
+    { "kind": "room noise", "noise": 0.012, "voice": "supertonic:8", "said": ["Restart the web agent", 1100, "and send me the first error it writes."] },
+    { "kind": "room noise", "noise": 0.012, "voice": "phonon:maeve", "said": ["Check that the backup ran", 600, "before anyone changes the database."] },
+    { "kind": "room noise", "noise": 0.012, "voice": "pocket:bria", "said": ["Tell the payments agent to wait until the review is done."] },
+
+    { "kind": "someone behind", "behind": 0.16, "voice": "phonon:easton", "said": ["Ask the web agent why the build takes so long."] },
+    { "kind": "someone behind", "behind": 0.16, "voice": "supertonic:0", "said": ["Put the refund test on hold", 1100, "until the new keys arrive."] },
+    { "kind": "someone behind", "behind": 0.16, "voice": "pocket:loona", "said": ["The billing agent can go on with the second half."] },
+
+    { "kind": "over an answer", "over": true, "voice": "phonon:spencer", "said": ["Skip that and tell the docs agent to stop."] },
+    { "kind": "over an answer", "over": true, "voice": "supertonic:9", "said": ["Actually, ask the payments agent for the numbers."] },
+    { "kind": "over an answer", "over": true, "soft": 0.35, "voice": "phonon:zoey", "said": ["Hold on a second,", 60, "move the refund test to tomorrow."] },
+    { "kind": "over an answer", "over": true, "soft": 0.35, "voice": "pocket:bria", "said": ["Leave that for now,", 60, "and open the notes from this morning."] }
+  ],
+  "behind": { "voice": "supertonic:5", "text": "and then we drove all the way to the lake, and of course the shop was closed, so we had our sandwiches in the car and went home again before it got dark" }
+}

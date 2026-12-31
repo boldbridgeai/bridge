@@ -66,6 +66,7 @@ export default function History({ onClose, onOpenOn, commands = false, inline = 
           : r.why && r.why.where !== 'name' && r.why.where !== 'place' ? <div className="hist-hit"><FoundWhy r={r} more /></div>
           : r.said ? <div className="hist-hit muted">{plainOf(r.said)}</div> : null}
         {r.cant && <div className="hist-hit hist-never muted">{cantResume(r)}</div>}
+        {r.notSent > 0 && <div className="hist-hit hist-never muted">{r.notSent === 1 ? t('1 message was never sent. It\'s in the message box when you open this again.') : t('{n} messages were never sent. They\'re in the message box when you open this again.', { n: r.notSent })}</div>}
       </div>
       {r.paneId ? <button type="button" className="btn small" onClick={() => open(r)}>{t('Open')}</button>
         : !r.cant && <button type="button" className="btn small primary" onClick={() => open(r)} disabled={!!busy}>{busy === r.key ? (r.never ? t('Starting…') : t('Resuming…')) : r.never ? t('Start fresh') : t('Resume')}</button>}

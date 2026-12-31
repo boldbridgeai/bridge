@@ -89,7 +89,8 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
     send()
   }
 
-  // head: { from, prefix, ask, ... } (talkturn.js run), or { words } when they're text already.
+  // head: { from, prefix, ask, ... } (talkturn.js run), or { words } when they're text already, or { all } for the whole
+  // of it heard at once, after the turns named in it that it goes on from: beside the look before it, not in its place.
   function look(head) {
     const n = ++looks
     const to = total
@@ -173,10 +174,8 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
       send()
     },
     total: () => total,
-    // Its sound from there on, for Dictations.
-    sound: (from) => slice(Math.max(from, base), total),
-    // The words before it are text: that sound isn't needed any more.
-    cut(from) { while (kept.length > 1 && base + kept[0].length <= from) base += kept.shift().length },
+    // Its sound, for Dictations.
+    sound: () => slice(base, total),
     end() { over = true },
   }
 }

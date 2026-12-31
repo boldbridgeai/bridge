@@ -2,9 +2,11 @@
 // a couple of seconds with someone there, isn't Done any more, here and everywhere it's listed
 // (server: POST /agents/:pane/focus). Someone there: the page was touched, typed in, scrolled or
 // brought to the front in the last two minutes, so what finishes while you're away stays Done till
-// you're back. Not one that stopped at a usage limit: that still needs you.
+// you're back. Not one that stopped at a usage limit: that still needs you. Nor one that what it
+// started is still at work for: it isn't finished yet (shared/standing.js).
 import { useEffect } from 'react'
 import { api } from './api.js'
+import { standing } from '../shared/standing.js'
 
 const READ_MS = 2000
 const THERE_MS = 120_000
@@ -17,8 +19,8 @@ if (typeof window !== 'undefined') {
 }
 
 export function useRead(agent, front) {
-  const { paneId, status, seq } = agent || {}
-  const on = !!paneId && front && status === 'done'
+  const { paneId, seq } = agent || {}
+  const on = !!paneId && front && standing(agent) === 'done'
   useEffect(() => {
     if (!on) return undefined
     let tm = null

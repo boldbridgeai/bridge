@@ -13,6 +13,8 @@ const WHO = SETTINGS.name && SETTINGS.name !== 'the user' ? `${SETTINGS.name}'s`
 const HOME = os.homedir()
 const tilde = (p) => (p && p.startsWith(HOME) ? `~${p.slice(HOME.length)}` : p || '')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// (As shared/standing.js has it: at work until what it started is over too, though its own turn is.)
+const standing = (a) => (a.still && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status)
 
 // Bridge AI's key for its API, in its data folder (bridge.json says where; readable only by you).
 const KEY_FILE = SETTINGS.key || path.join(process.env.BRIDGE_HOME || path.join(HOME, '.bridge-ai'), 'api-token')
@@ -171,7 +173,7 @@ const cmds = {
       const held = c?.held || 0
       console.log(c
         ? `${a.paneId}  [${c.failed ? 'failed' : a.status}]${held ? ` (${held} held)` : ''}  ${where(a)}  · ${c.label} cloud agent · ${c.repo || 'no repo'}${c.branch ? ` on ${c.branch}` : ''}${c.prUrl ? ` · PR ${c.prUrl}` : ''}`
-        : `${a.paneId}  [${a.status}]${q ? ` (${q} queued)` : ''}  ${where(a)}  · ${a.kind} · ${a.worktree ? `${tilde(a.worktree.repo)} on its own branch ${a.worktree.branch}` : tilde(a.cwd)}`)
+        : `${a.paneId}  [${standing(a)}]${q ? ` (${q} queued)` : ''}  ${where(a)}  · ${a.kind} · ${a.worktree ? `${tilde(a.worktree.repo)} on its own branch ${a.worktree.branch}` : tilde(a.cwd)}`)
       if (c?.ask) console.log(`    waiting on: ${clip(c.ask, 200)}`)
       if (a.title) console.log(`    title: ${clip(a.title, 120)}`)
       const from = (a.chiefThreads || []).map((id) => names[id]).filter(Boolean)
@@ -370,7 +372,7 @@ const cmds = {
       const mine = c.thread.id && c.thread.id === (THREAD || (chiefs.length === 1 ? c.thread.id : null))
       console.log(`${c.thread.name}  ${c.paneId}  [${c.status}]${mine ? '  <- this thread (you)' : ''}`)
       const agents = others(f).filter((a) => c.thread.id && (a.chiefThreads || []).includes(c.thread.id))
-      for (const a of agents) console.log(`    ${a.paneId}  [${a.status}]  ${where(a)}  · ${a.kind}`)
+      for (const a of agents) console.log(`    ${a.paneId}  [${standing(a)}]  ${where(a)}  · ${a.kind}`)
       if (!agents.length) console.log('    (no agents yet)')
     }
   },
@@ -386,12 +388,12 @@ const cmds = {
     for (;;) {
       const f = await fleet()
       const st = panes.map((p) => ({ p, a: f.agents.find((x) => x.paneId === p), q: (f.queue?.[p] || []).length }))
-      const busy = st.filter(({ a, q }) => a && (a.status === 'working' || q))
+      const busy = st.filter(({ a, q }) => a && (standing(a) === 'working' || q))
       if (!busy.length || Date.now() - start > timeout) {
         for (const { p, a } of st) {
           if (!a) { console.log(`${p}: gone (closed)`); continue }
           const { last } = await lastWords(p)
-          console.log(`${p} [${a.status}] ${where(a)}${last ? `\n  ${clip(last.text, 600)}` : ''}`)
+          console.log(`${p} [${standing(a)}] ${where(a)}${last ? `\n  ${clip(last.text, 600)}` : ''}`)
         }
         if (busy.length) console.log(`Timed out after ${Math.round(timeout / 60000)} min with ${busy.length} still working.`)
         return

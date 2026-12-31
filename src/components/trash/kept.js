@@ -29,13 +29,14 @@ export const botBack = (r) => (r?.onto ? t('{title} is back, paused: it\'s now o
 // at again, each time. pathOf(r): where it is once it's back, when that can differ (a routine's id, a
 // whiteboard's name). back(r): what's said once it is, when there's more to it. A Bridge AI from before
 // this one deletes it for good: said, with nothing to undo, or what it could put back (older(r)).
-export async function removeKept(path, name, { changed = () => {}, pathOf = () => path, back = () => null, older = () => null } = {}) {
+// text(r): what's said in place of "Deleted …", when there's more to it.
+export async function removeKept(path, name, { changed = () => {}, pathOf = () => path, back = () => null, older = () => null, text = () => null } = {}) {
   let last = await api(path, { method: 'DELETE' })
   let at = path
   refetch('/trash')
   await changed()
   did({
-    text: t('Deleted {title}.', { title: name }),
+    text: text(last) || t('Deleted {title}.', { title: name }),
     back: t('{title} is back.', { title: name }),
     ...(last?.kept && last.undo ? {
       undo: async () => { const r = await restoreKept([last.kept], { [last.kept]: last.undo }); at = pathOf(r.done[0]); await changed(r.done[0]); return back(r.done[0]) || undefined },

@@ -18,6 +18,7 @@ import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
 import { parseScreen, markOf, steady, lets, leftOut, turnsDown } from '../src/components/questionParse.js'
 import { shown, hasUnseen } from '../shared/unseen.js'
+import { standing } from '../shared/standing.js'
 
 const channels = new Set()
 export const use = (channel) => { channels.add(channel); return channel }
@@ -326,24 +327,28 @@ export function onFleet(fleet, cfg = {}) {
     if (a.cantReopen) notBack(a, cfg)
     if (a.reopening || a.cantReopen) { away.add(a.paneId); continue } // (not back yet: no other news of it)
     const before = seen.get(a.paneId)
+    // (At work until what it started is over too, though its own turn is: finished is said once, then.)
+    const status = standing(a)
     // (Back with what it had finished before Bridge AI started again: said then.)
-    if (away.delete(a.paneId) && !before && a.status === 'done') { seen.set(a.paneId, { status: a.status, seq: a.seq }); continue }
-    seen.set(a.paneId, { status: a.status, seq: a.seq })
+    if (away.delete(a.paneId) && !before && status === 'done') { seen.set(a.paneId, { status, seq: a.seq }); continue }
+    seen.set(a.paneId, { status, seq: a.seq })
     // A change to "needs you" or "finished", or a new agent that shows up already there (after
     // the first look, so a restart doesn't announce everything again).
-    const changed = before ? before.status !== a.status || before.seq !== a.seq : primed
+    const changed = before ? before.status !== status || before.seq !== a.seq : primed
     // (Not the Slack Bot's answering agents: the front desk says when an answer waits, frontdesk.js.)
-    if (!changed || isMuted(a.paneId) || a.helper?.list || (a.status !== 'blocked' && quiet(a.paneId))) continue
+    if (!changed || isMuted(a.paneId) || a.helper?.list || (status !== 'blocked' && quiet(a.paneId))) continue
     const label = labelOf(a)
     const where = a.cloud ? [`${a.cloud.label} cloud`, a.cloud.repo].filter(Boolean).join(' · ') : [a.workspace, a.tab && a.tab !== label ? a.tab : null].filter(Boolean).join(' › ')
-    if (a.status === 'blocked' && want.needsYou !== false) {
+    if (status === 'blocked' && want.needsYou !== false) {
       // Say what it's asking, so you know whether it can wait, and what else waits (the inbox it
       // opens has them all).
       const also = alsoWaiting(fleet.agents, a)
       asking(a).then((q) => send({ kind: 'needs-you', title: `${label} needs you`, body: `${q?.text || where || 'Open Bridge AI to answer'}${also}`, paneId: a.paneId, url: linkTo(a.paneId), tag: `agent-${a.paneId}`, actions: want.actions === false ? [] : buttons(a, q), ...reach(cfg) })).catch(() => {})
-    } else if (a.status === 'done' && want.finished !== false) {
+    } else if (status === 'done' && want.finished !== false) {
       const file = a.cloud ? null : lastFile(a)
-      send({ kind: 'finished', title: `${label} ${a.cloud?.failed ? 'failed' : 'finished'}`, body: file ? `${where ? `${where} · ` : ''}${path.basename(file)}, ready to watch` : where || 'Open Bridge AI to see the result', paneId: a.paneId, url: `/?agent=${encodeURIComponent(a.paneId)}${file ? `&file=${encodeURIComponent(file)}` : ''}`, tag: `agent-${a.paneId}`, ...reach(cfg) })
+      // (A command it left running, waited for long enough: still.js.)
+      const on = a.runsOn ? `${a.runsOn} command${a.runsOn === 1 ? '' : 's'} still running` : ''
+      send({ kind: 'finished', title: `${label} ${a.cloud?.failed ? 'failed' : 'finished'}`, body: file ? `${where ? `${where} · ` : ''}${path.basename(file)}, ready to watch` : [where, on].filter(Boolean).join(' · ') || 'Open Bridge AI to see the result', paneId: a.paneId, url: `/?agent=${encodeURIComponent(a.paneId)}${file ? `&file=${encodeURIComponent(file)}` : ''}`, tag: `agent-${a.paneId}`, ...reach(cfg) })
     }
   }
   primed = true
@@ -356,12 +361,6 @@ export function heldUp({ a, text, why, back = false, tag = 'held' }, cfg = {}) {
   if (cfg.notify?.needsYou === false || isMuted(a.paneId) || a.helper?.list) return
   const says = String(why).replace(/[.]$/, '')
   send({ kind: 'needs-you', title: back ? `A message to ${labelOf(a)} wasn't sent` : `${labelOf(a)} needs you`, body: `${back ? says : `A message is waiting to go to it: ${says}`}. \u201c${clip(String(text).replace(/\s+/g, ' '), 100)}\u201d`, paneId: a.paneId, url: linkTo(a.paneId), tag: `${tag}-${a.paneId}`, ...reach(cfg) })
-}
-
-// What was still held for an agent that has closed (queue.js onLost): its words, as there's no chat left to say it.
-export function closedWith(texts, cfg = {}) {
-  if (cfg.notify?.needsYou === false) return
-  for (const text of texts.slice(0, 3)) send({ kind: 'needs-you', title: 'A message wasn\'t sent', body: `Its agent was closed first. \u201c${clip(String(text).replace(/\s+/g, ' '), 300)}\u201d`, url: '/', tag: `closed-${Date.now()}`, ...reach(cfg) })
 }
 
 // ---------- Tools ----------

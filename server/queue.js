@@ -32,8 +32,9 @@ const ours = () => { if (adopt(q)) save(); return Object.keys(q).filter(inView) 
 // conversation that's over, it waits for you and holds up nothing (from: which one it's for, as of when; its at,
 // unless that moved on). handed: left in its agent's box for you to send from there (promptsafe.js HandedOver):
 // nothing goes in behind it, and it's never typed in again. put: { at, n }: typed in and not
-// seen to go: when, and how many characters (promptsafe.js).
-export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k].map(({ typed, from, told, since, put, ...x }) => x)]))
+// seen to go: when, and how many characters (promptsafe.js). maybe: one that came back as its agent may have it, and
+// when it was typed in.
+export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k].map(({ typed, from, told, since, put, maybe, ...x }) => x)]))
 // Whether one sent now goes behind others there.
 export const waits = (paneId) => { ours(); return (q[paneKey(paneId)] || []).some((x) => !x.past) }
 export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
@@ -135,6 +136,9 @@ export const cutOff = (cid) => { const at = cid && once.get(String(cid))?.result
 // Heard as each one's held (index.js: the agents are looked at soon, to deliver it).
 let added = null
 export const onAdd = (fn) => { added = fn }
+// ...and as those of an agent that isn't coming back are let go of: (paneId, them) (notsent.js).
+let letGo = null
+export const onLetGo = (fn) => { letGo = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
 // why: what holds it, as it was found while it was typed in (promptsafe.js).
@@ -171,10 +175,15 @@ export function follow(from, to, { over = false } = {}) {
   const a = paneKey(from), b = paneKey(to)
   if (a === b) return
   if (sent.has(a)) { sent.set(b, [...sent.get(a), ...(sent.get(b) || [])]); sent.delete(a) }
-  readySince.delete(a); missing.delete(a)
+  // (Begun anew before it moved, and not looked at since: what was written before that isn't for the one there now.)
+  const was = begun.get(a) || 0
+  readySince.delete(a); missing.delete(a); begun.delete(a)
   if (!q[a]) return
   if (over) begins(to)
-  else for (const x of q[a]) if (!x.past) x.from = new Date().toISOString() // (that's where its conversation went)
+  else {
+    if (was) begins(to, was)
+    for (const x of q[a]) if (!x.past && Date.parse(x.from || x.at) > was) x.from = new Date().toISOString() // (that's where its conversation went)
+  }
   q[b] = [...q[a], ...(q[b] || [])]
   delete q[a]
   save()
@@ -232,7 +241,7 @@ const EDIT_MS = 2 * 60 * 1000
 // Yours to send again, and you have: for the conversation that's there now.
 function afresh(it) {
   if (it.past) it.from = new Date().toISOString()
-  for (const x of ['failed', 'past', 'why', 'since', 'told']) delete it[x]
+  for (const x of ['failed', 'past', 'why', 'since', 'told', 'maybe']) delete it[x]
 }
 export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   ours()
@@ -291,7 +300,7 @@ const readySince = new Map()
 // its agents reopen, a terminal starting again) before what waits for it is let go. By how long it's been
 // looked for, a few seconds a look at most: a computer that slept meanwhile hasn't looked.
 const missing = new Map() // pane key -> { at: the last look, for: how long }
-const MISSING_MS = 2 * 60 * 1000
+const MISSING_MS = Number(process.env.BRIDGE_TEST_GONE_MS) || 2 * 60 * 1000
 
 // One held here handed over (prompt: index.js). Taken out by its id once it's in, not by putting back
 // what was there before: a message added, changed or taken back while this one was being typed in stays
@@ -315,6 +324,7 @@ async function go(k, next, a, prompt) {
     if (['handed', 'not_taken', 'not_sent', 'not_cleared', 'agent_gone'].includes(e.code)) next.failed = e.message
     if (e.code === 'not_at_prompt') next.why = e.reason
     if (e.put) next.put = e.put
+    if (e.code === 'not_sent') next.maybe = next.typed || Date.now()
     // (A why left from a try before this one says nothing of whether this one was typed in.)
     if (next.failed || e.code === 'not_at_prompt') { delete next.typed; next.since ||= new Date().toISOString() }
     throw e
@@ -365,10 +375,6 @@ export function tell({ a, id }) {
   save()
   return true
 }
-// Told of what was still held for an agent that has closed for good: [its words].
-let lost = null
-export const onLost = (fn) => { lost = fn }
-
 const nextOf = (k) => (q[k] || []).find((x) => x.handed) || (q[k] || []).find((x) => !x.past)
 const LOG_MS = 10_000 // for its agent's log to have one that was being typed in (index.js putIn asks it)
 // Send the oldest queued message to each agent that has been ready for a few seconds
@@ -386,9 +392,11 @@ export async function deliver(agents, prompt, readScreen, began = () => 0, start
       readySince.delete(k)
       const m = missing.get(k) || { at: Date.now(), for: 0 }
       missing.set(k, { at: Date.now(), for: m.for + Math.min(Math.max(0, Date.now() - m.at), 5000) })
-      if (m.for > MISSING_MS) {
-        console.log(`Agent ${paneId} is gone; dropping the ${q[k].length} message(s) queued for it`)
-        try { lost?.(q[k].filter((x) => !x.pick).map((x) => x.text)) } catch { /* only told */ }
+      // (Not while one is being typed in: what comes of that is known first.)
+      if (m.for > MISSING_MS && !q[k].some((x) => x.sending)) {
+        console.log(`Agent ${paneId} is gone; letting go of the ${q[k].length} message(s) queued for it`)
+        // (Not written down there, a full disk say: still held here, and tried again the next look.)
+        try { letGo?.(paneId, q[k]) } catch { continue }
         delete q[k]; missing.delete(k); begun.delete(k); changed = true
       }
       continue

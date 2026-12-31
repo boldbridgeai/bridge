@@ -1,10 +1,10 @@
 /* The Talk card (TalkFace.jsx). The meetings card's own look (meetings.css, .float-card and fc-), and here only what it
-   has no need of: where it is in Bridge AI's window, the shape that moves with the sound, and a space for what's said. */
+   has no need of: where it is in Bridge AI's window, the wave that moves with the sound, and a space for what's said. */
 .talk-card.here { position: fixed; z-index: 390; max-width: calc(100vw - 16px); --fc-more-max: calc(100vh - 150px); cursor: grab; touch-action: none; }
 .talk-card.here .fc-more { overscroll-behavior: contain; }
 .talk-only-sends { cursor: default; }
 
-/* The bar. Its dot, in the app's accent colour; the shape itself, small, with the rest closed. */
+/* The bar. Its dot, in the app's accent colour; the wave itself, small, with the rest closed. */
 .float-card .tkf-dot .rec-dot { background: var(--accent); }
 .float-card .tkf-dot .rec-dot::after { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
 .float-card .tkf-dot:not(.live) .rec-dot::after { display: none; }
@@ -18,15 +18,12 @@
 
 .tkf-dot .tkf-shape { margin: -5px; }
 
-/* The shape (shape.js), its colour the state's. */
-.tkf-shape { flex: none; display: grid; place-items: center; color: var(--accent); }
+/* The wave (shape.js): your voice in the words' own colour, as dictation's bars are; its own in the app's accent colour. */
+.tkf-shape { flex: none; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 62%, transparent); transition: color .3s; }
 .tkf-shape svg { display: block; overflow: visible; }
 .tkf-shape path { fill: currentColor; }
-.tkf-shape line { stroke-linecap: butt; }
-.tkf-shape .tkf-cut { stroke: var(--pane); }
-.tkf-shape .tkf-bar { stroke: currentColor; stroke-width: 6.5; stroke-linecap: round; }
-.tkf-shape { transition: color .3s; }
-.tkf-shape:is(.s-muted, .s-paused, .s-away, .s-far, .s-ended) { color: var(--ink-3); }
+.tkf-shape.s-speaking { color: var(--accent); }
+.tkf-shape:is(.s-muted, .s-paused, .s-away, .s-far, .s-ended, .s-ready) { color: var(--ink-3); }
 .tkf-shape:is(.s-lost, .s-error) { color: var(--warning); }
 
 /* (Room for its pin, lit, which reaches past the rest.) */
@@ -37,11 +34,11 @@
 .tkf-stage.tall { height: 198px; grid-template-rows: 60px auto minmax(0, 1fr); }
 .tkf-at { display: block; width: 60px; height: 60px; transition: transform .5s cubic-bezier(.3, .7, .2, 1); }
 .tkf-line { min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; animation: tkf-in .35s ease-out; }
-.tkf-stage.tall:not(.answer) .tkf-at { transform: translate(calc(50cqw - 30px), 14px) scale(1.4); }
-.tkf-stage.tall:not(.answer) .tkf-line { grid-area: 2 / 1 / 3 / 3; margin-top: 36px; padding: 0 8px; text-align: center; }
-.tkf-stage.tall:not(.words) .tkf-at { transform: translate(calc(50cqw - 30px), 40px) scale(1.5); }
-.tkf-stage.tall:not(.words) .tkf-line { margin-top: 70px; }
-.tkf-stage.tall.answer .tkf-line { animation-delay: .15s; animation-fill-mode: backwards; } /* (once the shape has gone by) */
+.tkf-stage.tall:not(.answer) .tkf-at { transform: translate(calc(50cqw - 30px), 6px); }
+.tkf-stage.tall:not(.answer) .tkf-line { grid-area: 2 / 1 / 3 / 3; margin-top: 14px; padding: 0 8px; text-align: center; }
+.tkf-stage.tall:not(.words) .tkf-at { transform: translate(calc(50cqw - 30px), 42px); }
+.tkf-stage.tall:not(.words) .tkf-line { margin-top: 62px; }
+.tkf-stage.tall.answer .tkf-line { animation-delay: .15s; animation-fill-mode: backwards; } /* (once the wave has gone by) */
 @keyframes tkf-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .tkf-at, .tkf-shape { transition: none; } .tkf-line, .float-card .tkf-said { animation: none; } }
 

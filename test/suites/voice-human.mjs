@@ -554,7 +554,7 @@ try {
     await until(() => said(from).length >= 2, 15000, 100)
     ok(said(from).every((x) => x.sid === 7), 'the voice picked by hand goes on reading for whoever picked it', said(from))
     const s = await settings(p)
-    ok(await s.locator('.voice-row.on .voice-name').innerText() === 'Henry' && (await s.locator('.voice-list').first().locator('.voice-name').allInnerTexts()).join() === 'Zoey,Juniper,Maeve,Easton,Micah,Hugh,Henry', 'Settings: the best of the new ones, and the one picked', await s.locator('.voice-list').first().innerText())
+    ok(await s.locator('.voice-row.on .voice-name').innerText() === 'Henry' && (await s.locator('.voice-list').first().locator('.voice-name').allInnerTexts()).join() === 'Micah,Easton,Everly,Zoey,Maeve,Imogen,Henry', 'Settings: the best of the new ones, and the one picked', await s.locator('.voice-list').first().innerText())
     await s.scrollIntoViewIfNeeded()
     await shot(p, `${tag}voice-settings-both`)
     // One download removed, the other's voice stays picked.
@@ -584,13 +584,13 @@ try {
   {
     answer = 'Payments has finished the refund test and is waiting for you to say whether it can run the migration on staging before the release goes out tomorrow, and it would like to know by the end of the day, as the people who look after the database leave at five and won\'t be back until Monday morning. Billing is working through the export of last month\'s invoices, a file at a time, and has found eleven that don\'t add up, which it has put in a list for you to look at once you have a moment to spare for it. The docs site is done, the web agent has been quiet since yesterday, and nothing else needs you today.'
     is('swells', 1)
-    // How big its body is, 25 times a second; how loud what's playing is, 20 ms at a time.
+    // How tall its middle bar is, 25 times a second; how loud what's playing is, 20 ms at a time.
     const watch = () => {
       window.__sizes = []
       setInterval(() => {
-        const d = document.querySelector('.talk-card .tkf-stage .tkf-shape path:nth-of-type(3)')?.getAttribute('d')
-        const ends = [...(d || '').split('Z')[0].matchAll(/(-?[\d.]+) (-?[\d.]+)(?=C|$)/g)].map((m) => Math.hypot(m[1], m[2]))
-        if (ends.length > 20) window.__sizes.push([Date.now(), ends.reduce((a, x) => a + x, 0) / ends.length])
+        const d = document.querySelector('.talk-card .tkf-stage .tkf-shape path')?.getAttribute('d')
+        const tall = [...(d || '').matchAll(/v(-?[\d.]+)a/g)].map((m) => Number(m[1]))
+        if (tall.length > 8) window.__sizes.push([Date.now(), tall[tall.length >> 1]])
       }, 40)
       window.__real = []
       window.__starting = (s, at) => {
@@ -635,12 +635,12 @@ try {
     await until(async () => told?.state !== 'speaking', 20000, 50)
     const real_ = await p.evaluate(() => window.__real)
     const ended = Math.max(...real_.map((x) => x.from + x.loud.length * 20))
-    // (What it's drawn from rises in under a tenth of a second and falls in a quarter of one: so does this.)
+    // (What it's drawn from is the square root of the loudness, which rises in under a tenth of a second and falls in a quarter of one: so does this.)
     const loudAt = (t) => { for (const x of real_) { const i = Math.floor((t - x.from) / 20); if (i >= 0 && i < x.loud.length) return x.loud[i] } return 0 }
     const follows = (sizes, from, to) => {
       const a = [], b2 = []
       let l = 0
-      for (let t = from; t < to; t += 20) { const v = loudAt(t); l += (v - l) * (v > l ? 0.2 : 0.09); const s = sizes.findLast(([at]) => at <= t); if (s && t - s[0] < 120) { a.push(l); b2.push(s[1]) } }
+      for (let t = from; t < to; t += 20) { const v = Math.sqrt(loudAt(t)); l += (v - l) * (v > l ? 0.2 : 0.09); const s = sizes.findLast(([at]) => at <= t); if (s && t - s[0] < 120) { a.push(l); b2.push(s[1]) } }
       const mean = (x) => x.reduce((q, v) => q + v, 0) / x.length
       const ma = mean(a), mb = mean(b2)
       let ab = 0, aa = 0, bb = 0

@@ -10,6 +10,7 @@ import { fmtSize } from '../files/fsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
+import { standing } from '../../../shared/standing.js'
 import { useNeeds, agentNeeds, thingsNeed } from '../../needs.js'
 
 // The parts of Home's tiles: each tile's head (its icon, name, a count on the icon, and its menu),
@@ -353,7 +354,7 @@ export function WeekBody({ conf, onTurnOn }) {
 // How many are working and waiting, then which.
 export function AgentsBody({ fleet, onOpen }) {
   const list = (fleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
-  const working = list.filter((a) => a.status === 'working').length
+  const working = list.filter((a) => standing(a) === 'working').length
   const need = useNeeds()
   const waits = list.filter((a) => agentNeeds(a, need)).length
   if (!fleet) return <Loading />
@@ -364,7 +365,7 @@ export function AgentsBody({ fleet, onOpen }) {
       <ul className="ht-list ht-agents if-h2">
         {list.slice(0, 6).map((a, i) => (
           <li key={a.paneId} className={`ht-row${i >= 3 ? ' if-h3' : ''}`}>
-            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={a.status} size={7} /><span>{[a.project && a.project !== agentName(a) ? a.project : null, agentName(a)].filter(Boolean).join(' · ')}</span></button>
+            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={standing(a)} size={7} /><span>{[a.project && a.project !== agentName(a) ? a.project : null, agentName(a)].filter(Boolean).join(' · ')}</span></button>
           </li>
         ))}
       </ul>

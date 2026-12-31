@@ -11,10 +11,10 @@ import './talkface.css'
 // The Talk card, drawn: the same in Bridge AI's window (Talk.jsx TalkCard) and over other apps (MiniTalk.jsx). The
 // meetings card's sister (meetings/FloatCard.jsx), in its own parts and styles (meetings.css, the fc- ones), so the two
 // are one family side by side. A bar, the same open or closed, so the button under the pointer stays put: whether it's
-// listening, thinking or speaking, Mute, Minimize and X, which ends it. Under it the shape that moves with the sound
+// listening, thinking or speaking, Mute, Minimize and X, which ends it. Under it the wave that moves with the sound
 // (Shape.jsx), what you said and its answer, in a space that keeps its height, and what there is to press.
 //
-// Minimized, it's the bar alone, with the shape in it, for as long as this conversation goes on, and opens while you point
+// Minimized, it's the bar alone, with a small wave in it, for as long as this conversation goes on, and opens while you point
 // at it; unpinned, it's so for every one. What waits for you (a message about to be sent, Still talking?) shows under the
 // bar all the same.
 // v: what it shows (view.js). act(what, id): what was pressed (card.js press). The rest: where it is, and how it's dragged.
@@ -76,7 +76,7 @@ export default function TalkFace({ v, act, sound, up = false, phone = false, tal
       onMouseEnter={enter} onMouseLeave={out} onFocus={() => { enter(); onUse?.() }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !el.current?.matches(':hover')) out() }}
       {...drag} onPointerMove={(e) => { if (!over) enter(); onUse?.(); drag.onPointerMove?.(e) }}>
       <div className="fc-head talk-head">
-        <span className={`fc-dot tkf-dot${OFF.includes(v.state) ? ' off' : ''}${bad ? ' bad' : ''}${v.state === 'listening' ? ' live' : ''}`}>{open ? <span className="rec-dot" aria-hidden="true" /> : <Shape state={v.state} size={24} sound={sound} />}</span>
+        <span className={`fc-dot tkf-dot${OFF.includes(v.state) ? ' off' : ''}${bad ? ' bad' : ''}${v.state === 'listening' ? ' live' : ''}`}>{open ? <span className="rec-dot" aria-hidden="true" /> : <Shape state={v.state} size={24} span={5} tall={17} wide={2.5} gap={4.5} sound={sound} />}</span>
         <b className="fc-time tk-state" role="status">{v.label}</b>
         <span className="fc-title talk-title">{t('Chief of Staff')}</span>
         {more && <button type="button" className="fc-x fc-warn tkf-more" onClick={whole} aria-label={t('Something to read')} title={v.error ? v.line : v.notes[0]?.text || t('To answer aloud, it needs a natural voice')}><Icon name="alert" size={13} /></button>}
@@ -90,10 +90,10 @@ export default function TalkFace({ v, act, sound, up = false, phone = false, tal
       {v.sends.length > 0 && <Sends sends={v.sends} refused={v.refused} anyway={v.anyway} act={act} />}
       {open && (
         <div className="fc-more">
-          {/* As tall whatever's in it. The shape is in the middle of it while you talk, over your words as they come, and
-              goes aside for an answer. */}
+          {/* As tall whatever's in it. The wave is in the middle of it while you talk, over your words as they come, and
+              goes aside, shorter, for an answer. */}
           <div className={`tkf-stage${v.error && !words ? '' : ' tall'}${words ? ' words' : ''}${v.it ? ' answer' : ''}`}>
-            <span className="tkf-at"><Shape state={v.state} size={60} sound={sound} /></span>
+            <span className="tkf-at"><Shape state={v.state} size={60} span={v.it ? 11 : 27} tall={v.it ? 32 : words ? 40 : 54} sound={sound} /></span>
             <p key={v.it ? 'beside' : 'under'} className={`tkf-line tk-line talk-line${v.error ? ' error' : ''}`} role={v.error ? 'alert' : undefined}>{!asks && v.line}</p>
             {words && (
               <div key={v.it ? 'both' : 'you'} className={`fc-said tkf-said tk-said gc-fade${edge}`} ref={said} onScroll={(e) => { const x = e.currentTarget; low.current = x.scrollHeight - x.scrollTop - x.clientHeight < 24; faded() }} tabIndex={0} role="group" aria-label={t('What was said')}>

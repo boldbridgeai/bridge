@@ -34,6 +34,7 @@ import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.j
 import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
 import { parse, fold, has, inWhen, marks, sentence } from '../shared/findwords.js'
 import { SESSION_ID as ID } from '../shared/findclean.js'
+import { standing } from '../shared/standing.js'
 import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
 
 const HOME = os.homedir()
@@ -402,8 +403,8 @@ const done = (all) => { going--; if (all) deep--; next() }
 // chiefDir: the Chief of Staff's folder. fleet(): the agents as the sidebar has them. closed(): the
 // ones you closed (archive.js). describe(cwd): a worktree's { repo, branch } (worktrees.js). projectOf, nameOf(agent), canResume(kind), labelOf(kind).
 // hidden(): the sessions you took off History's list. sinceOf(agent): when it last had something from you
-// or started, in ms, for one with no log. botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
-export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [] }) {
+// or started, in ms, for one with no log. notSent(kind, id): messages of yours that never went in to a closed one (notsent.js). botRuns(): the sessions the bots answered other people in. cloud(q): cloud agents by what they said.
+export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameOf, canResume, labelOf, hidden = () => new Set(), sinceOf = () => 0, botRuns = () => new Set(), cloud = () => [], notSent = () => 0 }) {
   // (In the Chief of Staff's own folder: its threads.)
   const isChief = (cwd) => !!cwd && [chiefDir, real(chiefDir)].some((d) => inside(d, path.resolve(cwd)))
   // q: what's looked for (nothing: the latest threads). names: only what's known without reading a log
@@ -587,11 +588,12 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     const state = !open ? 'closed' : a.settled || a.snoozed || a.snoozedUntil ? 'settled' : 'open'
     const never = !open && !!t.closed && written({ kind: t.kind, sessionId: t.id, cwd: t.cwd }) === false
     const cant = open ? null : !t.id || !canResume(t.kind) ? 'kind' : !t.cwd ? 'folder' : null
+    const left = open || !t.id ? 0 : notSent(t.kind, t.id)
     return {
       kind: t.kind, kindLabel: a?.kindLabel || labelOf(t.kind), sessionId: t.id, paneId: a?.paneId || null, oldPaneId: t.closed?.oldPaneId || t.oldPaneId || null, archiveId: t.closed?.id || null,
-      state, status: a?.status || null, chief: !!a?.chief || isChief(t.cwd),
+      state, status: standing(a) || null, chief: !!a?.chief || isChief(t.cwd),
       name: name ? oneLine(name, 160) : null, named: !!t.name, first: t.first || null, workspace: t.space, project: t.project, branch: t.branch, cwd: tilde(t.cwd), fullCwd: t.cwd,
-      last: Math.round(last) || null, closedAt: t.closed?.closedAt || null, said: t.closed?.preview || null, why, ...(never ? { never: true } : {}), ...(cant ? { cant } : {}),
+      last: Math.round(last) || null, closedAt: t.closed?.closedAt || null, said: t.closed?.preview || null, why, ...(never ? { never: true } : {}), ...(cant ? { cant } : {}), ...(left ? { notSent: left } : {}),
     }
   }
   // Where it is, for a match there: the parts the words are in.

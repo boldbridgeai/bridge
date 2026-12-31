@@ -20,10 +20,12 @@ import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { makeChatLag } from './chatlag.js'
 import { startsNew, mayStartNew } from '../shared/newchat.js'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, codexThreads, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
-import { listSubagents, runningFor, forgetExcept } from './subagents.js'
+import { listSubagents, runningFor, onFor, lookedAt, forgetExcept } from './subagents.js'
+import { make as makeStill } from './still.js'
+import { standing } from '../shared/standing.js'
 import { ttyHandler } from './tty.js'
 import { attachHandler } from './attach.js'
 import { makeGuard } from './guard.js'
@@ -81,6 +83,7 @@ import * as routines from './routines.js'
 import * as cmdHistory from './cmdhistory.js'
 import * as ideas from './ideas.js'
 import * as queue from './queue.js'
+import * as notSent from './notsent.js'
 import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
@@ -764,6 +767,7 @@ app.use('/api/agents/:pane', async (req, res, next) => {
 // person's own send, nor one that names no thread of a Chief of Staff's.
 const byChief = (req) => !req.viaPage && typeof req.body?.thread === 'string' && !!req.body.thread
 const TALK_HOLDS = /^\/api\/(agents\/[^/]+\/(prompt|queue)|agents\/launch|chief\/delegate)$/
+const talkUnsent = (how) => (how === 'stopped' ? talk.stopped() : how === 'part' ? talk.notAll() : talk.unheard())
 const talkTold = new Map() // a Chief of Staff's pane -> when Bridge AI last told it something (tellChief)
 app.use(async (req, res, next) => {
   if (req.method !== 'POST' || !TALK_HOLDS.test(req.path)) return next()
@@ -779,12 +783,12 @@ app.use(async (req, res, next) => {
     const pane = /^\/api\/agents\/([^/]+)\/(prompt|queue)$/.exec(req.path)?.[1]
     const to = pane ? talkJs.nameOf(f.agents.find((a) => a.paneId === decodeURIComponent(pane))) : req.path === '/api/chief/delegate' ? `a ${String(b.role || 'new').slice(0, 24)} helper` : String(b.label || '').trim() || (b.newSpace ? `a new agent in ${String(b.newSpace).slice(0, 40)}` : 'a new agent')
     const gone = () => req.socket.destroyed
-    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
+    how = talk.halfHeard(mate.paneId, (id) => !!queue.held(mate.paneId, id)) ? 'part' : await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
     if (how === 'again') return
     // (Its command gave up waiting, as an agent's can: told what became of it as a message.)
-    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${how === 'stopped' ? talk.stopped() : talk.unheard()}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread, same: true }).catch(() => {})
+    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${talkUnsent(how)}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread, same: true }).catch(() => {})
   } catch { return next() }
-  if (how !== 'sent') return res.status(409).json({ error: how === 'stopped' ? talk.stopped() : talk.unheard(), code: how })
+  if (how !== 'sent') return res.status(409).json({ error: talkUnsent(how), code: how })
   next()
 })
 
@@ -1109,9 +1113,27 @@ const upSince = Date.now()
 // Its turn is over and the next word is yours: it ended by asking you something, or with an error, or
 // what's typed in its box was never sent. (Its log is read again only once it has changed.)
 function waitsOnYou(a) {
-  if (!a.cloud && drafting(a.paneId)) return true
+  return (!a.cloud && drafting(a.paneId)) || endsAsking(a)
+}
+function endsAsking(a) {
   const p = a.cloud ? cloud.previews()[a.paneId] : preview(a, { raw: true })
   return !!p && p.role === 'assistant' && (!!p.failed || asksYou(p.ends || p.said || p.text))
+}
+// Whether each one that has stopped is still at work, with what it started (still.js), looked at from
+// what it has running beside its conversation (subagents.js) and its subagents on other models.
+const still = makeStill({
+  on: onFor,
+  others: (a) => { const s = multiSubagent.summaryFor(a.paneId); return s ? Math.max(0, s.running - s.waiting) : 0 },
+  asks: endsAsking,
+})
+const runningOf = {
+  locate: (a) => locate(a.kind, a.sessionId, a.cwd), read: (id) => rt.read(id, 60), threads: codexThreads, keen: still.holds,
+  since: (a) => { const w = rt.whence?.(a.paneId); return w?.exact ? 0 : w?.startedAt || 0 },
+}
+async function lookRunning(agents) {
+  for (const a of agents) runningFor(a, runningOf)
+  await lookedAt(agents, runningOf)
+  still.decorate(agents)
 }
 const settled = makeSettled({
   days: () => settleDays(cfg),
@@ -1133,6 +1155,7 @@ const settled = makeSettled({
 })
 
 async function fleetView() {
+  const gen = fleetGen
   const f = await rt.fleet()
   seeSpaces(f)
   delete f.panes
@@ -1205,8 +1228,9 @@ async function fleetView() {
   for (const t of f.tabs || []) for (const p of t.panes || []) p.worktree = worktrees.describe(p.cwd)
   // What each one has running beside its conversation (its subagents), from what was last looked at,
   // merged with any cross-provider multi-model subagents (multisubagent.js).
+  if (!f.down) await lookRunning(f.agents)
   for (const a of f.agents) {
-    const nativeSub = runningFor(a, { locate: (x) => locate(x.kind, x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
+    const nativeSub = runningFor(a, runningOf)
     const crossSub = multiSubagent.summaryFor(a.paneId)
     if (nativeSub && crossSub) {
       a.subagents = {
@@ -1235,9 +1259,15 @@ async function fleetView() {
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
-  f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
-  f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
+  f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[standing(a)] ?? 9) - (rank[standing(b)] ?? 9) || b.seq - a.seq)
+  f.counts = f.agents.reduce((c, a) => ({ ...c, [standing(a)]: (c[standing(a)] || 0) + 1 }), {})
   f.queue = queue.all()
+  // Messages of yours that never went in, for a box that's here to have them back (notsent.js), and whose
+  // box each agent's would go back in, noted while it's here.
+  if (!f.down && gen === fleetGen) notSent.know(f.agents, f.queue, needsYou.nameOf)
+  for (const a of f.agents) { const n = notSent.countFor(a); if (n) a.notSent = n }
+  const toStart = notSent.count(notSent.START)
+  if (toStart) f.notSent = toStart
   // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
   f.talkSends = talk.sends()
   f.listening = listening.now()
@@ -2619,9 +2649,10 @@ app.post('/api/conductor/worktrees/add', cdWrap(async (req) => {
   return out
 }))
 
-// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more.
+// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more. (Not while
+// what it started still runs: it isn't finished, and you're told when it is.)
 app.post('/api/agents/:pane/focus', wrap(async (req) => {
-  await rt.sawAgent(req.params.pane)
+  if (!(await fleetView()).agents.find((a) => a.paneId === req.params.pane)?.still) await rt.sawAgent(req.params.pane)
   touched(req.params.pane)
   pushFleet()
   return { ok: true }
@@ -2887,7 +2918,9 @@ const talkSnap = (f, req) => {
 }
 // What you said: to the main Chief of Staff (started for it when it isn't running), with the
 // snapshot, marked said out loud through to when it goes in. before: what was said in this conversation
-// that it didn't hear (talkquick.js). { paneId, turn, at, queued, started }.
+// that it didn't hear (talkquick.js). joins: the turn that had only the first of it, as you'd stopped to think. Still
+// held for it, that one's words are changed to all of it; else all of it goes too, said to take that one's place.
+// { paneId, turn, at, queued, started }.
 app.post('/api/talk', wrap(async (req) => {
   talkPage(req)
   const words = String(req.body?.text || '').trim().slice(0, 4000)
@@ -2896,13 +2929,21 @@ app.post('/api/talk', wrap(async (req) => {
     if (!talkHere(req.body?.from)) throw talkMoved()
     const f = await fleetView()
     const mate = mainChief(f)
-    const text = talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before))
+    const part = req.body?.joins ? talk.turnOf(req.body.joins) : null
+    const joins = part && mate && part.pane === mate.paneId ? part : null
+    const compose = (how) => talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before), how)
     talk.open(String(req.body?.page || '').slice(0, 40))
-    const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
+    let instead = false
+    const r = await origin.asSpoken(async () => {
+      if (!mate) return chiefFor({ prompt: compose(), said: words })
+      if (joins?.item) { try { queue.edit(mate.paneId, joins.item, { text: compose({ instead: joins.instead }) }); instead = joins.instead; pushFleet(); return { queued: true, id: joins.item } } catch { /* it has just gone in */ } }
+      instead = !!joins
+      return promptPane(mate.paneId, compose({ instead }), words)
+    })
     const paneId = mate?.paneId || r.paneId
     if (isPhone(req)) counts.add('phone.messages')
     // (at: this computer's time, from which reports are said aloud: a phone's clock may differ.)
-    return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
+    return { ok: true, paneId, turn: talk.turn(paneId, words, { item: r.queued ? r.id : null, instead }), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
 // Talk is on one device at a time, the one it was started on last, and it's for this computer to say which (talk.js
@@ -2919,6 +2960,7 @@ function talkHere(from) {
 const talkMoved = () => Object.assign(new Error('You started talking somewhere else, so this wasn\'t sent on.'), { status: 410, code: 'taken' })
 // A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
 // opens, and let go of as it ends. What they can't answer the page sends on, by the route above.
+for (const kind of ['speech', 'whisper']) letGo.keepWhile(kind, () => !!talk.talking())
 const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
 app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talkPage(req)
@@ -2928,6 +2970,8 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talk.open()
   const n = talk.conversation(id, true, req.body?.first === true, { ago: req.body?.ago, page: pageOfTalk(req.body?.page) })
   hearNow()
+  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile, below.)
+  if (req.body?.first === true) speech.warmVoice(cfg).catch(() => {})
   saidNames().catch(() => {})
   const f = await fleetView()
   return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n, ...(talk.holds(id) ? {} : { taken: true }) }
@@ -2990,7 +3034,7 @@ app.delete('/api/talk/turn/:conv/:turn/:look', wrap((req) => { talkPage(req); ta
 app.post('/api/talk/times', wrap((req) => {
   talkPage(req)
   const n = (k) => Math.max(0, Math.min(600_000, Math.round(Number(req.body?.[k]) || 0)))
-  console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
+  console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text${n('again') ? `, and ${n('again')} hearing all of it again` : ''}), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
   return { ok: true }
 }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
@@ -3014,7 +3058,7 @@ app.get('/api/talk', wrap(async (req) => {
   const t = await chatOf(mate).catch(() => null)
   const msgs = t?.messages || []
   const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
-  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at })
+  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at, instead: turn.instead })
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))
@@ -3167,11 +3211,12 @@ async function launchHelper({ kind, cwd, own, label, space, prompt, access, dirs
   }
   // (A read-only one, a bot's answer, is started as it is: its folders were checked, and it isn't
   // work of yours to remember the folder for.)
-  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env, by: 'helper' })), session: f.session || '' }
+  // (term: which kind of terminal it's in, kept with it: a change of what runs agents since can't mislead it.)
+  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env, by: 'helper' })), session: f.session || '', term: rt.name }
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const out = await launchAgent({ kind, cwd, label, by: 'helper', workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(env ? { env } : {}) })
   pushFleet()
-  return { ...out, session: f.session || '' }
+  return { ...out, session: f.session || '', term: rt.name }
 }
 // What a helper said last: its last reply in its conversation, or for an agent whose conversations
 // Bridge AI can't read, the end of its screen.
@@ -3400,6 +3445,35 @@ function ifWent(a, item) {
 const movedOn = () => Object.assign(new Error('What the agent shows, or your message, has changed. Look again before you send it.'), { status: 409, code: 'changed' })
 const cardFor = async (a) => atQuestion(a) && !!inChat(parseScreen(await askRead(rt, a.paneId, { fresh: true })))
 const maySendAnyway = async (a) => !!a && !a.gone && !a.reopening && !a.cantReopen && a.status !== 'working' && !signedOut.of(a.paneId) && !queue.handedIn(a.paneId) && !(await cardFor(a))
+// Held for an agent that was closed before they could go in: kept to go back in a message box (notsent.js),
+// and said, unless you were told as you closed it.
+const toldAsClosed = new Set() // panes
+const toldFor = (panes) => { const held = queue.all(); for (const p of panes) if (held[p]?.length) toldAsClosed.add(p) }
+// (One that was being typed in, or left in its box, as it closed: not one its own log has, which went in.)
+const inSince = (x) => x.typed || x.maybe || x.put?.at || (x.handed ? Date.parse(x.since) : 0)
+queue.onLetGo((pane, items) => {
+  const x = notSent.keep(pane, items, (id) => archive.all().find((c) => c.oldPaneId === id), (a, it) => !!inSince(it) && inLog(a, it, inSince(it)))
+  if (toldAsClosed.delete(pane) || !x) return
+  const one = x.n === 1, name = x.name || 'an agent'
+  const where = x.box === notSent.START ? `It can't be opened again, so ${one ? 'the message is' : 'they are'} in the box where you start an agent.`
+    : x.box === 'chief' ? `Start it again: ${one ? 'the message is' : 'they are'} in its message box.` : `Open it again from History: ${one ? 'the message is' : 'they are'} in its message box.`
+  const how = !x.maybe ? 'It was closed first.' : one ? 'It was closed as this was going in, so it may have had it.' : 'It was closed as one of them was going in, so it may have had that one.'
+  notify.send({ kind: 'not-sent', title: one ? `A message to ${name} ${x.maybe ? 'may not have been' : "wasn't"} sent` : `${x.n} messages to ${name} weren't sent`, body: `${how} ${where}`, url: '/', tag: `not-sent-${items[0].id}`, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }).catch(() => {})
+})
+// pane: the agent whose message box asks for its own (none: the box a new one is started from). by: the
+// page asking. got: those it has in the box now. (Bridge AI's page alone, here, on a phone or on another of
+// your computers: whereFrom.)
+app.post('/api/not-sent', wrap(async (req) => {
+  if (!whereFrom(req, { page: true })) throw Object.assign(new Error('Those go back in a message box, in Bridge AI itself.'), { status: 403 })
+  if (Array.isArray(req.body?.got)) { notSent.got(req.body.got.map(String)); pushFleet(); return { ok: true } }
+  const pane = req.body?.pane ? String(req.body.pane) : null
+  const a = pane ? (await fleetView()).agents.find((x) => x.paneId === pane) : null
+  if (pane && !a) return { list: [] }
+  const list = notSent.take(a, String(req.body?.by || '').slice(0, 80))
+  // (To a Chief of Staff's box: words in one that aren't known to be yours stay known as that.)
+  if (a?.chief) for (const x of list) for (const w of x.others || []) agentMemory.givenBack(pane, w)
+  return { list: list.map(({ id, text, name, asks, maybe }) => ({ id, text, name, ...(asks === false ? { screen: false } : {}), ...(maybe ? { maybe } : {}) })) }
+}))
 app.get('/api/agents/:pane/queue/anyway', wrap(async (req) => ({ offer: !!personOf(req, { look: true }) && await maySendAnyway(await findAgent(req.params.pane).catch(() => null)) })))
 app.post('/api/agents/:pane/queue/:id/anyway', wrap(async (req) => {
   const { pane, id } = req.params
@@ -3644,6 +3718,7 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   const closed = await archiveWhere(match).catch(() => [])
   await rt.closeTab(req.params.tab)
+  if (req.body?.told === true) toldFor(gone)
   multiSubagent.closed(gone).catch(() => {}) // (its subagents stopped, their copies gone)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
@@ -3720,8 +3795,10 @@ app.post('/api/workspaces', wrap(async (req) => {
 app.post('/api/workspaces/:ws/close', wrap(async (req) => {
   const match = (a) => a.workspaceId === req.params.ws
   const trees = await treesWhere(match)
+  const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   const closed = await archiveWhere(match).catch(() => [])
   await rt.closeWorkspace(req.params.ws)
+  if (req.body?.told === true) toldFor(gone)
   pushFleet()
   return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
@@ -3759,7 +3836,7 @@ const finder = makeFinder({
   fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
   projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
   botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
-  hidden: archive.hidden, sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
+  hidden: archive.hidden, notSent: (kind, id) => notSent.count(notSent.threadBox(kind, id)), sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
 })
 app.get('/api/find', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store')
@@ -3804,6 +3881,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   // (Closed a moment ago, and open again, Undo say: what was still held for it is its own.)
   const was = archive.all().find((x) => x.sessionId === sessionId)?.oldPaneId
   if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId, { over: fresh && saidTo(was) })
+  if (fresh && out?.paneId) notSent.follow(notSent.threadBox(kind, sessionId), out.paneId)
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -4445,7 +4523,6 @@ function wakeFleet() {
 }
 rt.onActivity?.(wakeFleet)
 queue.onAdd(wakeFleet)
-queue.onLost((texts) => notify.closedWith(texts, cfg))
 // Left in its agent's box as a question came up (promptsafe.js HandedOver): kept first in its line, its Chat says so,
 // and your devices, as it may be a bot's or a routine's. What a program wrote, or typed there before a line of
 // yours, goes with your next Enter there, so it's noted as its.
@@ -4485,7 +4562,7 @@ async function lookAtFleet() {
       // window had it gone until the next look.)
       else if (queue.changes() !== held) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.still, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.notSent, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered, f.notSent])
         lastFleet = f
         sayWaits(f)
         insights.observe(f.agents)
@@ -4513,7 +4590,7 @@ async function lookAtFleet() {
     } catch { /* runtime briefly unavailable */ }
     if (!nudging) nudge() // (with no page open, the desktop app's icon is told here)
   }
-  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
+  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working' || a.still)
   fleetSlow = !quick
   fleetTimer = setTimeout(pollFleet, quick ? 1500 : power.every(15_000))
 }
@@ -4595,7 +4672,18 @@ startCatalogRefresh({ enabled: () => cfg.updates?.check !== false })
 // Nobody watching: still note now and then what each agent is doing, for Insights.
 // And a helper's report that waits for a chief of staff to be running goes as soon as one is.
 // (Every 90 s on battery: power.js.)
-power.repeat(() => { if (!(clients.size || queue.size() || notify.active() || delegate.watching())) { rt.fleet().then((f) => { if (!f.down) { insights.observe(f.agents); runs.observe(f.agents); routines.observe(f.agents, { said: routineSaid }) } }, () => {}); delegate.flush().catch(() => {}) } }, 30 * 1000, { unref: false })
+power.repeat(() => {
+  if (clients.size || queue.size() || notify.active() || delegate.watching()) return
+  rt.fleet().then(async (f) => {
+    if (f.down) return
+    insights.observe(f.agents)
+    for (const a of f.agents) a.caps = caps(a.kind)
+    await lookRunning(f.agents)
+    runs.observe(f.agents)
+    routines.observe(f.agents, { said: routineSaid })
+  }).catch(() => {})
+  delegate.flush().catch(() => {})
+}, 30 * 1000, { unref: false })
 // The screen tools' files of agents that have gone (screentools.js), a minute after starting and
 // every ten minutes after: built-in agents only (herdr's have none).
 const pruneTools = () => {
@@ -5294,7 +5382,14 @@ const meetItems = makeMeetItems({
   fleet: () => fleetView(),
   handTo: (paneId, text) => handTo(paneId, text),
   unqueue: (paneId, id) => { try { queue.remove(paneId, id); pushFleet(); return true } catch { return false } },
-  closePane: (paneId) => closePane(paneId),
+  // (A helper of its own, by the pane it was found in just now.)
+  closePane: async (paneId) => {
+    const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
+    if (!a?.tabId) return
+    await archiveWhere((x) => x.tabId === a.tabId).catch(() => {})
+    await rt.closeTab(a.tabId)
+    pushFleet()
+  },
   link: async (thread, paneId) => { const r = threads.link(thread, paneId, await fleetView()); if (r) pushFleet(); return r },
   projects: () => projects.list(),
   resolveDir: (p) => places.resolveDir(p),
@@ -7217,8 +7312,8 @@ app.get('/api/brief', wrap(async (req) => {
     // Home's Agents tile.
     const mine = f.agents.filter((a) => !a.chief)
     const needs = mine.filter((a) => a.status === 'blocked')
-    const done = mine.filter((a) => a.status === 'done')
-    const working = mine.filter((a) => a.status === 'working')
+    const done = mine.filter((a) => standing(a) === 'done')
+    const working = mine.filter((a) => standing(a) === 'working')
     // With more than one herdr session running: which one this is, and who waits in the others.
     const others = rt.name === 'herdr' ? await herdrSessions.list({ needs: true }).then((r) => r.sessions.filter((x) => x.running && !x.current), () => []) : []
     const where = others.length && f.session ? `In ${f.session}: ` : ''
@@ -7508,7 +7603,7 @@ app.get('/api/machines/waits', (req, res) => {
 // asks the next one in the same wait, one cleared). Home's list, kept a few seconds, is read again too.
 function sayWaits(f = null) {
   if (f) {
-    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, a.status, a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
+    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, standing(a), a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
     if (key === waitsSaid.key) return
     waitsSaid.key = key
   }
@@ -10340,7 +10435,7 @@ const outside = makeOutside({ apply: (it) => mcpTools.apply(it) })
 const mcpTools = makeMcpTools({
   on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, filemap, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
   agents: async () => ((await fleetView().catch(() => null))?.agents || []).filter((a) => a.paneId && !a.shellTab && a.kind !== 'shell' && !a.cloud)
-    .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: a.status, folder: a.cwd ? path.basename(a.cwd) : null })),
+    .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: standing(a), folder: a.cwd ? path.basename(a.cwd) : null })),
   // As a message from the app is: typed in now, or held until the agent is free.
   deliver: (pane, text) => onPane(pane, async () => {
     const agent = await findAgent(pane)
@@ -10446,12 +10541,31 @@ const botsOff = featureOff('bots')
 const doing = new AsyncLocalStorage()
 const botsGuard = (req, res, next) => botsOff(req, res, (e) => (e || req.method === 'GET' ? next(e) : doing.run(changedBy(req).by, next)))
 // An answering agent's tab, closed once its question is done (its conversation kept, as any closed one is).
-async function closePane(paneId) {
-  const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
-  if (!a?.tabId) return
-  await archiveWhere((x) => x.tabId === a.tabId).catch(() => {})
+// Only once it's sure it's still that agent's, looked at again just before: herdr gives a closed one's
+// number to the next agent, yours or another bot's, and numbers each of its sessions' from the start.
+// x: { paneId, session (its herdr session), term (which kind of terminal), sessionId (its conversation),
+// label (its tab's name) }. 'closed', 'gone' (it was closed already), 'other' (its number is another
+// agent's now), 'unseen' (it's in a herdr session or a kind of terminal that isn't in view) or 'unsure'
+// (it can't be told: left as it is). archived: kept among the closed agents.
+async function closePane(x, { archived = true } = {}) {
+  const theirs = async () => {
+    if (x.term && x.term !== rt.name) return 'unseen'
+    const f = await rt.fleet()
+    if (f.down || String(f.session || '') !== String(x.session || '')) return 'unseen'
+    const a = (f.agents || []).find((y) => y.paneId === x.paneId)
+    if (!a?.tabId) return 'gone'
+    // (A name cut at its end, from before its number was kept there, says nothing of which it is.)
+    const cut = (l) => String(l || '').endsWith('…')
+    const named = a.tab === x.label && !cut(x.label)
+    if (a.sessionId && x.sessionId) return a.sessionId === x.sessionId ? a : named ? 'unsure' : 'other'
+    return named ? a : a.workspace === BOT_RUNS && a.tab !== x.label && !cut(a.tab) ? 'other' : 'unsure'
+  }
+  let a = await theirs()
+  if (archived && a.tabId) { await archiveWhere((y) => y.tabId === a.tabId).catch(() => {}); a = await theirs() }
+  if (!a.tabId) return a
   await rt.closeTab(a.tabId)
   pushFleet()
+  return 'closed'
 }
 // A question that waits on you is a notification, as an agent's question is: which bot, who asked
 // and where, not what (it opens Needs You, where the question is). A run at its time limit says
@@ -10510,9 +10624,19 @@ async function helperNow(h) {
   try { p = preview(a) } catch { /* no transcript yet */ }
   return { status: a.status, asking: a.asking?.title ? String(a.asking.title).slice(0, 200) : a.status === 'blocked' ? 'its terminal' : null, doing: a.status === 'working' && p?.tool ? String(p.tool).slice(0, 200) : null }
 }
+// What's kept of a bot's terminals beside its record, forgotten with it (botforget.js): what went into
+// them (termchat.js) and where they closed (archive.js; closed: some of those by their own ids). And
+// what's there, to find a run from before the record said which terminal it was in (keptRuns).
+const forgetRuns = (runs, closed = []) => {
+  const left = []
+  try { termChat.forget(runs) } catch { left.push('terminals') }
+  try { archive.forget(runs, closed) } catch { left.push('closed agents') }
+  return left
+}
+const keptRuns = { sent: (is) => termChat.find(is), closed: () => archive.all() }
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, keepMemory: (bot, item, n) => keepBotMemory(item.text, { bot, of: botsStore.get(bot)?.name || null, item, n, copy: true }), told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),
@@ -10524,7 +10648,7 @@ const desk = makeFrontDesk({
 })
 // Each bot's proposed memory in Memory's To Keep too, kept there as Settings › Bots › Memory keeps it
 // (botmemory.js reviewAdapter, through agentmemory.js).
-agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner', may: (req) => !!personHere(req) })
+agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner', drop: async (b, id, from) => withUndo(await dropBotMemory(b, id, from)), may: (req) => !!personHere(req) })
 tidy = makeTidy({
   rt, fleet: fleetView, locate: (a) => locate(a.kind, a.sessionId, a.cwd),
   onPane, typeIn: (paneId, text, agent) => typeIn(rt, paneId, text, agent), draftIn,
@@ -10805,7 +10929,7 @@ makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => co
 app.get('/api/bots', botsGuard, wrapBot(async () => ({
   bots: await Promise.all(botsStore.list().map((b) => botView(b, { brief: true }))),
   // Bots deleted whose record is kept, to look at in Activity until its time runs out.
-  deleted: botsStore.deleted().filter((d) => desk.has(d.id)).map((d) => ({ ...d, cleared: desk.cleared(d.id) })),
+  deleted: botsStore.deleted().filter((d) => desk.has(d.id)).map((d) => ({ ...d, cleared: desk.cleared(d.id), ...(desk.older(d.id) ? { older: true } : {}) })),
   you: String(cfg.name || '').trim() || null,
 })))
 // A new bot, by its name. From a starting point (a template), the access it starts with is its own
@@ -11922,18 +12046,20 @@ app.get('/api/bots/:id/people', botsGuard, wrapBot(async (req) => ({ people: awa
 // Recently Deleted (trash.js), never a token: put back, one with connections of its own is paused, for
 // you to connect it again: with a connection of its own there still, empty, never on your shared one
 // instead (moving it there is a person's to do: /move).
-function botGone({ id, history, device, files }) {
+async function botGone({ id, history, device, files }) {
   const b = botsStore.get(id)
   if (b && files && (b.createdAt || null) !== (JSON.parse(files['bot.json']).createdAt || null)) return // (another one, with its id since)
   if (b) {
     desk.channel(id)?.forget()
-    desk.remove(id, { history, device })
+    desk.remove(id, { device })
     botsStore.remove(id)
   }
   // (Its own connections go with it; the shared ones stay, for the other bots.)
   for (const c of conns.list().filter((x) => x.bot === id)) { hubs.drop(c.id); conns.remove(c.id) }
   hubs.sync()
   pushFleet()
+  // (Not all of it deleted: it's among the deleted bots with its history, to delete again, and the page says so.)
+  if (b && history) await desk.forget(id, { device, why: 'Its activity history was deleted with the bot' }).catch(() => {})
 }
 // The connection it's on for each platform (its id and when it was made: an id may be given out again).
 const onNow = (id) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(id, p)]).filter(([, c]) => c).map(([p, c]) => [p, `${c.id} ${c.createdAt}`]))
@@ -11961,10 +12087,11 @@ app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id, { draft: true }) // (a draft: gone whole, there's nothing of it to keep)
   const history = req.query.history === '1'
   const gone = { id: b.id, history, device: deviceOfReq(req) }
-  if (b.draft) { botGone(gone); return { ok: true, record: null } }
+  if (b.draft) { await botGone(gone); return { ok: true, record: null } }
   const own = [...new Set(conns.list().filter((x) => x.bot === b.id).map((x) => x.platform))]
   const kept = await keepBot(b.name, { ...gone, own, on: onNow(b.id), files: botsStore.whole(b.id, { history: !history }) })
-  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id) })
+  const left = history && desk.has(b.id) && !desk.cleared(b.id)
+  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id), ...(left ? { historyLeft: true } : {}), ...(history && desk.older(b.id) ? { older: true } : {}) })
 }))
 // A deleted bot's activity history, deleted now: the record keeps only that it was.
 app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
@@ -11972,8 +12099,8 @@ app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
   if (!d || !desk.has(d.id)) throw Object.assign(new Error('No such deleted bot'), { status: 404 })
   // (Each person's running context, which waits with it in Recently Deleted, first: it can't come back.)
   for (const e of trash.waiting('bot')) if (e.data.id === d.id && e.data.files['people.json']) { const files = { ...e.data.files }; delete files['people.json']; trash.note(e.id, { files }) }
-  desk.forget(d.id, { device: deviceOfReq(req) })
-  return { ok: true }
+  const { older } = await desk.forget(d.id, { device: deviceOfReq(req) })
+  return { ok: true, ...(older ? { older: true } : {}) }
 }))
 // Activity: its conversations (narrowed by q, person, channel, from, to, outcome), whether its
 // record holds, and one conversation as a timeline; and its export. On your phone and your other
@@ -12160,7 +12287,7 @@ app.get('/api/bots/:id/bundle', botsGuard, (req, res) => {
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
 // What it remembers: every item, and yours to add, keep, edit and delete.
-app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id) } }))
+app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id).map((x) => (x.doubt ? { ...x, askedBy: desk.memory.whoAsked(b.id, x) } : x)) } }))
 // (Added by you, kept at once; by a program, or in a browser tab beside the app, it's proposed.)
 app.post('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
@@ -12177,18 +12304,48 @@ app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   if (req.body?.widen === true) { botsYours(req, 'let a bot use everywhere what it learned in one place'); desk.memory.widen(b.id, req.params.mid, from) }
   return req.body?.text !== undefined ? desk.memory.edit(b.id, req.params.mid, req.body.text, from) : desk.memory.list(b.id).find((x) => x.id === req.params.mid) || null
 }))
-// (One you kept is deleted by you; one only proposed, by anyone.)
+// (One you kept is deleted by you, and one that waits because someone asked to be forgotten; one only
+// proposed, by anyone.)
 app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
-  const all = desk.memory.list(b.id)
-  const item = all.find((x) => x.id === req.params.mid)
-  if (item?.state !== 'kept') { desk.memory.remove(b.id, req.params.mid, { device: deviceOfReq(req) }); return { ok: true } }
-  botsSaid(req, `delete what ${b.name} remembers`)
-  return withUndo({ ok: true, kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), device: deviceOfReq(req) }) })
+  const x = desk.memory.list(b.id).find((y) => y.id === req.params.mid)
+  if (x?.state === 'kept' || x?.doubt) botsSaid(req, `delete what ${b.name} remembers`)
+  return withUndo({ ok: true, ...(await dropBotMemory(b, req.params.mid, { device: deviceOfReq(req) })) })
 }))
-// (One kept: to Recently Deleted, and back in that bot's memory.)
+// Those waiting for you because someone asked to be forgotten, at once: each kept, or deleted as one is
+// above. Only the ones the page showed (ids), while they wait for no one but those it named (asked).
+app.post('/api/bots/:id/memory/settle', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  const { act, ids, asked } = req.body || {}
+  if (!['keep', 'delete'].includes(act) || !Array.isArray(ids) || !Array.isArray(asked)) throw Object.assign(new Error('Say which to keep or delete, and who asked'), { status: 400 })
+  botsSaid(req, `keep or delete what ${b.name} remembers`)
+  const from = { device: deviceOfReq(req) }
+  const done = [], kept = [], failed = []
+  for (const id of new Set(ids.map(String))) {
+    await new Promise((r) => { setImmediate(r) }) // (whatever else there is to do goes on between two)
+    const x = desk.memory.list(b.id).find((y) => y.id === id)
+    if (!x?.doubt?.every((p) => asked.includes(p))) continue
+    try {
+      const r = act === 'keep' ? void desk.memory.keep(b.id, id, from) : withUndo(await dropBotMemory(b, id, from))
+      if (r?.kept) kept.unshift(r) // (the last one first: put back in this order, each is where it was)
+      done.push(id)
+    } catch (e) { failed.push({ id, error: e.message }) }
+  }
+  if (!done.length) throw Object.assign(new Error(failed[0]?.error || 'None of those are waiting any more'), { status: failed.length ? 500 : 409 })
+  return { done, kept, failed }
+}))
+// One of what a bot remembers, deleted: one only proposed is gone, one you kept waits in Recently Deleted
+// (kept: its id there).
+async function dropBotMemory(b, id, from = {}) {
+  const all = desk.memory.list(b.id)
+  const item = all.find((x) => x.id === id)
+  if (item?.state !== 'kept') { desk.memory.remove(b.id, id, from); return {} }
+  return { kept: await keepBotMemory(item.text, { bot: b.id, of: b.name, item: { ...item }, n: all.indexOf(item), ...from }) }
+}
+// (One kept: to Recently Deleted, and back in that bot's memory. copy: what's left of one that goes from
+// there by itself, botforget.js.)
 const keepBotMemory = trash.records('botmemory', {
-  out: ({ bot, item, device }) => { if (botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
+  out: ({ bot, item, device, by, via, copy }) => { if (!copy && botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device, by, via }) },
   back: ({ bot, item, n }, e, dir, who = { by: 'Bridge AI' }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n, who); return { bot } },
   view: (e) => ({ of: e.data.of }),
 })
@@ -12302,6 +12459,7 @@ server.on('upgrade', onUpgrade)
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes. (Here, once every kind of thing kept there is known.)
 trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
+meetings.startApart()
 server.listen(cfg.port, cfg.host, () => {
   console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes

@@ -41,6 +41,11 @@ await part('words', async () => {
   ok(['Mm-hm.', 'Yeah.', 'Uh-huh', 'Okay.', 'Right, right.'].every(W.saysNod) && !['Yeah, but what about billing?', 'Stop.', 'Okay, tell payments to go on'].some(W.saysNod), 'a nod is only a nod')
   const yes = ['Yes.', 'The weather tomorrow is mostly dry. Yes, still here', 'Yes, still here', 'I\'m still talking', 'Ja, noch da', 'Sí, sigo aquí', 'Oui, toujours', 'はい', '是的', '还在']
   ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'He said yes to the offer', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
+  // Something for the Chief of Staff, and going on from it.
+  ok(W.handAfter('Restart the web agent.') > W.quietAfter('Restart the web agent.') + 300 && W.handAfter("What's blocked?") === W.quietAfter("What's blocked?"), 'what may only be the first half waits a moment more before the Chief of Staff has it; a whole question doesn\'t')
+  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?']]
+  const not = [['Restart the web agent.', 'What\'s blocked?'], ['Restart the web agent.', 'Stop.'], ['Restart the web agent.', 'No.']]
+  ok(on.every((x) => W.goesWith(...x)) && !not.some((x) => W.goesWith(...x)) && !W.goesWith('The refund test keeps failing.', "What's blocked?", true), 'what\'s said just after goes on from it; a stop doesn\'t, nor a whole question after something to do', [on.filter((x) => !W.goesWith(...x)), not.filter((x) => W.goesWith(...x))])
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
@@ -81,6 +86,25 @@ await part('hearing', async () => {
   const v = run(voice(1.5))
   ok(v.started > 1000 && v.started < 1200 && Math.abs(v.quietAt - 2500) < 80, 'a voice: heard within 200 ms, and its end within 80 ms', v)
   const cough = noise(0.3, 0.5).map((x, i) => x * Math.exp(-i / R / 0.08))
+  // The first words, said softly, or under what's being read: not yet a voice loud enough to start it.
+  const from = (parts, { gate = 0, before = null } = {}) => {
+    const h = H.makeHearing()
+    const x = Float32Array.from(parts.flatMap((p) => [...p]))
+    for (let i = 0; i + 320 <= x.length; i += 320) { const t = i / R; before?.(h, t); const r = h.push(x.subarray(i, i + 320), { gate }); if (r.started) return (h.at() - h.soFar().length) / R }
+    return null
+  }
+  const room = noise(1, 0.001)
+  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1)]
+  const f1 = from(soft)
+  ok(f1 != null && f1 >= 0.4 && f1 <= 1, 'the first words said softly: kept from the first of them, not from where they got louder', f1)
+  const f2 = from([room, noise(0.02, 0.6), noise(2, 0.001), voice(1)])
+  ok(f2 > 2.4 && f2 <= 3.02, 'a click two seconds before isn\'t the start of what\'s said', f2)
+  const f3 = from([room, voice(0.5, 0.017), voice(1)], { gate: 0.05 })
+  ok(f3 != null && f3 <= 1.02, 'over an answer, the first word under how loud the voice has to be: kept', f3)
+  const f4 = from([room, voice(1.5, 0.01), voice(1)], { gate: 0.05 })
+  ok(f4 > 1.9, 'what the microphone has left of the answer itself: not a part of it', f4)
+  const f5 = from(soft, { before: (() => { let was = false; return (h, t) => { if (t >= 1.8 && !was) { was = true; h.reset() } } })() })
+  ok(f5 >= 1.78, 'nor anything from before it was listening', f5)
   ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
 })
 
@@ -132,6 +156,17 @@ await part('one exchange a turn', async () => {
   ok(dropped.includes('a2') && (await all(l2.look)).at(-1).end, 'they went on talking: the answer to half of it is let go of', dropped)
   await until(() => asked.length === 3, 2000, 5)
   ok(asked[2] === "Hello. What's blocked?", 'and what it goes on from is asked with it', asked[2])
+  // A long one, and one that goes on from the turn before: heard in parts, then all of it at once.
+  const n1 = heard.length
+  await take('turn-4', { look: 1, at: 0, base: 0, from: 0, to: 6000 }, tone(0, 6000))
+  const part = await take('turn-5', { look: 1, at: 0, base: 0, from: 3000, to: 5000, ask: true, voice: null }, tone(0, 5000))
+  await sleep(40)
+  const whole = await take('turn-5', { look: 2, at: 5000, base: 0, from: 0, to: 9000, all: ['turn-4'] }, tone(5000, 4000))
+  const w = await all(whole.look)
+  ok(heard.slice(n1).join() === '6000,2000,15000' && w[0].text === "What's blocked?" && w[0].asking === null && w.at(-1).end, 'all of it heard at once: the turn it goes on from and this one, from their first word', [heard.slice(n1), w])
+  ok(!part.look.stale && !dropped.includes('a4'), 'beside the answer to the last part of it, which goes on', dropped)
+  const lost = await all((await take('turn-6', { look: 1, at: 0, base: 0, from: 0, to: 4000, all: ['turn-gone'] }, tone(0, 4000))).look)
+  ok(lost[0].text === '' && heard.length === n1 + 3, 'some of it isn\'t there any more: nothing, and the page goes by its parts', lost)
   // Bridge AI started again meanwhile: it has none of it, and says so; sent from the start, it goes on.
   const none = await take('turn-3', { look: 4, at: 5000, base: 0, from: 0, to: 9000 }, tone(5000, 4000))
   ok(none.missing && none.have === null, 'a turn it has nothing of: it asks for all of it', none)
@@ -289,24 +324,33 @@ await part('the card over other apps, its window', async () => {
   ok(again && told[0]?.type === 'unseen' && wins.at(-1).gone, 'its page crashed: gone, and the conversation is told', [again, told])
 })
 
-// The card's shape (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
+// The card's wave (src/voice/shape.js), its numbers: what's drawn is Shape.jsx's.
 await part('the shape', async () => {
   const S = await import('../../src/voice/shape.js')
-  const all = ['ready', 'listening', 'thinking', 'speaking', 'muted', 'paused']
-  const still = all.map((x) => { const f = S.shape(x).still(); return JSON.stringify([f.core, f.near, f.soft, f.cut, f.bar]) })
-  ok(new Set(still).size === all.length, 'with less motion, each state is a form of its own')
-  const wide = (f) => Math.max(...f.core.match(/-?[\d.]+/g).map(Number))
-  const run = (x, sound, secs) => { const out = []; for (let i = 0; i < secs * 60; i++) out.push(wide(x.step(1 / 60, sound))); return out }
+  const still = ['muted', 'listening', 'thinking', 'speaking', 'paused'].map((x) => S.shape(x).still().d)
+  ok(new Set(still).size === still.length, 'with less motion, each state is a form of its own')
+  const sum = (f) => f.bars.reduce((a, x) => a + x, 0)
+  // Each frame's bars: the most any one of them moved since the last, and how much of them there is.
+  const run = (x, sound, secs) => { const out = []; let was = null; for (let i = 0; i < secs * 60; i++) { const f = x.step(1 / 60, sound); out.push({ all: sum(f), most: was ? Math.max(...f.bars.map((v, n) => Math.abs(v - was[n]))) : 0, bars: f.bars }); was = f.bars } return out }
   for (const state of ['listening', 'speaking']) {
     const x = S.shape(state)
-    const quiet = run(x, 0, 1).at(-1), up = run(x, 1, 1), down = run(x, 0, 2)
-    const most = Math.max(...up.map((v, i) => Math.abs(v - (up[i - 1] ?? quiet))))
-    const half = (l, from, to) => l.findIndex((v) => Math.abs(v - to) < Math.abs(from - to) / 2)
-    ok(up.at(-1) > quiet + 4 && most < 3 && half(down, up.at(-1), quiet) > half(up, quiet, up.at(-1)) * 1.5, `${state}: it grows with the sound, never in a jump, and falls slower than it rises`, { quiet, loud: up.at(-1), most, rise: half(up, quiet, up.at(-1)), fall: half(down, up.at(-1), quiet) })
+    const quiet = run(x, 0, 1).at(-1).all, up = run(x, .6, 2), down = run(x, 0, 2.5)
+    ok(up.at(-1).all > quiet + 8 && Math.max(...up.map((f) => f.most)) < .35 && Math.max(...down.map((f) => f.most)) < .2 && Math.abs(down.at(-1).all - quiet) < .8, `${state}: it grows with the sound, no bar in a jump, and goes back to a line`, { quiet, loud: up.at(-1).all, most: Math.max(...up.map((f) => f.most)), after: down.at(-1).all })
   }
+  // A word, then quiet: where its bars are a moment later.
+  const word = (state, after) => { const x = S.shape(state); run(x, 0, 1); run(x, .8, .15); return run(x, 0, after).at(-1).bars }
+  const top = (b) => b.indexOf(Math.max(...b))
+  const [a, b] = [top(word('listening', .1)), top(word('listening', .8))]
+  ok(a > 20 && b < a - 6, 'your voice comes in on the right and goes left, as in dictation', [a, b])
+  const its = word('speaking', .4)
+  ok(its.every((v, n) => Math.abs(v - its[its.length - 1 - n]) < .001) && Math.max(...its) > .2, 'its own goes out from the middle, the same to both sides', its.map((v) => v.toFixed(2)).join(' '))
   const m = S.shape('speaking'); run(m, 1, 1); m.set('muted')
   const last = run(m, 1, 2)
-  ok(Math.max(...last.map((v, i) => Math.abs(v - (last[i - 1] ?? v)))) < 3 && m.rest(), 'from one state to the next with no jump, and then at rest: nothing more to draw')
+  ok(Math.max(...last.map((f) => f.most)) < .2 && m.rest() && !last.at(-1).all.toFixed(1).replace('0.0', ''), 'muted: it lies down with no jump, whatever is heard, and then at rest: nothing more to draw', last.at(-1).all)
+  // Aside for an answer: fewer bars, in the room there is.
+  const wide = (f) => { const x = [...f.d.matchAll(/M(-?[\d.]+) /g)].map((q) => Number(q[1])); return Math.max(...x) - Math.min(...x) }
+  const w = S.shape('speaking'); const before = wide(w.step(1 / 60, 0)); w.size(11, 32); run(w, .5, 2)
+  ok(before > 130 && wide(w.step(1 / 60, .5)) <= 57, 'beside an answer it takes no more than its place', [before, wide(w.step(1 / 60, .5))])
 })
 // Dragged, remembered, and clear of the meetings card.
 await part('the card over other apps, its place', async () => {
@@ -744,6 +788,88 @@ try {
     const it = asks().slice(n0).map((x) => x.said)
     ok(!!s1 && /What's blocked\? In the payments space|what's blocked\? in the payments space/i.test(it.at(-1)), 'on again just after a whole question: put together, and answered once', it)
     ok((await T.out()).filter((e) => e.on && e.at > c.from && e.at < c.to).length === 0, 'and nothing was said into the middle of it')
+    await T.close()
+  })
+
+  // Said in halves, or for long: the Chief of Staff has all of it, once, as it was said.
+  const told = (n) => chiefGot().slice(n).map((x) => x.text.slice(16).split('\n')[0])
+  await part('all of it, heard at once', async () => {
+    const T = await open({ name: 'all of it', sound: { sttMs: 150 } })
+    await T.tap(); await warm(); await sleep(400)
+    // (A part of a sentence comes out with other words in it.)
+    await T.set('parts', { cache: 'cash', ledger: 'letter' })
+    let c0 = chiefGot().length
+    const a = await T.say('restart the web agent [1200] and clear its cache')
+    await until(() => chiefGot()[c0], 9000, 50)
+    await sleep(1500)
+    ok(told(c0).join('|') === 'Restart the web agent and clear its cache.', 'a stop of 1.2 s after what could be all of it: one message, in the words of all of it heard at once', told(c0))
+    const s = (await T.p.evaluate(() => window.__talk.sent)).at(-1)
+    ok(s.at - a.to < 1900, `and it's there ${Math.round(s.at - a.to)} ms after the last word`)
+    ok(await T.you().then((x) => /its cache/.test(x)), 'the card has those words too', await T.you())
+    await T.hush(await T.now()); await sleep(1500)
+    // Longer than that, and the first of it is on its way already.
+    c0 = chiefGot().length
+    await T.say('write down the ledger [2300] for the finance team')
+    await until(() => told(c0).some((x) => /finance team/.test(x)), 12000, 50)
+    await sleep(1500)
+    const last = chiefGot().at(-1).text
+    ok(told(c0).length === 2 && told(c0)[1] === 'Write down the ledger for the finance team.' && /takes that one's place/.test(last), 'a stop of 2.3 s, the first half gone to it: all of it goes too, in its place', [told(c0), last.slice(0, 400)])
+    ok(!/finance team[\s\S]*they said "?write down/i.test(last), 'and not said to be something new')
+    await T.hush(await T.now()); await sleep(1500)
+    // A few words by themselves are heard as "yeah", or as nothing.
+    await T.set('parts', { 'on the staging database': 'Yeah.', 'have a look at the logs and': '' })
+    c0 = chiefGot().length
+    await T.say('stop the refund test [1150] on the staging database')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
+    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
+    c0 = chiefGot().length
+    await T.say('have a look at the logs and [1400] tell me what went wrong')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
+    ok(told(c0).join('|') === 'Have a look at the logs and tell me what went wrong.', 'a first half no words came of: neither lost nor left out', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
+    // More than twelve seconds with only short stops.
+    await T.set('parts', { ledger: 'letter', cache: 'cash' })
+    c0 = chiefGot().length
+    const long = 'ask the payments agent to go through every refund from last week [250] match each one to its invoice in the ledger [250] write down those where the amounts differ [250] and put them all in one sheet for the finance team [250] with the customer the date and the reason [250] and clear its cache'
+    await T.say(long)
+    await until(() => chiefGot()[c0], 30000, 50); await sleep(1200)
+    const want = `${long.replace(/ \[\d+\]/g, '').replace(/^a/, 'A')}.`
+    ok(told(c0).join('|') === want, 'eighteen seconds of it: every word, as heard at once', told(c0))
+    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 6, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
+    await T.set('parts', null)
+    const n = standIn.heard.filter((x) => x.all).length
+    await T.hush(await T.now()); await sleep(1500)
+    c0 = chiefGot().length
+    const b1 = await T.say('tell the payments agent to add a note')
+    await until(() => chiefGot()[c0], 9000, 50)
+    const s1 = (await T.p.evaluate(() => window.__talk.sent)).at(-1)
+    ok(standIn.heard.filter((x) => x.all).length === n && s1.at - b1.to < 1600, `one said in one go isn't, and it's there ${Math.round(s1.at - b1.to)} ms after the last word`)
+    await T.close()
+  })
+  await part('about to go to the Chief of Staff', async () => {
+    const T = await open({ name: 'about to go', quickOff: true, sound: { sttMs: 60 } })
+    const go = async () => { await T.tap(); await sleep(600); return chiefGot().length }
+    // "Stop", just before it goes.
+    let c0 = await go()
+    await T.say('restart the web agent [1080] stop')
+    await sleep(4500)
+    ok(chiefGot().length === c0 && T.voice.asked.includes('Stopped.') && await T.state() === 'listening', '"stop" just after it: it never goes, and it says so', [told(c0), T.voice.asked, await T.state()])
+    // Another thing altogether.
+    await T.say("restart the web agent [1080] what's blocked?")
+    await until(() => chiefGot().length >= c0 + 2, 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === "Restart the web agent.|What's blocked?", 'a whole question of its own just after: both go, each by itself', told(c0))
+    await T.hush(await T.now()); await sleep(1200)
+    // "Thanks": it goes, and the conversation ends.
+    c0 = chiefGot().length
+    await T.say('restart the docs agent [1080] thanks')
+    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', told(c0))
+    // End, pressed.
+    c0 = await go()
+    const x = await T.say('restart the billing agent')
+    await until(async () => await T.now() > x.to + 1100, 6000, 10)
+    await T.p.getByRole('button', { name: 'End', exact: true }).first().click()
+    ok(!!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the billing agent.', 'End pressed just after: it goes all the same', told(c0))
     await T.close()
   })
 
@@ -1405,6 +1531,38 @@ try {
     ok(still === 'talk' && !!heard, 'the answer is read aloud', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), (await kit.api('/fleet')).listening])
     await T.hush(); await T.close()
   })
+  // The same, heard of only once the conversation here has begun, as on a slow connection: what the computer tells this
+  // page is held till then.
+  await part('another window just gone, heard of late', async () => {
+    quick()
+    const T = await open({ name: 'heard of late', also: (ctx) => ctx.addInitScript(() => {
+      const Real = window.EventSource
+      const kept = []
+      window.__late = false
+      window.__caughtUp = () => { window.__late = false; for (const go of kept.splice(0)) go(); return true }
+      window.EventSource = class extends Real {
+        set onmessage(fn) { super.onmessage = fn && ((e) => { const go = () => fn.call(this, e); if (window.__late) kept.push(go); else go() }) }
+        get onmessage() { return super.onmessage }
+        addEventListener(what, fn, ...more) { super.addEventListener(what, what === 'open' || what === 'error' ? fn : (e) => { const go = () => fn.call(this, e); if (window.__late) kept.push(go); else go() }, ...more) }
+      }
+    }) })
+    await T.tap(); await warm(); await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
+    await T.p.evaluate(() => { window.__late = true })
+    const P = await open({ name: 'another window, heard of late' })
+    const box = await P.talk.boundingBox()
+    await P.p.mouse.move(box.x + 20, box.y + 10); await P.p.mouse.down()
+    await until(async () => (await kit.api('/fleet')).listening === 'talk', 8000, 50)
+    await P.p.context().setOffline(true); await P.p.context().close()
+    await T.tap(); await sleep(400)
+    await T.p.evaluate(() => window.__caughtUp())
+    await sleep(200)
+    const still = (await kit.api('/fleet')).listening
+    const n = T.voice.asked.length
+    const a = await T.say('how is everything going?')
+    const heard = await T.sound(true, a.to, 5000)
+    ok(still === 'talk' && !!heard, 'heard of after the conversation began: the answer is read aloud all the same', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), await T.p.locator('.talk-card').innerText().catch(() => '')])
+    await T.hush(); await T.close()
+  })
   // One question asked meanwhile is answered on the card only, which says why. (Not that you're dictating.)
   await part('one question, another microphone counted', async () => {
     const one = (ctx) => ctx.route('**/api/config', async (r) => { try { const x = await r.fetch(); const j = await x.json(); await r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) } catch { /* its page has gone */ } })
@@ -1561,11 +1719,11 @@ try {
     const away = () => T.p.mouse.move(900, 400)
     const mics = () => T.p.evaluate(() => window.__talk.micsOn())
     // How often the shape is drawn, in a moment.
-    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(Math.round(n / 3)) }, x) }), ms)
+    const drawn = (ms = 600) => T.p.evaluate((x) => new Promise((done) => { let n = 0; const o = new MutationObserver((l) => { n += l.filter((m) => m.attributeName === 'd').length }); o.observe(document.querySelector('.talk-card .tkf-shape svg'), { subtree: true, attributes: true, attributeFilter: ['d'] }); setTimeout(() => { o.disconnect(); done(n) }, x) }), ms)
     ok(await T.tap(), 'a conversation, open')
     const at = await box()
     ok(at.width === 300 && Math.round(1440 - at.x - at.width) === 16, 'at the top right, as wide as the meetings card', at)
-    ok(await drawn() > 10, 'listening: its shape moves', await drawn())
+    ok(await drawn() > 10, 'listening: its wave moves', await drawn())
     const less = await T.p.evaluate(() => { const c = document.querySelector('.talk-card'); return { controls: [...c.querySelectorAll('button')].filter((x) => !x.getAttribute('aria-label') && !x.innerText.trim()).length, hidden: c.querySelector('.tkf-shape').getAttribute('aria-hidden'), live: c.querySelector('.tk-state').getAttribute('role') } })
     ok(!less.controls && less.hidden === 'true' && less.live === 'status', 'to a screen reader: every button has a name, and the state is said as it changes', less)
     await press('Minimize'); await sleep(200)

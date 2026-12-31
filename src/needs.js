@@ -3,6 +3,7 @@
 // as needing you (the chip, the sidebar, Devices, the board, the Agent Map), so no two disagree.
 import { useSyncExternalStore } from 'react'
 import { needsOf, needing, HERE } from '../shared/focus.js'
+import { standing } from '../shared/standing.js'
 import { machineId } from './api.js'
 import { t } from './i18n/index.js'
 
@@ -35,7 +36,7 @@ export function agentNeeds(a, c, machine = machineId) {
   return !!a && ((a.status === 'blocked' && !c.quiet.has(at)) || (a.status !== 'working' && c.failed.has(at)))
 }
 // Its state as a list groups and counts it: what needs you together, and a wait gone quiet as idle.
-export const stateOf = (a, c, machine = machineId) => (agentNeeds(a, c, machine) ? 'blocked' : a.status === 'working' || a.status === 'done' ? a.status : 'idle')
+export const stateOf = (a, c, machine = machineId) => (agentNeeds(a, c, machine) ? 'blocked' : ['working', 'done'].includes(standing(a)) ? standing(a) : 'idle')
 export const agentFailed = (a, c, machine = machineId) => agentNeeds(a, c, machine) && a.status !== 'blocked'
 
 export const needWords = (n) => (n === 1 ? t('{n} needs you', { n }) : t('{n} need you', { n }))

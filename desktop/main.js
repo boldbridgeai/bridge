@@ -1734,6 +1734,8 @@ function notifyWeek(x) {
 // agent, at its question.
 const seen = new Map() // paneId -> { status, seq } last seen
 const live = new Map() // paneId -> Notification (kept so macOS doesn't drop the click handler)
+// (As shared/standing.js has it: at work until what it started is over too, though its own turn is.)
+const standing = (a) => (a.still && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status)
 async function notifyFor(a) {
   const label = a.chief ? 'Chief of Staff' : await rootImport(path.join('shared', 'agentname.js')).then((m) => m.agentName(a), () => a.title || a.tab || a.kindLabel || 'Agent')
   const blocked = a.status === 'blocked'
@@ -1743,7 +1745,7 @@ async function notifyFor(a) {
   const n = new Notification({
     title: blocked ? (q?.text ? `${label} needs you` : 'Needs You') : 'Finished',
     subtitle: `${a.workspace}${a.tab && a.tab !== label ? ` › ${a.tab}` : ''}`,
-    body: q?.text || label,
+    body: q?.text || (a.runsOn ? `${label} · ${a.runsOn} command${a.runsOn === 1 ? '' : 's'} still running` : label),
     silent: !blocked || quiet,
   })
   n.on('click', () => {
@@ -1776,12 +1778,13 @@ function onFleet(f) {
     const before = seen.get(a.paneId)
     // A change to "needs you" or "finished", or a new agent that shows up already there. The
     // state counter catches quick tasks that start and finish between two updates.
-    const changed = before ? before.status !== a.status || before.seq !== a.seq : primed
-    if (changed && (a.status === 'blocked' || a.status === 'done') && !a.muted) {
+    const status = standing(a)
+    const changed = before ? before.status !== status || before.seq !== a.seq : primed
+    if (changed && (status === 'blocked' || status === 'done') && !a.muted) {
       // Skip it if you're already looking at Bridge AI.
       if (!(win && win.isFocused() && win.isVisible())) notifyFor(a).catch(() => {})
     }
-    seen.set(a.paneId, { status: a.status, seq: a.seq })
+    seen.set(a.paneId, { status, seq: a.seq })
   }
   primed = true
 }

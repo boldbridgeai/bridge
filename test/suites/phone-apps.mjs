@@ -126,8 +126,10 @@ try {
     'Android: shared with no computer paired opens the phone\'s own tools with it, when the app has them (else the start screen says it waits)', came)
   ok(/if \(tools\) box\.addView\(Button\(this\)\.apply \{ text = "Open in Tools"; setOnClickListener \{ openBundled\(TOOLS\) \} \}, wide\)/.test(main) && /TOOLS -> if \(hasBundled\(TOOLS\)\) openBundled\(TOOLS\)/.test(handler),
     'the start screen and the phone page can open them in Tools', null)
-  ok(/location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\} && location\.pathname\.startsWith\('\/assets\/\$TOOLS\/'\)\) \{ const shared = \$\{SharedFiles\.json\(this\)\}; window\.bridgeAndroid = \{ home: \(\) => post\('home'\), recording, shared: \(\) => JSON\.stringify\(shared\), sharedDone: /.test(js),
+  ok(/location\.origin !== \$\{JSONObject\.quote\(own \?: ""\)\} && location\.pathname\.startsWith\('\/assets\/\$TOOLS\/'\)\) \{ const shared = \$\{SharedFiles\.json\(this\)\}; window\.bridgeAndroid = \{ home: \(\) => post\('home'\), recording, computer: \(\) => \$\{JSONObject\.quote\(paired\(\)\)\}, shared: \(\) => JSON\.stringify\(shared\), sharedDone: /.test(js),
     'the bundled tools page alone (not the demo, not Cloud agents) gets the batch, and a way to say it\'s gone', null)
+  ok(/private fun paired\(\): String \{\s+val at = relay \?: return "null"/.test(main) && /return JSONObject\(\)\.put\("name", /.test(main.slice(main.indexOf('private fun paired()'), main.indexOf('private var computers'))),
+    'and it alone hears whether a computer is paired, by its name alone (its Tools shortcut opens it either way), never its address', null)
   ok(/isAppOwn\(request\.url\) && \(request\.url\.path \?: ""\)\.startsWith\("\/_relay\/shared\/"\) ->\s+if \(lastBundled == TOOLS && \(request\.method == null \|\| request\.method == "GET"\)\) SharedFiles\.serve\(/.test(main) && /private fun isAppOwn\(url: Uri\) = url\.scheme == "https" && \(url\.host == BUNDLED_HOST \|\| url\.host\?\.endsWith\("\.\$BUNDLED_HOST"\) == true\)/.test(main),
     'their files come from the app on its own addresses (never the web), only while the tools show', null)
   const bundledAt = handler.slice(handler.indexOf('if (origin == BUNDLED_ORIGIN'), handler.indexOf('if (origin == null || origin != relay) return'))
@@ -141,8 +143,9 @@ try {
   const take = wvc.slice(wvc.indexOf('func takeShared(_ id: String?)'), wvc.indexOf('// ---------- the computers ----------'))
   ok(/if relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}\s+guard !showingBundled, pageReady/.test(take) && /if shared\.take\(nil\), relay == nil, BundledUI\.has\("tools"\) \{ return openBundled\("tools"\) \}/.test(wvc),
     'iPhone: shared with no computer paired opens the phone\'s own tools with it, when the app has them (as it opens, or while it\'s open)', take)
-  ok(/let given = name == "tools" \? ", shared: \\\(shared\.json\(\)\)" : ""/.test(wvc) && /if name == "tools", url\.path\.hasPrefix\("\/_relay\/shared\/"\)/.test(bui) && /bundled\.shared = \{ \[weak self\] path, range in self\?\.bundledName == "tools" \? self\?\.shared\.serve\(path, range: range\) : nil \}/.test(wvc),
+  ok(/let given = name == "tools" \? ", computer: \\\(Self\.js\(paired\(\)\)\), shared: \\\(shared\.json\(\)\)" : ""/.test(wvc) && /if name == "tools", url\.path\.hasPrefix\("\/_relay\/shared\/"\)/.test(bui) && /bundled\.shared = \{ \[weak self\] path, range in self\?\.bundledName == "tools" \? self\?\.shared\.serve\(path, range: range\) : nil \}/.test(wvc),
     'iPhone: only the tools page gets the batch, and its files, only while it shows', null)
+  ok(/private func paired\(\) -> \[String: Any\]\? \{\s+guard let relay else \{ return nil \}\s+return \["name": [^\n]*\]\s+\}/.test(wvc), 'iPhone: and whether a computer is paired, by its name alone', null)
   ok(/let toolsSaid = type == "shared-done" && bundledName == "tools" && origin\.protocol == BundledUI\.scheme && origin\.host == "tools"/.test(wvc) && /if showingBundled && type != "home" && type != "log" && !toolsSaid \{ return \}/.test(wvc) && wvc.indexOf('let toolsSaid') > wvc.indexOf('let page = message.frameInfo.isMainFrame'),
     'iPhone: and only it, from its main frame, says it\'s gone; the demo and Cloud agents still only go back to the start', null)
 
