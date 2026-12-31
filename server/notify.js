@@ -16,7 +16,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { askRead } from './askread.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
-import { parseScreen, markOf, lets, leftOut, turnsDown } from '../src/components/questionParse.js'
+import { parseScreen, markOf, steady, lets, leftOut, turnsDown } from '../src/components/questionParse.js'
 import { shown, hasUnseen } from '../shared/unseen.js'
 
 const channels = new Set()
@@ -125,7 +125,7 @@ export function question(ansi) {
   const own = agy ? (whole ? cmd.join('\n') : null) : q.shows?.all && ask.length <= ASK && within(q.shows.text, WHOLE) ? q.shows.text : null
   const may = lets(q)
   const about = agy ? (q.terminal ? 'Open in Terminal to answer' : whole ? cmd.join('\n') : `…${cmd.join('\n').slice(-200)}\n${MORE}`)
-    : may ? (own && within(own, BRIEF) ? own : [clip(firstOf(q.shows), 100), MORE].filter(Boolean).join('\n'))
+    : may ? (own && within(own, BRIEF) ? own : [q.shows?.bare ? '' : clip(firstOf(q.shows), 100), MORE].filter(Boolean).join('\n'))
       : clip(firstOf(q.shows) || lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0] || '', 100)
   const text = shown([clip(ask, ASK), about].filter(Boolean).join('\n'))
   let simple = null
@@ -145,8 +145,9 @@ export function question(ansi) {
       simple = picks?.map(([o, title]) => ({ ...(q.arrows ? { n: `@${o.i}`, steps: arrowSteps(q, o) } : { n: o.n }), title: shown(title), ...(isNo(title) ? { no: true } : {}) })) || null
     }
   }
-  // (All of it, what it's about included: two commands or two edits that end alike are two questions.)
-  const id = crypto.createHash('sha256').update(markOf(q)).digest('base64url').slice(0, 22)
+  // (All of it, what it's about included: two commands or two edits that end alike are two questions.
+  // The same at each look, however its agent has drawn it since: steady.)
+  const id = crypto.createHash('sha256').update(steady(markOf(q), q, may && !own)).digest('base64url').slice(0, 22)
   // permission: it asks to go ahead. whole: all of what it's about; without it, a permission has only
   // its No from here. brief: it shows whole in a notification too. may: its Yes needs all of it shown.
   const first = simple?.[0]?.title || ''
@@ -235,6 +236,7 @@ export async function answer(t, ctx = {}) {
 // One at a time for each agent: it may ask its next question the moment this one's answered, in the
 // same wait, so an answer from another device at that moment is checked against what's up by then.
 const turns = new Map() // paneId -> the answer being typed
+const REDRAW_MS = 250
 export function pick(paneId, o, { all = false } = {}) {
   const p = (turns.get(paneId) || Promise.resolve()).then(() => typeIt(paneId, o, all))
   const over = p.catch(() => {}).then(() => { if (turns.get(paneId) === over) turns.delete(paneId) })
@@ -243,12 +245,28 @@ export function pick(paneId, o, { all = false } = {}) {
 }
 async function typeIt(paneId, { seq, qid, n, shown: had }, all) {
   if (!rt) return { ok: false, why: 'changed', what: 'gone' }
-  const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
-  if (!a || a.status !== 'blocked' || (seq != null && a.seq !== seq)) return { ok: false, why: 'changed', what: !a ? 'gone' : a.status !== 'blocked' ? a.status : 'another wait' }
-  const q = question(await askRead(rt, paneId, { fresh: true }))
-  const o = q?.id === qid && q.simple?.find((x) => x.n === n)
+  // Whether it still waits as it did: what it does now, if not.
+  const since = async () => {
+    const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
+    return !a ? 'gone' : a.status !== 'blocked' ? a.status : seq != null && a.seq !== seq ? 'another wait' : null
+  }
+  const over = (what) => ({ ok: false, why: 'changed', what })
+  let now = await since()
+  if (now) return over(now)
+  // (Read as its agent draws it again, it's another text for an instant: looked at once more before it's
+  // turned down, in the same wait. It's typed only where a look has the very question it's for, all the same.)
+  const look = async () => { const q = question(await askRead(rt, paneId, { fresh: true })); return { q, o: q?.id === qid && q.simple?.find((x) => x.n === n) } }
+  const shows = ({ q, o }) => !!o && (!q.may || !!o.no || all || had === q.whole)
+  let at = await look()
+  if (!shows(at)) {
+    await new Promise((r) => setTimeout(r, REDRAW_MS))
+    now = await since()
+    if (now) return over(now)
+    at = await look()
+  }
+  const { q, o } = at
   if (!o) return { ok: false, why: 'changed', what: q?.id !== qid ? 'another question' : 'no such answer' }
-  if (q.may && !o.no && !all && had !== q.whole) return { ok: false, why: 'open', message: 'Open it to answer.' }
+  if (!shows(at)) return { ok: false, why: 'open', message: 'Open it to answer.' }
   await rt.input(paneId, o.steps || [{ keys: [n] }])
   // Still asking the same thing a moment later: the keys didn't take. Over to the app.
   await new Promise((r) => setTimeout(r, 800))

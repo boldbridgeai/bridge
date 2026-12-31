@@ -136,7 +136,17 @@ export default function FloatCard() {
   const [dueAt, setDueAt] = useState(null)
   const soon = due.find((x) => x.id === dueAt) || due[0] || null
   // What needs you, counted as everywhere (needs.js), while that's what the card shows.
-  const { data: waits } = usePoll('/needs-you', 8000, { enabled: !!c && !r && !c.prompt && !soon })
+  // Looked at again as soon as an agent starts or stops waiting, here or on another of your computers.
+  const looks = !!c && !r && !c.prompt && !soon
+  const { data: waits, refresh: lookWaits } = usePoll('/needs-you', 8000, { enabled: looks })
+  const waitsKey = (fleet?.agents || []).filter((a) => a.status === 'blocked').map((a) => `${a.paneId}:${a.seq}`).join()
+  useEffect(() => {
+    if (!looks) return undefined
+    const id = setTimeout(lookWaits, 300)
+    const changed = (e) => { if (e.detail === 'machines' || e.detail === 'needs') lookWaits() }
+    window.addEventListener('bridge-changed', changed)
+    return () => { clearTimeout(id); window.removeEventListener('bridge-changed', changed) }
+  }, [waitsKey, looks]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setOpts(null) }, [soon?.id])
   const onHover = c?.floatHover !== false
   // Low on the screen, the desktop app's window grows upward (desktop/floatfit.js), so the rest opens

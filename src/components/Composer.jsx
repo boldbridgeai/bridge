@@ -17,6 +17,7 @@ import { useDictation, registerBox, setDrafts, noteBoxFocus, press, release, fin
 import { useBusy } from '../busy.js'
 import { draftsChanged } from '../drafts.jsx'
 import { useEnter, SendKeys } from './EnterHint.jsx'
+import { backInBox, putBack, whyNot } from '../sendbox.js'
 import { modKey } from '../enter.js'
 import { useScreenRow, screenItem, screenAside, fixScreen, NOT_ASKED } from './ScreenUse.jsx'
 import ReportThis, { Failure } from './ReportThis.jsx'
@@ -745,7 +746,22 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     el.setSelectionRange(Math.min(want.from, n), Math.min(want.to, n))
   })
 
+  // (A draft's why: there's one in it that wasn't sent, and why (sendbox.js backInBox). Said for as long as
+  // it's in the box, not for a moment: it's read when you're back.)
   useEffect(() => { setDraft(loadDraft(id)); setNote(null); hist.current = null }, [id])
+  // The agent this box is for while it's open, for a send that fails once it isn't.
+  const openFor = useRef(null)
+  useEffect(() => {
+    openFor.current = id
+    const on = (e) => {
+      const x = e.detail
+      if (x?.pane !== id || x.taken) return
+      x.taken = true
+      takeBack(x)
+    }
+    window.addEventListener('bridge-not-sent', on)
+    return () => { openFor.current = null; window.removeEventListener('bridge-not-sent', on) }
+  }, [id])
   // Its draft changed from outside (Remote Screen's Hand to an agent put @screen in it): taken now.
   useEffect(() => {
     const on = (e) => { if (e.detail?.pane === id) setDraft(loadDraft(id)) }
@@ -814,6 +830,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // (with what was typed in its last 250 ms).
   const draftRef = useRef(draft)
   draftRef.current = draft
+  // One that wasn't sent, back in it: kept at once, or it was gone if the box closed in that moment.
+  const takeBack = (x) => { const d = putBack(draftRef.current, x); draftRef.current = d; setDraft(d); saveDraft(id, d) }
   useEffect(() => {
     const box = { now: () => draftRef.current, set: (d) => { draftRef.current = d; setDraft(d) } }
     boxes.set(id, box)
@@ -853,7 +871,6 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setManualH(h)
   }
   const onGripUp = () => { grip.current = null }
-  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t) }, [note])
 
   // Dictation: what's said goes in this box at its cursor; a file said as "at payments dot ts" becomes
   // a mention of the one file of that name in the agent's folder.
@@ -896,16 +913,21 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       return
     }
     const message = withFiles(text, draft.files)
-    const prev = draft
+    const prev = { text: draft.text, files: draft.files }
     pushHist(id, text)
     hist.current = null
-    setDraft({ text: '', files: [] })
-    saveDraft(id, { text: '', files: [] })
+    draftRef.current = { text: '', files: [] }
+    setDraft(draftRef.current)
+    saveDraft(id, draftRef.current)
     const wasEditing = !!editing
+    const pane = id
     // (@screen asks only from what's written here, never from an attached file's name.)
     const ok = await onSend(message, { now: now === true, asks: hasScreen(text) })
-    // Not sent: what you wrote comes back, in front of anything you've written since.
-    if (ok === false) setDraft((d) => (d.text.trim() || d.files.length ? { text: `${prev.text}\n\n${d.text}`.trim(), files: [...prev.files, ...d.files] } : prev))
+    // Not sent: what you wrote comes back, in front of anything you've written since. On another agent by
+    // then, or somewhere else: in this one's box all the same, and why, said when you're back.
+    const why = ok === false ? whyNot(pane) : null
+    if (ok === false && openFor.current !== pane) backInBox({ pane, ...prev }, why)
+    else if (ok === false) takeBack(prev)
     else if (wasEditing) endEdit(false)
   }
 
@@ -1162,6 +1184,10 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   }
   const atItems = (view?.rows || []).map((it) => { const away = awayOf(it); return away ? { ...it, away } : it })
   const listEmpty = view?.empty || null
+  // A note goes by itself after a few seconds, but not from under a list that's open: the list stands on
+  // it, so it came down a line as a row was about to be pressed (the press did nothing, or was another row's).
+  const listOpen = slashItems.length > 0 || (!!view && !!(atItems.length || view.jumps.length || view.below.length || mentionScopes.length || listEmpty))
+  useEffect(() => { if (!note || listOpen) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t) }, [note, listOpen])
   // The row chosen, by its key in the list as it was laid out: the first in a new one, and the same
   // one when rows come after it.
   const [chosen, setChosen] = useState(null) // { id, key }
@@ -1410,7 +1436,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       {view && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={view.title} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={view.end} back={onlyList}
         scopes={mentionScopes} jumps={view.jumps} below={view.below} mention still={view.id} tail={view.more ? (view.looking ? t('Looking…') : '') : null} canAdd={view.ticks || ticks.size > 0} phone={phone}
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
-      <BoxNotes mic={mic} note={note} />
+      <BoxNotes mic={mic} note={note || ((draft.text.trim() || draft.files.length) && draft.why) || null} />
       {screenQuoted(draft.text) && <div className="comp-note" role="status">{t(NOT_ASKED)}</div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
@@ -1436,7 +1462,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
             value={draft.text}
             rows={1}
             placeholder={placeholder}
-            onChange={(e) => { moved(); hist.current = null; setDraft((d) => ({ ...d, text: e.target.value })); trackCaret(e); enter.box.onSelect(e) }}
+            onChange={(e) => { moved(); hist.current = null; setDraft((d) => ({ ...d, text: e.target.value, ...(d.why && !e.target.value.trim() ? { why: null } : {}) })); trackCaret(e); enter.box.onSelect(e) }}
             onSelect={(e) => { trackCaret(e); enter.box.onSelect(e) }}
             onPointerDown={moved}
             onFocus={(e) => { loadPast(); noteBoxFocus(id); beenIn(e.currentTarget); enter.box.onFocus(e) }}

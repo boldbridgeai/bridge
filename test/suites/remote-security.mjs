@@ -1471,7 +1471,9 @@ try {
     const ctlAsk = await until(async () => (await studio.api('/remote')).asks.find((a) => a.for === 'Pocket' && a.control === true), 5000, 100)
     const r = await ph.request('POST', `/api/remote/sessions/${ctlAsk.id}/end`, { block: true })
     await w.wait((s) => msg(s, 'error') || s.closed, 6000)
-    ok(r.json?.ok === true && msg(w, 'error')?.code === 'blocked' && !(await studio.api('/remote')).sessions.some((s) => s.for === 'Pocket'), 'blocking on the control ask immediately terminates the live proxied session', { r: r.json, err: msg(w, 'error') })
+    // (Whichever says it first: the computer whose screen it is (blocked), or the one it goes through, which
+    // lets that device go (device).)
+    ok(r.json?.ok === true && ['blocked', 'device'].includes(msg(w, 'error')?.code) && !(await studio.api('/remote')).sessions.some((s) => s.for === 'Pocket'), 'blocking on the control ask immediately terminates the live proxied session', { r: r.json, err: msg(w, 'error') })
     await laptop.app('/remote/devices', { id: POCKET, allowed: true })
     await studio.app('/remote/ask-first', { on: false })
     await studio.app('/remote/control', { on: false })

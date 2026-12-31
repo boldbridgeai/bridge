@@ -142,6 +142,12 @@ for (const d of ['deps', 'third_party', 'src', 'scripts']) fs.rmSync(path.join(p
 const pre = path.join(pty, 'prebuilds')
 if (fs.existsSync(pre)) for (const d of fs.readdirSync(pre)) if (!d.startsWith(process.platform)) fs.rmSync(path.join(pre, d), { recursive: true, force: true })
 
+// The natural voice's program (phonon-tts, server/tts-worker.js) is one WebAssembly file of 5 MB and what loads it. Its
+// builds for a page (a GPU, many threads) and for a Node older than the app's, 16 MB of them, stay out.
+const phonon = path.join(OUT, 'node_modules', 'phonon-tts')
+for (const d of ['gpu', 'wasm-threads', 'wasm/phonon_tts_simd_bg.wasm']) fs.rmSync(path.join(phonon, d), { recursive: true, force: true })
+if (!fs.existsSync(path.join(phonon, 'wasm', 'phonon_tts_bg.wasm'))) { console.error('phonon-tts isn\'t in the copy, so the app couldn\'t read answers aloud in English.'); process.exit(1) }
+
 // npm leaves node-pty's helper non-executable; terminals can't start without it.
 const prebuilds = path.join(OUT, 'node_modules', 'node-pty', 'prebuilds')
 if (fs.existsSync(prebuilds)) for (const d of fs.readdirSync(prebuilds)) {

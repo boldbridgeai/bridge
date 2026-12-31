@@ -14,6 +14,11 @@ import { unasked } from '../shared/remote.js'
 
 const KEY = `cc-sending${BASE}`
 const OLD_MS = 20 * 60 * 1000 // the computer remembers an id for 30 minutes
+// No answer in this long is said (your computer may not have it), and it's asked again after a while (its
+// id the same, so it's taken once): a request can be left hanging by a link that dropped, and what was
+// behind it waited too, said to be queued.
+const QUIET_MS = 8000
+const ASK_AGAIN_MS = 60000
 // An answered one held for its agent shows until the fleet lists it; one typed in, until the agent's
 // chat has it (arrived, below), however long that is: an agent at work can take it in many minutes on.
 const HELD_MS = 20000
@@ -39,20 +44,42 @@ const keep = (x) => store([...stored().filter((y) => y.cid !== x.cid), { cid: x.
 const done = (cid) => store(stored().filter((y) => y.cid !== cid))
 
 const lines = new Map() // pane -> its last message's sending
+// Why the last one to an agent was refused, for a message box that's put back once its chat has closed.
+const refused = new Map()
+// (Not Now on the line asking for your OK says so itself: AiConsent.jsx.)
+const saidBy = (e) => (e.code === 'consentDeclined' ? null : e.message)
+export const whyNot = (pane) => { const why = refused.get(pane) || null; refused.delete(pane); return why }
 async function attempt(x) {
   for (let i = 0; ; i++) {
+    const c = new AbortController()
+    const quiet = setTimeout(() => put({ ...x, quiet: true }), QUIET_MS)
+    const late = setTimeout(() => c.abort(), ASK_AGAIN_MS)
     try {
-      const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}), ...(x.screen === false ? { screen: false } : {}), ...(x.screenNonce ? { screenNonce: x.screenNonce } : {}) } })
+      const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { signal: c.signal, method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}), ...(x.screen === false ? { screen: false } : {}), ...(x.screenNonce ? { screenNonce: x.screenNonce } : {}) } })
       done(x.cid)
       // Kept by the phone for your computer while it's offline (the outbox shows it), or answered.
       if (r?.offline || landedIds.has(x.cid)) drop(x.cid)
-      else { put({ ...x, answer: r, answeredAt: Date.now() }); if (x.way === 'queue' || r?.queued || isCommand(x.text)) setTimeout(() => drop(x.cid), HELD_MS) }
+      else {
+        put({ ...x, answer: r, answeredAt: Date.now() })
+        if (x.way === 'queue' || r?.queued) listed(x, r)
+        else if (isCommand(x.text)) setTimeout(() => drop(x.cid), HELD_MS)
+      }
       return r
     } catch (e) {
-      if (!lost(e)) { done(x.cid); drop(x.cid); throw e }
+      if (!lost(e)) { done(x.cid); drop(x.cid); refused.set(x.pane, saidBy(e)); throw e }
       put({ ...x, waiting: true })
       await sleep([600, 1500, 3000, 6000][i] ?? 10000)
-    }
+    } finally { clearTimeout(quiet); clearTimeout(late) }
+  }
+}
+// One your computer holds, not in what it last told this page (its feed dropped, say): shown from here until
+// it's asked and doesn't have it any more. (Let go of by the clock, it was nowhere until the feed was back.)
+async function listed(x, r) {
+  for (;;) {
+    await sleep(HELD_MS)
+    if (!items.some((y) => y.cid === x.cid)) return
+    const f = await api('/fleet').catch(() => null)
+    if (f && !Object.values({ ...f.queue, ...Object.fromEntries(Object.entries(f.delivered || {}).map(([k, l]) => [`sent ${k}`, l])) }).flat().some((q) => q.cid === x.cid || q.id === r?.id)) return drop(x.cid)
   }
 }
 
@@ -112,27 +139,39 @@ const forPane = (pane) => {
 }
 export const useSending = (pane) => useSyncExternalStore((fn) => { subs.add(fn); return () => subs.delete(fn) }, () => forPane(pane))
 
-// What the last page left on its way: sent now (each agent's in order), or, too old to send safely,
-// put back in its message box.
+// One that wasn't sent, back in its agent's message box, in front of what's there, and why, said there: in
+// the box that's open (Composer.jsx takes it, bridge-not-sent), or kept for when it opens.
 const draftKey = (pane) => `cc-draft-${pane}`
-export function backInBox(x) {
+// (Several: in the order you sent them. back: what's been put back in it so far.)
+export function putBack(d, { text, files = [], why = null }) {
+  const had = d.back && d.text.startsWith(d.back) ? d.back : ''
+  const back = [had, text].filter(Boolean).join('\n\n')
+  const since = had ? d.text.slice(had.length) : d.text.trim() ? `\n\n${d.text}` : ''
+  const all = had ? [...(d.files || []), ...files] : [...files, ...(d.files || [])]
+  return { text: back ? back + since : d.text, files: all, back, ...(why || d.why ? { why: why || d.why } : {}) }
+}
+export function backInBox(x, why = null) {
+  const back = { pane: x.pane, text: x.screen === false ? unasked(x.text) : x.text, files: x.files || [], why: why ? t('Not sent: {why}', { why }) : null, taken: false }
+  window.dispatchEvent(new CustomEvent('bridge-not-sent', { detail: back }))
+  if (back.taken) return
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(x.pane))) || { text: '', files: [] }
-    const text = x.screen === false ? unasked(x.text) : x.text
-    d.text = d.text.trim() ? `${text}\n\n${d.text}` : text
-    localStorage.setItem(draftKey(x.pane), JSON.stringify(d))
+    localStorage.setItem(draftKey(x.pane), JSON.stringify(putBack(d, back)))
   } catch { /* private mode */ }
 }
+// What the last page left on its way: sent now (each agent's in order), or, too old to send safely,
+// put back in its message box.
 export function resume() {
   const left = stored()
   if (!left.length) return
-  for (const x of left.sort((a, b) => a.at - b.at)) {
+  const old = left.filter((x) => Date.now() - x.at > OLD_MS).sort((a, b) => a.at - b.at)
+  for (const x of old) { done(x.cid); backInBox(x, t('your computer couldn\'t be reached for a while.')) }
+  for (const x of left.filter((y) => !old.includes(y)).sort((a, b) => a.at - b.at)) {
     if (items.some((y) => y.cid === x.cid)) continue
-    if (Date.now() - x.at > OLD_MS) { done(x.cid); backInBox(x); continue }
     put(x)
     const sent = (lines.get(x.pane) || Promise.resolve()).catch(() => {}).then(() => attempt(x))
     lines.set(x.pane, sent)
     // Refused now (the agent is gone, say): back in its message box rather than nowhere.
-    sent.catch(() => backInBox(x))
+    sent.catch((e) => backInBox(x, saidBy(e)))
   }
 }

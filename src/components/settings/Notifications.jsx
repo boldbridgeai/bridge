@@ -73,7 +73,7 @@ function ThisDevice({ n, changed }) {
   return (
     <section className="st-sec" data-setting="this-device">
       <h4>{t('Notifications on this device')}</h4>
-      {support.why === 'app-from-before' ? <p className="muted small">{t('This Bridge AI app is from before it had notifications. Update it, then turn them on here.')}</p>
+      {support.why === 'app-from-before' ? <p className="muted small">{t('This version of the Bridge AI app can\'t show notifications. They come with its next update; turn them on here once it\'s installed.')}</p>
         : support.why === 'desktop' ? <DesktopNotes onMsg={setMsg} />
         : support.why === 'ios-home-screen' ? <p className="muted small">{isIOS() ? t('On iPhone and iPad, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.') : t('On this device, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.')}</p>
         : support.why === 'insecure' ? <p className="muted small">{tn('Notifications need a secure connection. Open Bridge AI through its phone link ({place}), or on this computer at {address}.', { address: <code>http://127.0.0.1</code>, place: where('phone') })}</p>

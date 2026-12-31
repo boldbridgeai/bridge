@@ -15,7 +15,14 @@
 //   second found the first still in the input box and cleared it);
 //   and what a send says, by the computer's answer (Dictations' Send to an agent): "Queued for" a
 //   busy agent with its place in line, "Sent to" one that's free (it said "Sent to" either way).
-import { checks, until, sleep, page, shot } from '../lib/harness.mjs'
+//   and none lost on the way: what's held kept over a full disk, a computer asleep, an agent started again and
+//   a stop in the middle of handing them over; one your computer refuses, or that was on its way when the page
+//   was reloaded, back in its own agent's message box with why, wherever you are by then; one held while the
+//   page hears nothing from your computer still shown; and no answer for a while, said.
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { checks, until, sleep, page, shot, withoutCutOff, ROOT } from '../lib/harness.mjs'
 import { busyKit, LIGHT, DARK, enc, same, openChat, seesWorking, sendFrom, bubbles, userMsgs } from '../lib/busy.mjs'
 
 const { ok, done } = checks('busy-queue')
@@ -129,6 +136,154 @@ try {
     ok(first >= 0 && rs.filter((r) => r.queued).length === 1 && !rs.some((r) => /menu or dialog/.test(r.reason || '')), 'two sent at once to an agent that\'s free, its screen repainting: one goes in, the other waits its turn (not "a menu or dialog is open")', rs)
     const g = await wentIn(ag, two)
     ok(same(g.map((x) => x.text), ['busy 2 3 blink', ...order]) && g.every((x) => x.how === 'turn'), 'and both go in, one after the other, each on its own (the second used to find the first still in the input box and clear it)', g)
+  }
+
+  // ---------- What your computer holds, held: the line itself (server/queue.js), on a clock of its own ----------
+  {
+    const home = path.join(kit.home, 'line')
+    fs.mkdirSync(home, { recursive: true })
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs'; import path from 'node:path'
+      const q = await import(${JSON.stringify(new URL('../../server/queue.js', import.meta.url).href)})
+      const { cacheFile } = await import(${JSON.stringify(new URL('../../server/paths.js', import.meta.url).href)})
+      const out = {}, file = cacheFile('queue.json'), dir = path.dirname(file), real = Date.now
+      let ahead = 0; Date.now = () => real() + ahead
+      const texts = (p) => (q.all()[p] || []).map((x) => x.text)
+      const idle = (id) => ({ paneId: id, kind: 'claude', status: 'idle' }), box = async () => ['─'.repeat(60), '❯ ', '─'.repeat(60)].join('\\n')
+      // A full disk: refused, and not held here as well.
+      q.add('w1:p1', 'Before'); fs.chmodSync(dir, 0o500)
+      try { q.add('w1:p1', 'With the disk full', { cid: 'full' }); out.full = 'taken' } catch { out.full = 'refused' }
+      out.fullHeld = texts('w1:p1'); fs.chmodSync(dir, 0o700)
+      // Asleep right after one look that missed the agent; then gone for good.
+      await q.deliver([], async () => {}, box); ahead += 8 * 3600e3; await q.deliver([], async () => {}, box)
+      out.slept = texts('w1:p1')
+      for (let i = 0; i < 40; i++) { ahead += 5000; await q.deliver([], async () => {}, box) }
+      out.gone = texts('w1:p1')
+      // Started again in another pane: what's held goes with it, in order, before what was sent there since.
+      q.add('w1:p2', 'One'); q.add('w1:p2', 'Two'); q.add('w1:p3', 'Three')
+      q.follow?.('w1:p2', 'w1:p3'); out.followed = [texts('w1:p2'), texts('w1:p3')]
+      // Two agents free at once, stopped while the second's is typed in: the first's went, so it's not in the file.
+      q.add('w1:p4', 'Went in'); const both = [idle('w1:p3'), idle('w1:p4')].reverse()
+      await q.deliver(both, async () => {}, box); ahead += 4000
+      const went = []
+      await q.deliver(both, async (id, text) => { went.push(text); if (went.length === 2) out.onDisk = Object.values(JSON.parse(fs.readFileSync(file, 'utf8'))).flat().map((x) => x.text); return {} }, box)
+      out.went = went
+      console.log(JSON.stringify(out)); process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: home, HOME: home }, cwd: ROOT, encoding: 'utf8' })
+    let r = null
+    try { r = JSON.parse(run.stdout.trim().split('\n').at(-1)) } catch { /* said below */ }
+    ok(r?.full === 'refused' && same(r.fullHeld, ['Before']), 'one that can\'t be written down (a full disk) is refused, not held as well', r || run.stderr.slice(-600))
+    ok(same(r?.slept, ['Before']) && same(r.gone, []), 'a computer that slept right after an agent was missed once still has its messages when it wakes; gone for two minutes of looking, they\'re let go', r)
+    ok(same(r?.followed, [[], ['One', 'Two', 'Three']]), 'an agent started again in another pane: what\'s held for it goes with it, in order', r)
+    ok(r?.went?.length === 2 && same(r.onDisk?.filter((x) => x === r.went[0]), []), 'stopped while the next is typed in: one that went in already isn\'t kept to go again', r)
+  }
+
+  // ---------- One your computer refuses, or that the page didn't hear about ----------
+  {
+    const [one, two] = [await launch('Ledgers', 'busy 3 hold 3'), await launch('Stock', 'busy 3 hold 3')]
+    await settled(one, 3); await settled(two, 3)
+    // (Its feed can be made quiet, as a link that dropped is: nothing comes, and nothing fails.)
+    // (No service worker here: WebKit's page keeps its requests from p.route once one is there.)
+    const { ctx, p, errors } = await page(b, kit.url, { ...LIGHT, width: 1440, height: 900, before: (c) => c.addInitScript(() => {
+      if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => new Promise(() => {})
+      const Real = window.EventSource
+      window.__feeds = []
+      window.EventSource = class extends Real { constructor(...a) { super(...a); window.__feeds.push(this) } addEventListener(n, fn, o) { super.addEventListener(n, (e) => { if (!window.__quiet || !/events/.test(this.url)) fn(e) }, o) } }
+    }) })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    const box = p.locator('.composer textarea'), note = () => p.locator('.composer-stack .comp-note').allInnerTexts().then((x) => x.join(' '), () => '')
+    const sending = (r) => /\/api\/agents\/[^/]+\/(queue|prompt|steer)$/.test(new URL(r.url()).pathname) && r.method() === 'POST'
+    // (That one's box, not the one before's still there for a moment: what's written goes where it's meant to.)
+    const openAt = async (ag, name) => { await openChat(p, ag.paneId); await until(async () => (await box.getAttribute('placeholder').catch(() => '') || '').includes(name), 8000, 50); await seesWorking(p) }
+    let how = null
+    await p.route((u) => /\/api\/agents\/[^/]+\/(queue|prompt|steer)$/.test(u.pathname), async (r) => {
+      if (!sending(r.request()) || !how) return r.continue()
+      return how(r)
+    })
+    const refuse = (ms) => async (r) => { await sleep(ms); await r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'The disk is full.' }) }).catch(() => {}) }
+    for (const ag of [one, two]) await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: 'Start on it' })
+
+    // Refused once you're on another agent.
+    await openAt(one, 'Ledgers')
+    how = refuse(2500)
+    await sendFrom(p, 'Refused while you were away', { touch: false })
+    await openAt(two, 'Stock')
+    await box.fill('For Stock')
+    await sleep(4000)
+    ok((await box.inputValue()) === 'For Stock', 'refused once you\'re on another agent: not put in that one\'s message box', await box.inputValue())
+    await openAt(one, 'Ledgers')
+    const back = await until(async () => (await box.inputValue()) === 'Refused while you were away' && /disk is full/.test(await note()) && true, 5000, 100)
+    ok(!!back, 'it\'s back in its own agent\'s message box, and why it wasn\'t sent is said there', { box: await box.inputValue(), note: await note() })
+    await sleep(6500)
+    ok(/disk is full/.test(await note()), 'for as long as it\'s in the box', await note())
+    await shot(p, `${tag}busy-not-sent-light-1440`)
+
+    // Reloaded with one on its way, and refused then, the chat open with something written.
+    await box.fill('')
+    ok(!!(await until(async () => !/disk is full/.test(await note()), 3000, 50)), 'and not once it\'s taken out of it', await note())
+    let hung = 0
+    how = () => { hung++ } // (no answer)
+    await sendFrom(p, 'On its way as you reloaded', { touch: false })
+    await sendFrom(p, 'And one behind it', { touch: false })
+    await until(() => hung, 5000, 50)
+    let written = null // (refused only once there's something written in the box, however long the page takes)
+    const since = new Promise((r) => { written = r })
+    how = (r) => since.then(() => refuse(800)(r))
+    await p.reload()
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await openAt(one, 'Ledgers')
+    await box.fill('Written since')
+    written()
+    const again = await until(async () => (await box.inputValue()) === 'On its way as you reloaded\n\nAnd one behind it\n\nWritten since' && /disk is full/.test(await note()) && true, 20000, 100)
+    ok(!!again, 'on their way when the page was reloaded, then refused: in front of what\'s written in the open box, in the order they were sent, with why', { box: await box.inputValue(), note: await note() })
+    await sleep(600)
+    ok((await box.inputValue()).startsWith('On its way'), 'and it stays there', await box.inputValue())
+
+    // No answer for a while: said, on it and what's behind it, and nothing gone.
+    await box.fill('')
+    await openAt(two, 'Stock')
+    await box.fill('')
+    let letGo = []
+    how = (r) => { letGo.push(r) }
+    await sendFrom(p, 'No answer yet', { touch: false })
+    await sendFrom(p, 'Behind it', { touch: false })
+    const said = await until(async () => { const x = await bubbles(p); return x.length === 2 && x.every((y) => /No answer from your computer yet/.test(y.says)) && x }, 14000, 200)
+    ok(!!said, 'no answer for a while: said on the message and on the one behind it, neither said to be queued', said || await bubbles(p))
+    await shot(p, `${tag}busy-no-answer-light-1440`)
+    how = null
+    for (const r of letGo) await r.continue().catch(() => {})
+    ok(!!(await until(async () => same(await queueOf(two.paneId), ['No answer yet', 'Behind it']) && same((await bubbles(p)).map((x) => x.text), ['No answer yet', 'Behind it']), 8000, 100)), 'answered, both are held, once each, in order', { computer: await queueOf(two.paneId), chat: await bubbles(p) })
+
+    // Held by your computer, with nothing heard from it since.
+    await p.evaluate(() => { window.__quiet = true })
+    await sendFrom(p, 'Held while the page hears nothing', { touch: false })
+    await until(async () => (await queueOf(two.paneId)).length === 3, 5000, 100)
+    await sleep(24000)
+    ok((await bubbles(p)).some((x) => x.text === 'Held while the page hears nothing'), 'held by your computer while the page hears nothing from it: still shown, however long', await bubbles(p))
+    // (Heard again: the page connects anew, as it does once a link is back.)
+    await p.evaluate(() => { window.__quiet = false; for (const f of window.__feeds) if (f.readyState !== 2 && /events/.test(f.url)) f.onerror?.(new Event('error')) })
+    ok(!!(await until(async () => { const x = (await bubbles(p)).filter((y) => y.text === 'Held while the page hears nothing'); return x.length === 1 && /Edit/.test(x[0].says) }, 60000, 300)), 'and once it does, there once', { chat: await bubbles(p), computer: await queueOf(two.paneId), feeds: await p.evaluate(async () => { const at = Date.now(), r = await Promise.race([fetch('/api/version').then((x) => x.status), new Promise((y) => setTimeout(y, 5000, 'none in 5 s'))]); return [...window.__feeds.map((f) => [f.url.replace(/^.*\/api/, ''), f.readyState]), r, Date.now() - at] }).catch((e) => e.message) })
+    ok(withoutCutOff(errors).length === 0, 'no page errors', withoutCutOff(errors))
+    await ctx.close()
+
+    // An agent started again (in another folder): what's held for it goes with it, and so does what a page that
+    // still has its old pane sends. One that's closed takes none.
+    const three = await launch('Payroll', 'busy 2 3')
+    await settled(three, 2)
+    const held = await kit.api(`/agents/${enc(three.paneId)}/queue`, { text: 'Held as it moves' })
+    await kit.api(`/agents/${enc(three.paneId)}/queue/${held.id}`, { editing: true }, 'PATCH')
+    const to = path.join(kit.home, 'payroll')
+    fs.mkdirSync(to, { recursive: true })
+    const moved = await kit.api(`/agents/${enc(three.paneId)}/folder`, { cwd: to })
+    const late = await kit.api(`/agents/${enc(three.paneId)}/queue`, { text: 'Sent to where it was' })
+    ok(moved.paneId && moved.paneId !== three.paneId && !!late.id && same(await queueOf(moved.paneId), ['Held as it moves', 'Sent to where it was']) && !(await queueOf(three.paneId)).length, 'an agent moved to another folder has what was held for it, and what a page sends to where it was', { moved, now: await queueOf(moved.paneId), was: await queueOf(three.paneId) })
+    const there = await agentOf(moved.paneId)
+    await kit.api(`/tabs/${enc(there.tabId)}/close`, {})
+    await until(async () => !(await agentOf(moved.paneId)), 8000, 100)
+    const no = await kit.api(`/agents/${enc(moved.paneId)}/queue`, { text: 'Too late' }).then((x) => x, (e) => e.message)
+    ok(/closed/.test(String(no)), 'one sent to an agent that\'s closed is refused, saying so, not held for nobody', no)
+    const undone = await kit.api('/sessions/resume', { kind: 'claude', sessionId: there.sessionId, cwd: to, label: 'Payroll', workspace: 'Billing' })
+    ok(!!undone.paneId && same(await queueOf(undone.paneId), ['Held as it moves', 'Sent to where it was']), 'closed and opened again (Undo): what was held for it still is', { undone, now: await queueOf(undone.paneId) })
+    for (const ag of [one, two]) release(ag)
   }
 
   // ---------- What a send says, by the computer's answer: "Queued for" a busy agent, "Sent to" a free one ----------

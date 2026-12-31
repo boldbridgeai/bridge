@@ -7,8 +7,8 @@
 // each kind stopped halfway, both ways, or done only in part: put back whole, or still there, never over
 // what's newer. A name taken meanwhile keeps both. A project's memory note, with a
 // trash of its own, listed, restored and deleted with the rest. Never kept: what was said into a password
-// box, and all dictations deleted at once. Undone with no Recently Deleted: a name in memory, a place, a
-// stock, a message waiting, one of your own agents, a closed agent off the list. On the page: the note
+// box, and all dictations deleted at once. Undone by its key: a name in memory (kept too: undo-memory.mjs),
+// and, with no Recently Deleted, a place, a stock, a message waiting, one of your own agents, a closed agent off the list. On the page: the note
 // with Undo and ⌘Z for some of each, and the list, on a computer and a phone, light and dark.
 import fs from 'node:fs'
 import path from 'node:path'

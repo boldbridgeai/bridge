@@ -13,13 +13,16 @@ import { boxUp, readsBox, WAITS } from './promptsafe.js'
 import { asking, boxFree, footOf } from './asking.js'
 import { promptUp } from '../src/components/questionParse.js'
 import { hasScreen } from '../shared/remote.js'
+import { NOTE_DAYS } from '../relay/web/link.js'
 
 const FILE = cacheFile('queue.json')
 let q = {}
 try { q = JSON.parse(fs.readFileSync(FILE, 'utf8')) } catch { q = {} }
 // Being typed in when the server stopped: it goes again (its agent may not have got it).
 for (const list of Object.values(q)) for (const x of list || []) delete x.sending
-const save = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); writeFileAtomic(FILE, JSON.stringify(q, null, 2)) }
+let changed = 0
+export const changes = () => changed // how many times what's held has changed
+const save = () => { changed++; fs.mkdirSync(path.dirname(FILE), { recursive: true }); writeFileAtomic(FILE, JSON.stringify(q, null, 2)) }
 // Filed per herdr session (scope.js): only the session in view's messages show and go out.
 const ours = () => { if (adopt(q)) save(); return Object.keys(q).filter(inView) }
 
@@ -77,17 +80,26 @@ export function opened(paneId, text) {
   sent.set(k, [...(sent.get(k) || []), { id: crypto.randomBytes(4).toString('hex'), text: said, at: new Date().toISOString() }])
 }
 
-// What the app sent under its own id (cid) and what came of it, for a while: a phone whose
-// connection dropped before the answer came sends it again, and gets the same answer rather than
-// the message going twice.
-const ONCE_MS = 30 * 60 * 1000
+// What the app sent under its own id (cid) and what came of it: a phone whose connection dropped
+// before the answer came sends it again, and gets the same answer rather than the message going
+// twice. Kept as long as a phone keeps one for a computer it can't reach (relay/web/offline.js), and
+// over a restart: whether it went in or is held, never its words.
+const ONCE_MS = (NOTE_DAYS + 1) * 24 * 3600 * 1000, ONCE_MAX = 2000
+const ONCE_FILE = cacheFile('sent-once.json')
 const once = new Map() // cid -> { at, result }
+try { for (const [cid, at, result] of JSON.parse(fs.readFileSync(ONCE_FILE, 'utf8'))) once.set(String(cid), { at, result }) } catch { /* none kept */ }
 export function recall(cid) {
   if (!cid) return null
   for (const [k, v] of once) if (Date.now() - v.at > ONCE_MS) once.delete(k)
-  return once.get(cid)?.result || null
+  return once.get(String(cid))?.result || null
 }
-export function remember(cid, result) { if (cid) once.set(String(cid), { at: Date.now(), result }) }
+const brief = (r) => Object.fromEntries(['ok', 'queued', 'reason', 'id', 'at', 'now', 'position'].filter((k) => r?.[k] !== undefined).map((k) => [k, r[k]]))
+export function remember(cid, result) {
+  if (!cid) return
+  once.set(String(cid), { at: Date.now(), result })
+  while (once.size > ONCE_MAX) once.delete(once.keys().next().value)
+  try { fs.mkdirSync(path.dirname(ONCE_FILE), { recursive: true }); writeFileAtomic(ONCE_FILE, JSON.stringify([...once].map(([k, v]) => [k, v.at, brief(v.result)]))) } catch { /* known until Bridge AI stops */ }
+}
 
 // Heard as each one's held (index.js: the agents are looked at soon, to deliver it).
 let added = null
@@ -106,11 +118,28 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   }
   // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
+  const had = q[k]
   const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(why ? { why } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
-  save()
+  // (Not kept, a full disk say: refused, so it's back in the message box, and isn't held here as well.)
+  try { save() } catch (e) { if (had) q[k] = had; else delete q[k]; throw e }
   try { added?.() } catch { /* the listener's problem */ }
   return item
+}
+
+// Its agent goes on in another pane (started again on another model or account, or after it had stopped,
+// opened again a moment after it was closed, or moved to another space in herdr):
+// what's held for it goes with it, before anything sent there since, and what went in lately.
+export function follow(from, to) {
+  ours()
+  const a = paneKey(from), b = paneKey(to)
+  if (a === b) return
+  if (sent.has(a)) { sent.set(b, [...sent.get(a), ...(sent.get(b) || [])]); sent.delete(a) }
+  readySince.delete(a); missing.delete(a)
+  if (!q[a]) return
+  q[b] = [...q[a], ...(q[b] || [])]
+  delete q[a]
+  save()
 }
 
 // Whose line it is: the agent's, in its own herdr session.
@@ -215,8 +244,9 @@ export const isLogin = (text) => /^\s*\/login\b/.test(String(text || ''))
 
 const readySince = new Map()
 // A pane missing from the fleet since when: given a while to come back (the server starting while
-// its agents reopen, a terminal starting again) before what waits for it is let go.
-const missing = new Map()
+// its agents reopen, a terminal starting again) before what waits for it is let go. By how long it's been
+// looked for, a few seconds a look at most: a computer that slept meanwhile hasn't looked.
+const missing = new Map() // pane key -> { at: the last look, for: how long }
 const MISSING_MS = 2 * 60 * 1000
 
 // One held here handed over (prompt: index.js). Taken out by its id once it's in, not by putting back
@@ -239,8 +269,10 @@ async function go(k, next, a, prompt) {
     throw e
   } finally { delete next.sending }
 }
-function out(k, it, r) {
+function out(was, it, r) {
   leaves(it)
+  // (In another line by now, if its agent went on in another pane: follow.)
+  const k = Object.keys(q).find((x) => q[x].some((y) => y.id === it.id)) || was
   q[k] = (q[k] || []).filter((x) => x.id !== it.id)
   if (!q[k].length) delete q[k]
   sent.set(k, [...(sent.get(k) || []), { id: it.id, cid: it.cid, text: it.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(it.pick ? { pick: true } : {}) }])
@@ -275,11 +307,14 @@ export async function deliver(agents, prompt, readScreen) {
   let changed = false
   const live = new Set(agents.map((a) => a.paneId))
   for (const k of ours()) {
+    // (Taken back, or gone on to another pane, while the one before was typed in.)
+    if (!q[k]) continue
     const paneId = paneOfKey(k)
     if (!live.has(paneId)) {
       readySince.delete(k)
-      if (!missing.has(k)) missing.set(k, Date.now())
-      else if (Date.now() - missing.get(k) > MISSING_MS) {
+      const m = missing.get(k) || { at: Date.now(), for: 0 }
+      missing.set(k, { at: Date.now(), for: m.for + Math.min(Math.max(0, Date.now() - m.at), 5000) })
+      if (m.for > MISSING_MS) {
         console.log(`Agent ${paneId} is gone; dropping the ${q[k].length} message(s) queued for it`)
         delete q[k]; missing.delete(k); changed = true
       }
@@ -306,7 +341,10 @@ export async function deliver(agents, prompt, readScreen) {
     if (Date.now() - readySince.get(k) < (next.now ? 400 : 3000)) continue
     // (Why it waits is kept with it: Chat says it, and whether it may be sent anyway: index.js.)
     try { if (looksBusy(await readScreen(paneId), a.kind)) { if (!next.why) { next.why = readsBox(a.kind) ? 'a menu or dialog is open' : WAITS; changed = true } continue } } catch { continue }
-    if (await go(k, next, a, prompt).catch(() => next.failed || next.why)) changed = true
+    // (Or while its screen was read: that one doesn't go.)
+    if (q[k]?.[0] !== next || next.sending || (next.editing && Date.parse(next.editing) > Date.now())) continue
+    // (Written down as each goes, not after the last: stopped in between, one that went in went again.)
+    if (await go(k, next, a, prompt).catch(() => next.failed || next.why)) { changed = true; save() }
   }
   if (changed) save()
   return changed

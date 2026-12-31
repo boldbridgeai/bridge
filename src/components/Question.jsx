@@ -124,8 +124,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
   const useOther = () => {
     if (!text.trim() || !q.other) return
     // Pick "Type something", type the answer, confirm. A checkbox list then waits for Next.
-    send([{ keys: [q.other.n] }, { text: text.trim() }, ...(q.multi ? [] : [{ keys: ['enter'] }])])
-    setText('')
+    if (send([{ keys: [q.other.n] }, { text: text.trim() }, ...(q.multi ? [] : [{ keys: ['enter'] }])]) !== false) setText('')
   }
   return (
     <div className="qcard">
@@ -134,7 +133,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
       {q.step && <div className="muted small">{t('Question {n} of {total}', { n: q.step.at, total: q.step.of })}</div>}
       {(q.title || asked(q)) && <div className="q-title">{seen(q.title || asked(q))}</div>}
       {q.write && (
-        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = text.trim(); if (w && !busy) { send([{ text: w, paste: true }, { keys: ['enter'] }], w); setText('') } }}>
+        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = text.trim(); if (w && !busy && send([{ text: w, paste: true }, { keys: ['enter'] }], w) !== false) setText('') }}>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Type your answer…')} disabled={busy} aria-label={t('Your answer')} />
           <button className="btn primary" disabled={busy || !text.trim()}>{t('Send')}</button>
         </form>
@@ -152,7 +151,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
       </div>
       {keysIn && !touch && !q.multi && !q.terminal && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
       {no && (
-        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w) { send(amendKeys(q, no, w), t('No: {text}', { text: w })); setInstead('') } }}>
+        <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w && send(amendKeys(q, no, w), t('No: {text}', { text: w })) !== false) setInstead('') }}>
           <input value={instead} onChange={(e) => setInstead(e.target.value)} placeholder={t('Or say what to do instead…')} disabled={busy} aria-label={t('What to do instead')} />
           <button className="btn" disabled={busy || !instead.trim()}>{t('Send')}</button>
         </form>

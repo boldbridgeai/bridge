@@ -150,10 +150,26 @@ try {
   const laptop = await until(async () => (await laneOf(a, 'Laptop'))?.agents?.some((x) => x.name === 'Meeting notes'), 30000, 600)
   ok(!!laptop, "Laptop's agent is on Studio's map")
 
+  // What Laptop last said is on Studio's disk soon after, also while it says something all the time (it used to
+  // wait for two quiet seconds, which never came), and when Studio quits before that.
+  const seen = path.join(a.data, 'cache', 'machines-seen.json')
+  const onDisk = () => { try { return Object.values(JSON.parse(fs.readFileSync(seen, 'utf8'))).some((s) => s.agents?.some((x) => x.name === 'Meeting notes')) } catch { return false } }
+  const laptopId = (await laneOf(a, 'Laptop'))?.id
+  const says = () => a.api(`/needs-you?fresh=${laptopId}`)
+  await says()
+  fs.rmSync(seen, { force: true })
+  let written = null
+  for (const from = Date.now(); Date.now() - from < 6000 && written == null; await sleep(300)) { await says(); if (onDisk()) written = Date.now() - from }
+  ok(written != null, 'what a computer said is kept on disk while it goes on saying things', written)
+
   // Laptop closes: offline, with what it last said, also after Studio restarts.
   l.stop()
   const off = await until(async () => { const d = await laneOf(a, 'Laptop'); return d && !d.online ? d : null }, 30000, 500)
   ok(off?.agents?.some((x) => x.name === 'Meeting notes') && !!off.at, 'Laptop closed: offline, with what it last said and when', off)
+  // (Desk says something just as Studio quits: all of it is written then.)
+  const deskId = (await laneOf(a, 'Desk'))?.id
+  fs.rmSync(seen, { force: true })
+  await a.api(`/needs-you?fresh=${deskId}`)
   await a.restart()
   const offAgain = await until(async () => (await laneOf(a, 'Laptop'))?.agents?.some((x) => x.name === 'Meeting notes'), 20000)
   ok(!!offAgain, 'and still, after Studio restarts')

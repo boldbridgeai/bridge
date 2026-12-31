@@ -6,12 +6,14 @@ import { Dialog } from '../meetings/tools.jsx'
 import { length } from '../meetings/recording.jsx'
 import { size } from '../meetings/video.jsx'
 import { say } from '../../settled.jsx'
-import { restoreKept, deleteKept, botBack } from './kept.js'
+import { restoreKept, deleteKept, botBack, memoryBack } from './kept.js'
 import './trash.css'
 
 // Recently Deleted (server/trash.js): what you deleted, newest first, kept 30 days: what it is, when
 // it was deleted, how much room it takes and how long it's kept, with Restore, Delete Now and Delete
 // All Now. A project's or a role's memory notes, which have a trash of their own, are listed with the rest. At the end of Meetings (kinds: its own) and in Settings › Account & Backup (all of it).
+// What was done to memory at once (a Tidy Up, two names merged, the nightly tidy's changes) is one of
+// them, to be taken back: several are shown one by one too, each with a Restore of its own.
 // Delete Now is pressed twice (DeleteNow), as nothing brings it back; Delete All Now asks.
 // Only you see it (the Bridge AI app, or a phone kept there): elsewhere it says where.
 
@@ -32,9 +34,16 @@ const KINDS = {
   bot: ['bot', tx('Bot')],
   botmemory: ['book', tx('Remembered by a bot')],
   note: ['book', tx('Memory')],
+  name: ['book', tx('Name in Memory')],
+  merge: ['split', tx('Memory')],
+  tidied: ['book', tx('Nightly tidy')],
 }
+// What a change of the nightly tidy's did to a note.
+const didTo = (x) => (x.act === 'retire' ? t('Retired: past its date') : x.act === 'replace' ? t('Replaced by "{title}"', { title: x.by || '' }) : null)
 export const MEETING_KINDS = ['meeting', 'video', 'picture', 'file']
 const ago = (iso) => (Date.now() - Date.parse(iso) < 60_000 ? t('just now') : fmtRelative(iso))
+// (A merge and a note's change aren't deleted: when they were made.)
+const since = (x, o) => (x.kind === 'merge' ? t('Merged {when}, {left}', o) : x.kind === 'tidied' ? t('Changed {when}, {left}', o) : t('Deleted {when}, {left}', o))
 const left = (iso) => { const n = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5)); return n <= 1 ? t('kept 1 more day') : t('kept {n} more days', { n }) }
 
 // Said before a meeting goes for good, as before it's deleted.
@@ -69,6 +78,33 @@ function DeleteNow({ name, disabled, about, onDelete }) {
   )
 }
 
+// Several done at once: each, once you ask to see them.
+function Several({ x, busy, onRestore, onDelete }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className="rd-several">
+      <button type="button" className="link-btn small" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>{open ? t('Hide them') : t('Show them')}</button>
+      {open && (
+        <ul id={id} className="rd-list">
+          {x.several.map((p) => {
+            const one = `${x.id}#${p.id}`
+            return (
+              <li key={p.id} className="rd-row" data-part={p.id}>
+                <span className="rd-what"><b title={p.title}>{p.title}</b>{didTo(p) && <span className="muted small">{didTo(p)}</span>}</span>
+                <span className="rd-acts">
+                  <button type="button" className="btn small" disabled={!!busy} onClick={() => onRestore(one, p.title)} aria-label={t('Restore {title}', { title: p.title })}><Icon name={busy === one ? 'refresh' : 'undo'} size={12} className={busy === one ? 'spin' : ''} /> {t('Restore')}</button>
+                  <DeleteNow name={p.title} disabled={!!busy} onDelete={() => onDelete(one, p.title)} />
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export default function RecentlyDeleted({ kinds = null }) {
   const { data, error } = usePoll('/trash', 10_000)
   const [busy, setBusy] = useState(null)
@@ -88,12 +124,15 @@ export default function RecentlyDeleted({ kinds = null }) {
   const items = data.items.filter((x) => !kinds || kinds.includes(x.kind))
   const bytes = items.reduce((n, x) => n + x.bytes, 0)
   const run = async (id, fn) => { setBusy(id); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(null) } }
-  const nameOf = (x) => (x.kind === 'video' ? t('Video of {title}', { title: x.of || x.title }) : x.title || t(KINDS[x.kind]?.[1] || tx('Deleted')))
-  const restore = (x) => run(x.id, async () => { const r = await restoreKept([x.id]); say(botBack(r.done[0]) || t('{title} is back.', { title: x.kind === 'meeting' ? r.done[0].title : nameOf(x) })) })
+  const nameOf = (x) => (x.several ? (x.kind === 'name' ? t('Tidy Up: {n} names', { n: x.several.length }) : t('Nightly tidy: {n} notes', { n: x.several.length })) : x.kind === 'merge' ? t('"{b}" merged into "{a}"', { a: x.into, b: x.title }) : x.kind === 'video' ? t('Video of {title}', { title: x.of || x.title }) : x.title || t(KINDS[x.kind]?.[1] || tx('Deleted')))
+  const restore = (id, name) => run(id, async () => { const r = await restoreKept([id]); say(botBack(r.done[0]) || memoryBack(r.done[0]) || t('{title} is back.', { title: name || r.done[0].title })) })
+  const remove = (id, said) => run(id, async () => { await deleteKept({ ids: [id] }); say(said) })
+  // (Deleted for good, a merge or a change to a note stays as it is: only the way back goes.)
+  const goneFor = (kind, title) => (kind === 'merge' ? t("The names stay merged. That can't be undone any more.") : kind === 'tidied' ? t("The notes stay as they are now. That can't be undone any more.") : t('{title} is deleted for good.', { title }))
   const what = (x) => [
-    x.kind === 'meeting' ? (x.parts ? t('Combined meeting') : length(x.seconds)) : x.kind === 'botmemory' ? t('Remembered by {bot}', { bot: x.of }) : x.kind === 'video' ? null : x.of ? t('{what} in {title}', { what: t(KINDS[x.kind][1]), title: x.of }) : t(KINDS[x.kind]?.[1] || tx('Deleted')),
+    x.kind === 'meeting' ? (x.parts ? t('Combined meeting') : length(x.seconds)) : x.kind === 'botmemory' ? t('Remembered by {bot}', { bot: x.of }) : x.kind === 'video' ? null : x.kind === 'tidied' ? (x.several ? x.of : [didTo(x), t('Nightly tidy'), x.of].filter(Boolean).join(' · ')) : x.several ? t('Memory') : x.of ? t('{what} in {title}', { what: t(KINDS[x.kind][1]), title: x.of }) : t(KINDS[x.kind]?.[1] || tx('Deleted')),
     x.bytes ? size(x.bytes) : null,
-    t('Deleted {when}, {left}', { when: ago(x.at), left: left(x.until) }),
+    since(x, { when: ago(x.at), left: left(x.until) }),
   ].filter(Boolean).join(' · ')
   return (
     <div className="rd" data-setting="deleted">
@@ -117,9 +156,10 @@ export default function RecentlyDeleted({ kinds = null }) {
                 {x.with?.map((w, i) => <span key={i} className="muted small">{t('Also brings back {title}, the combined meeting it was part of', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
-                <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>
-                <DeleteNow name={nameOf(x)} disabled={!!busy} about={x.kind === 'meeting' ? `${rows}${x.id}` : undefined} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
+                <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x.id, x.kind === 'meeting' ? null : nameOf(x))} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>
+                <DeleteNow name={nameOf(x)} disabled={!!busy} about={x.kind === 'meeting' ? `${rows}${x.id}` : undefined} onDelete={() => remove(x.id, goneFor(x.kind, nameOf(x)))} />
               </span>
+              {x.several && <Several x={x} busy={busy} onRestore={restore} onDelete={(id, title) => remove(id, goneFor(x.kind, title))} />}
             </li>
           ))}
         </ul>

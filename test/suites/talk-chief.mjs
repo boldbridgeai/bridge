@@ -471,6 +471,9 @@ try {
     // Typed, not said: as ever.
     await person(`/agents/${encodeURIComponent(chief)}/prompt`, { text: 'a typed note' })
     await until(() => chiefGot().find((x) => x.text === 'a typed note'), 15000, 200)
+    // (The stand-in has it a moment before Bridge AI has seen it go in, and hands work out at once, where a model
+    // thinks first: so till it's gone from the queue.)
+    await until(async () => !(await queued(chief)).length, 15000, 100)
     const o5 = await bridge('send', pay, 'Run the typed test')
     ok(o5.code === 0 && o5.ms < 2500 && !(await sends()).length, 'answering something typed: sent as ever, not held', o5.ms)
   })
@@ -1134,12 +1137,13 @@ try {
     const got = await until(() => chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) What needs me.')), 20000, 200)
     ok(!!got, 'the Chief tab held down on a phone: said to the Chief of Staff, through the relay', chiefGot().slice(n0).map((x) => x.text.slice(0, 40)))
     ok(!!(await until(() => f.evaluate(() => window.__said.includes('Noted.')), 15000, 200)), 'and its answer read aloud on the phone')
-    // A send held, stopped from the phone; a long name fits.
+    // A send held, stopped from the phone; a long name fits. ("For" once it waits for a press, as it does here half a second
+    // on: this phone isn't one Bridge AI keeps.)
     const c = bridge('send', long, 'Reconcile the March ledgers')
     const row = f.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 10000 })
     const fits = await f.evaluate(() => { const c = document.querySelector('.talk-card'); const r = c.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth + 1, wide: document.documentElement.scrollWidth - innerWidth } })
-    ok(fits.inside && fits.wide <= 1 && /Sending to The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
+    ok(fits.inside && fits.wide <= 1 && /(Sending to|For) The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
     await shot(p, `${tag}talk-chief-phone`)
     await row.first().locator('button', { hasText: 'Stop' }).tap()
     const o = await c

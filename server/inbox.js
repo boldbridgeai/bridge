@@ -138,7 +138,8 @@ async function deliver(plain, device, base, itself) {
     if (!text) return fail('error', 'it was empty')
     // As the phone does: a busy agent that can't take messages while it works holds it until it's free.
     const route = agent.status === 'working' && !agent.caps?.typeAhead ? 'queue' : 'prompt'
-    r = await call('POST', `/api/agents/${encodeURIComponent(pane)}/${route}`, { text })
+    // (Under the id the phone gave it: one that came before the link dropped isn't typed in again, index.js onlyOnce.)
+    r = await call('POST', `/api/agents/${encodeURIComponent(pane)}/${route}`, { text, ...(typeof plain.b?.cid === 'string' && plain.b.cid ? { cid: plain.b.cid.slice(0, 80) } : {}) })
     if (r.status < 300) return { ok: true, ...(route === 'queue' || r.json?.queued ? { held: true } : {}) }
   } else {
     // An answer: only to the question the phone saw, if it's still the one on screen.

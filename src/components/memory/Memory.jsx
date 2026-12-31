@@ -15,6 +15,7 @@ import { where } from '../settings/search.js'
 import '../meetings/meetings.css'
 import './memory.css'
 import { undoable } from '../../undoable.js'
+import { memoryBack } from '../trash/kept.js'
 
 // Memory (server/memoryview.js), a page in Meetings and in Dictations, a tab of each beside their
 // lists: what Bridge AI has learned from your meetings and dictations. Each shows what came up there,
@@ -91,7 +92,9 @@ export default function Memory({ from = 'meetings', onFrom = null }) {
   const again = () => { refresh(); refetch('/meetings') }
   const act = async (fn, after = again) => { setErr(null); try { await fn(); after() } catch (e) { setErr(e.message) } }
   const save = (x, patch) => act(() => api(`/meetings/memory/${x.id}`, { method: 'PATCH', body: patch }))
-  const remove = (x) => act(() => undoable(() => api(`/meetings/memory/${x.id}`, { method: 'DELETE' }), { text: t('Took {name} out of memory.', { name: x.term }), back: t('{title} is back.', { title: x.term }), changed: again }), () => {})
+  // Changed, and said with Undo: what's taken out or merged waits in Recently Deleted too.
+  const undone = (run, text, back) => act(() => undoable(run, { text, back, changed: () => { again(); refetch('/trash') } }), () => {})
+  const remove = (x) => undone(() => api(`/meetings/memory/${x.id}`, { method: 'DELETE' }), t('Took {name} out of memory.', { name: x.term }), (r) => memoryBack(r) || t('{title} is back.', { title: x.term }))
   // What came up here, and what you added; everything with All memory. The people you meet come
   // from meetings' invites and transcripts.
   const ours = (x) => all || x.source === 'you' || (from === 'dictations' ? x.dictations : x.meetings || []).length > 0
@@ -224,8 +227,8 @@ export default function Memory({ from = 'meetings', onFrom = null }) {
             {(waiting > 0 || same.length > 0 || little.length > 0) && (
               <div className="mm-looks">
                 {waiting > 0 && <KeepLine n={waiting} onOpen={() => setFocus({ kind: 'keep', scope: null })} />}
-                {same.length > 0 && <Same pairs={same} byId={byId} act={act} />}
-                {little.length > 0 && <Tidy list={little} byId={byId} act={act} />}
+                {same.length > 0 && <Same pairs={same} byId={byId} undone={undone} />}
+                {little.length > 0 && <Tidy list={little} byId={byId} undone={undone} />}
               </div>
             )}
             {/* Under what there is to look over: it's asked for by itself and grows when it comes,
@@ -463,8 +466,10 @@ function Look({ kind, icon, label, title, open, onOpen, children }) {
 
 // Two that look like the same one: merged under the name you pick (the other kept as another way
 // it's written), or said not to be.
-function Same({ pairs, byId, act }) {
+function Same({ pairs, byId, undone }) {
   const [open, setOpen] = useState(false)
+  const merge = (a, b) => undone(() => api('/memory/merge', { method: 'POST', body: { into: a.id, from: b.id } }), t('Merged {b} into {a}.', { a: a.term, b: b.term }), (r) => memoryBack(r))
+  const apart = (a, b) => undone(() => api('/memory/apart', { method: 'POST', body: { a: a.id, b: b.id } }), t("{a} and {b} stay two names. They won't be offered again.", { a: a.term, b: b.term }), t('{a} and {b} are offered again.', { a: a.term, b: b.term }))
   const rows = pairs.map(([a, b]) => [byId[a], byId[b]]).filter(([a, b]) => a && b)
   if (!rows.length) return null
   return (
@@ -476,9 +481,9 @@ function Same({ pairs, byId, act }) {
           <div key={`${a.id}:${b.id}`} className="mm-same-row" data-pair={`${a.term}|${b.term}`}>
             <span className="mm-same-what">{t('"{a}" and "{b}"', { a: a.term, b: b.term })}</span>
             <span className="mm-same-acts">
-              <button type="button" className="btn small" onClick={() => act(() => api('/memory/merge', { method: 'POST', body: { into: a.id, from: b.id } }))}>{t('Keep "{name}"', { name: a.term })}</button>
-              <button type="button" className="btn small" onClick={() => act(() => api('/memory/merge', { method: 'POST', body: { into: b.id, from: a.id } }))}>{t('Keep "{name}"', { name: b.term })}</button>
-              <button type="button" className="ghost-btn" onClick={() => act(() => api('/memory/apart', { method: 'POST', body: { a: a.id, b: b.id } }))}>{t('Not the same')}</button>
+              <button type="button" className="btn small" onClick={() => merge(a, b)}>{t('Keep "{name}"', { name: a.term })}</button>
+              <button type="button" className="btn small" onClick={() => merge(b, a)}>{t('Keep "{name}"', { name: b.term })}</button>
+              <button type="button" className="ghost-btn" onClick={() => apart(a, b)}>{t('Not the same')}</button>
             </span>
           </div>
         ))}
@@ -488,19 +493,21 @@ function Same({ pairs, byId, act }) {
 }
 
 // What looks like it adds little, each with why, all ticked: the ticked ones taken out, the others
-// kept (and not offered again). Nothing goes until you say.
-function Tidy({ list: these, byId, act }) {
+// kept (and not offered again). Nothing goes until you say, and what does can be put back for 30 days.
+function Tidy({ list: these, byId, undone }) {
   const [open, setOpen] = useState(false)
   const [off, setOff] = useState(() => new Set()) // unticked
   const rows = these.map((x) => ({ ...x, t: byId[x.id] })).filter((x) => x.t)
   if (!rows.length) return null
   const out = rows.filter((x) => !off.has(x.id)).map((x) => x.id)
   const kept = rows.filter((x) => off.has(x.id)).map((x) => x.id)
+  const remove = () => undone(() => api('/memory/tidy', { method: 'POST', body: { remove: out, keep: kept } }), out.length === 1 ? t('Took {name} out of memory.', { name: byId[out[0]].term }) : t('Took {n} names out of memory.', { n: out.length }), (r) => memoryBack(r))
+  const stay = () => undone(() => api('/memory/tidy', { method: 'POST', body: { keep: rows.map((x) => x.id) } }), rows.length === 1 ? t("Kept {name}. It won't be offered again.", { name: rows[0].t.term }) : t("Kept {n} names. They won't be offered again.", { n: rows.length }), rows.length === 1 ? t('{name} is offered again.', { name: rows[0].t.term }) : t('{n} names are offered again.', { n: rows.length }))
   const flip = (id) => setOff((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   return (
     <Look kind="tidy" icon="trash" label={t('Tidy Up')} open={open} onOpen={setOpen}
       title={rows.length === 1 ? t('{n} looks like it adds little', { n: 1 }) : t('{n} look like they add little', { n: rows.length })}>
-      <p className="muted small">{t('Places, languages, days and everyday words that speech to text spells right anyway, and terms that came up once a while ago with nothing to fix. Summaries no longer add these. Nothing goes until you say.')}</p>
+      <p className="muted small">{t('Places, languages, days and everyday words that speech to text spells right anyway, and terms that came up once a while ago with nothing to fix. Summaries no longer add these. Nothing goes until you say, and what does waits in Recently Deleted for 30 days.')}</p>
       <div className="mm-rows mm-tidy-list">
         {rows.map((x) => (
           <label key={x.id} className="st-check mm-tidy-row" data-term={x.t.term}>
@@ -510,10 +517,10 @@ function Tidy({ list: these, byId, act }) {
         ))}
       </div>
       <div className="mm-acts">
-        <button type="button" className="btn small primary" disabled={!out.length} onClick={() => act(() => api('/memory/tidy', { method: 'POST', body: { remove: out, keep: kept } }))}>
+        <button type="button" className="btn small primary" disabled={!out.length} onClick={remove}>
           {!kept.length ? (out.length === 1 ? t('Remove it') : t('Remove all {n}', { n: out.length })) : t('Remove {n}, keep the rest', { n: out.length })}
         </button>
-        <button type="button" className="ghost-btn" onClick={() => act(() => api('/memory/tidy', { method: 'POST', body: { keep: rows.map((x) => x.id) } }))}>{t('Keep them all')}</button>
+        <button type="button" className="ghost-btn" onClick={stay}>{t('Keep them all')}</button>
       </div>
     </Look>
   )

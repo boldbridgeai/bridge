@@ -15,7 +15,7 @@ const VERSION_WORD = 'version|release|node|macos|ios|ipados|safari|chrome|firefo
 // ---------- Where a sentence ends ----------
 // Never the end, whatever comes next; and only the end when a capital (or nothing more) follows.
 const NEVER = /(?:^|[\s("'])(?:e\.g|i\.e|vs|cf|mr|mrs|ms|dr|approx|fig|nos)\.$/i
-const MAYBE = /(?:^|[\s("'])(?:etc|inc|ltd|co|corp|jr|sr|no|[ap]\.m|[A-Z])\.$|…$|\.\.\.$/i
+const MAYBE = /(?:^|[\s("'])(?:etc|inc|ltd|co|corp|jr|sr|no|[ap]\.m|(?:[A-Z]\.)*[A-Z])\.$|…$|\.\.\.$/i
 // The places in a line where its sentences end (after the full stop, and what closes it). done: nothing
 // more is coming, so what's left is one too.
 function ends(line, done) {
@@ -191,7 +191,7 @@ export function earWords(text, lang = 'en') {
 
 function english(text) {
   let s = text
-    .replace(/\be\.g\.,?/gi, 'for example,').replace(/\bi\.e\.,?/gi, 'that is,').replace(/\bvs\.?(?=\s)/gi, 'versus')
+    .replace(/\be\.g\.,?/gi, 'for example,').replace(/\bi\.e\.,?/gi, 'that is,').replace(/\bvs\.?(?=\s)(?!\s+Code\b)/gi, 'versus')
     .replace(/\betc\.(?=\s*$)/i, 'and so on.').replace(/\betc\.?/gi, 'and so on').replace(/\bapprox\.(?=\s)/gi, 'about')
     .replace(/\bw\/o\b/g, 'without').replace(/\bw\/(?=\s)/g, 'with')
     .replace(/\s*(?:->|=>|⇒)\s*/g, ' to ')
@@ -202,15 +202,15 @@ function english(text) {
     .replace(/\b(20\d\d)-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?Z?)?\b/g, (all, y, m, d, at) => (Number(m) >= 1 && Number(m) <= 12 ? `${MONTHS[m - 1]} ${Number(d)}${Number(y) === new Date().getFullYear() ? '' : `, ${y}`}${at ? ` at ${at}` : ''}` : all))
     .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?\s+(\d{1,2})\b/g, (all, m, d) => `${MONTHS.find((x) => x.startsWith(m.slice(0, 3)))} ${d}`)
     // 14:30 and 10:00 AM
-    .replace(/\b([01]?\d|2[0-4]):([0-5]\d)(?::[0-5]\d)?(\s*[ap]\.?m\b\.?)?/gi, (all, h, m, half, at, whole) => {
+    .replace(/\b([01]?\d|2[0-4]):([0-5]\d)(?::[0-5]\d)?(\s*(?:[ap]m\b|[ap]\.m\b\.?))?/gi, (all, h, m, half, at, whole) => {
       if (/[\w:.]$/.test(whole.slice(0, at)) || /^:?\d/.test(whole.slice(at + all.length))) return all
       const n = Number(h)
       const min = m === '00' ? '' : `:${m}`
-      if (half) return `${n}${min} ${/p/i.test(half) ? 'PM' : 'AM'}`
+      if (half) return `${n}${min} ${/p/i.test(half) ? 'PM' : 'AM'}${half.endsWith('.') && /^\s*$/.test(whole.slice(at + all.length)) ? '.' : ''}`
       if (n > 12 || n === 0) return `${n % 12 || 12}${min} ${n >= 12 && n < 24 ? 'PM' : 'AM'}`
       return min ? `${n}${min}` : `${n} o'clock`
     })
-    .replace(/\b(\d{1,2})\s?([ap])\.?m\b\.?/gi, (all, h, x) => `${h} ${x.toUpperCase()}M`)
+    .replace(/\b(\d{1,2})\s?(?:([ap])m\b|([ap])\.m\b\.?)/gi, (all, h, x, y, at, whole) => `${h} ${(x || y).toUpperCase()}M${all.endsWith('.') && /^\s*$/.test(whole.slice(at + all.length)) ? '.' : ''}`)
     // $3.2M, $450k, £12
     .replace(/([$€£])\s?(\d[\d,]*(?:\.\d+)?)\s?(k|K|M|B)\b/g, (all, c, n, u) => `${n} ${BIG[u]} ${c === '$' ? 'dollars' : c === '€' ? 'euros' : 'pounds'}`)
     // 3/10 tests, 10/12 passed
@@ -248,6 +248,83 @@ export function pieces(list, lang = 'en') {
     else out.push({ text: x.text, para: !!x.para })
   }
   return out
+}
+
+// ---------- The same words, for the voice that reads as a person does ----------
+// Phonon (server/voicespeak.js) is given English as it's written, and says most of it well: "PR 684", "the API",
+// "2:05 PM", "100%", "the 21st". Not all: some names it says as one odd word (macOS, userId), marks it has no sound for
+// (# / _ ~), and a full stop inside a number or a name ends its sentence there (3.31.2, 12.5%, boldbridge.ai). Those
+// are written out here, just before it's asked: what the page has of a sentence (what's been heard of it, what it
+// was interrupted at) stays as it was. Each was found by making the sound of both and comparing them.
+const LETTERS = new Set(['id', 'ids', 'url', 'urls', 'api', 'apis', 'ui', 'ux', 'ip', 'db', 'js', 'ts', 'css', 'html', 'cpu', 'gpu', 'pr', 'ci', 'os', 'ai', 'ssh', 'http', 'https', 'pdf', 'csv', 'mcp', 'cli'])
+const lettered = (w) => { const m = LETTERS.has(w.toLowerCase()) && w.match(/^(ids|urls|apis)$/i) ? [w.slice(0, -1), "'s"] : LETTERS.has(w.toLowerCase()) ? [w, ''] : null; return m ? `${m[0].toUpperCase().split('').join(' ')}${m[1]}` : w.toLowerCase() }
+const NAMES = [
+  [/\bids?\b/g, lettered],
+  [/\bAI\b/g, 'A I'], [/\bmacOS\b/g, 'mac O S'], [/\biPadOS\b/g, 'iPad O S'], [/\b(watch|tv|vision)OS\b/g, '$1 O S'],
+  [/\bOpenAI\b/g, 'Open A I'], [/\bxAI\b/g, 'x A I'], [/\bGPT-?4o\b/g, 'GPT 4 oh'], [/\bNode\.js\b/gi, 'Node'], [/\b(Next|Vue|Three|Nuxt|Express)\.js\b/g, '$1 JS'],
+  [/\bkubectl\b/gi, 'kube control'], [/\bk8s\b/gi, 'Kubernetes'], [/\bnginx\b/gi, 'engine X'], [/\bpnpm\b/gi, 'P N P M'], [/\bSQLite\b/gi, 'S Q lite'],
+  [/\bVite\b/g, 'Veet'], [/\bGUI(s?)\b/g, 'gooey$1'], [/\bregex(?:es)?\b/gi, (x) => (/es$/i.test(x) ? 'reg exes' : 'reg ex')], [/\basync\b/gi, 'ay sink'], [/\bsrc\b/g, 'source'],
+  [/\bstd(in|out)\b/g, 'standard $1'], [/\bstderr\b/g, 'standard error'], [/\bC\+\+/g, 'C plus plus'], [/\b([CF])#/g, '$1 sharp'],
+]
+const ODD = { ß: 'ss', Æ: 'Ae', æ: 'ae', Œ: 'Oe', œ: 'oe', Þ: 'Th', þ: 'th', Ð: 'D', ð: 'd', Đ: 'D', đ: 'd', Ł: 'L', ł: 'l', Ø: 'O', Ħ: 'H', ħ: 'h', ı: 'i' }
+const digits = (x) => String(x).split('').join(' ')
+// 1205 as an issue's number is: "12 oh 5"; five of them and more, one by one.
+const numbered = (n) => (n.length <= 3 ? n : n.length > 4 ? digits(n) : n.endsWith('00') ? (n.endsWith('000') ? `${n[0]} thousand` : `${Number(n.slice(0, 2))} hundred`) : `${Number(n.slice(0, 2))} ${n[2] === '0' ? `oh ${n[3]}` : n.slice(2)}`)
+const PER = { s: 'a second', sec: 'a second', second: 'a second', min: 'a minute', minute: 'a minute', h: 'an hour', hr: 'an hour', hour: 'an hour', d: 'a day', day: 'a day', week: 'a week', wk: 'a week', mo: 'a month', month: 'a month', yr: 'a year', year: 'a year' }
+const COINS = { $: ['dollar', 'cent'], '€': ['euro', 'cent'], '£': ['pound', 'penny'] }
+const some = (n, one, many = `${one}s`) => `${n} ${n === '1' ? one : many}`
+export function aloud(text) {
+  let s = String(text || '').normalize('NFC')
+    .replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'").replace(/[\u00a0\u2009\u202f]/g, ' ')
+    .replace(/https?:\/\/(?:www\.)?/gi, '')
+    .replace(/\be\.g\.,?/gi, 'for example,').replace(/\bi\.e\.,?/gi, 'that is,').replace(/\betc\.?(?=[\s,;)]|$)/gi, (x, at, all) => (x.endsWith('.') && /^\s*$/.test(all.slice(at + x.length)) ? 'and so on.' : 'and so on'))
+    .replace(/\bvs\.?(?=\s)(?!\s+Code\b)/g, 'versus').replace(/\bNo\.\s*(?=\d)/g, 'number ')
+    .replace(/\bDr\.(?=\s+\p{Lu})/gu, 'Doctor').replace(/\bMr\.(?=\s)/g, 'Mister').replace(/\bMrs\.(?=\s)/g, 'Missus').replace(/\bMs\.(?=\s)/g, 'Miz')
+    // U.S., a.m., J. Smith: the letters, with no full stop among them.
+    .replace(/\b([ap])\.m\.?(?=$|[\s,;:)])/gi, (x, l, at, all) => `${l.toUpperCase()}M${x.endsWith('.') && /^\s*$/.test(all.slice(at + x.length)) ? '.' : ''}`)
+    .replace(/\b(?:\p{Lu}\.){2,}/gu, (x, at, all) => `${x.replace(/\./g, ' ').trim()}${/^\s*$/.test(all.slice(at + x.length)) ? '.' : ''}`)
+    .replace(/(^|\s)(\p{Lu})\.(?=\s+\p{Lu}\p{Ll})/gu, '$1$2')
+  for (const [re, to] of NAMES) s = s.replace(re, to)
+  s = english(s)
+    // $3.40, €5, $3.2 million
+    .replace(/([$€£])\s?(\d+(?:,\d{3})*)(?:\.(\d+))?(?:\s(thousand|million|billion|trillion)\b)?/g, (_, c, n, part, big) => {
+      const [one, small] = COINS[c]
+      if (big) return `${n}${part ? ` point ${digits(part)}` : ''} ${big} ${one}s`
+      const cents = part && part.length === 2 ? String(Number(part)) : null
+      if (part && !cents) return `${n} point ${digits(part)} ${one}s`
+      const less = cents && cents !== '0' ? some(cents, small, small === 'penny' ? 'pence' : `${small}s`) : ''
+      return less && n === '0' ? less : `${some(n, one)}${less ? ` and ${less}` : ''}`
+    })
+    // 14:05 and 2:05: "2 oh 5".
+    .replace(/\b(\d{1,2}):([0-5]\d)\b(?!:?\d)/g, (_, h, m) => `${Number(h)}${m === '00' ? '' : m[0] === '0' ? ` oh ${m[1]}` : ` ${m}`}`)
+    // 192.168.1.4, 12.5%, 0.25
+    .replace(/\b\d+(?:\.\d+){2,}\b/g, (x) => x.split('.').join(' point '))
+    .replace(/(\d)\.(\d+)/g, (_, a, b) => `${a} point ${b.length === 1 ? b : digits(b)}`).replace(/(^|\s)\.(\d+)\b/g, (_, a, b) => `${a}point ${digits(b)}`)
+    .replace(/(\d)\s?%/g, '$1 percent')
+    // PR 1205, issue #1205, number 1205, port 4747
+    .replace(/\b(PRs?|MRs?|pull requests?|issues?|numbers?|tickets?|ports?|localhost|[A-Z]{2,5})([ -])#?(\d{4,})\b(?![,.]\d)/g, (_, w, gap, n) => `${w} ${numbered(n)}`)
+    .replace(/(^|[\s(])#(\d+)\b/g, (_, a, n) => `${a}number ${numbered(n)}`)
+    .replace(/\b(\d{1,4})\s?[-–]\s?(\d{1,4})\b(?!-)/g, (all, a, b) => (Number(a) < Number(b) ? `${a} to ${b}` : all))
+    .replace(/\b([A-Z]{1,5})-(\d+)\b/g, '$1 $2')
+    // tokens/s, 1/2, and/or
+    .replace(/(?<=\p{L}|\d)\/([a-z]+)\b/giu, (all, u) => (PER[u] ? ` ${PER[u]}` : all))
+    .replace(/\b1\/2\b/g, 'a half').replace(/\b1\/3\b/g, 'a third').replace(/\b1\/4\b/g, 'a quarter').replace(/\b3\/4\b/g, 'three quarters').replace(/(\d)\s?½/g, '$1 and a half').replace(/½/g, 'a half')
+    .replace(/([\w-])@([\w-])/g, '$1 at $2')
+    // boldbridge.ai, script.sh, .env
+    .replace(/(\w)\.(com|org|net|io|dev|ai|co|app|sh|gov|edu)\b/gi, (_, a, x) => `${a} dot ${/^(?:com|org|net|dev|app|gov)$/i.test(x) ? x.toLowerCase() : x.toUpperCase().split('').join(' ')}`)
+    .replace(/(^|[\s"(])\.(?=[a-z])/gi, '$1dot ').replace(/(\p{L})\.(?=\p{L})/gu, '$1 dot ')
+    // userId, createdAt (never iPhone or eBay)
+    .replace(/\b(?!i(?:Phone|Pad|Pod|OS|Mac|Cloud|Message)|eBay)[a-z]+(?:[A-Z][a-z\d]*)+\b/g, (x) => x.replace(/([a-z\d])([A-Z])/g, '$1 $2').split(' ').map(lettered).join(' '))
+    .replace(/(^|[\s(])[~≈]\s?(?=\d)/g, '$1about ').replace(/(^|[\s(])<\s?(?=\d)/g, '$1under ').replace(/(^|[\s(])>\s?(?=\d)/g, '$1over ')
+    .replace(/(^|\s)--?(?=[a-z])/gi, '$1')
+    .replace(/\s*&\s*/g, ' and ').replace(/[ßÆæŒœÞþÐðĐđŁłØĦħı]/g, (c) => ODD[c]).replace(/[\u00c0-\u00de\u0100-\u024fëîïõùû]/g, (c) => c.normalize('NFD').replace(/\p{M}/gu, '')).replace(/\s?[µμ]s\b/g, ' microseconds').replace(/[µμ]/g, 'micro')
+    .replace(/(?<=\d):(?=\d)/g, ' to ').replace(/:(?=\S)/g, ' ')
+    // What's left that it has no sound for.
+    .replace(/[^\p{L}\p{M}\p{N}\s.,;:!?'"%$€£()+=@°×÷±²≥≤–—…-]/gu, ' ')
+    .replace(/[≤]/g, ' at most ').replace(/[€£]/g, ' ')
+    .replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim()
+  if (/^[^\p{L}\d]*\p{Lu}/u.test(String(text))) s = s.replace(/^\p{Ll}/u, (c) => c.toUpperCase())
+  return s
 }
 
 // ---------- The same answer, shown in the card ----------

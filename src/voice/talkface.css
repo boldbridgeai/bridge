@@ -1,0 +1,89 @@
+/* The Talk card (TalkFace.jsx). The meetings card's own look (meetings.css, .float-card and fc-), and here only what it
+   has no need of: where it is in Bridge AI's window, the wave that moves with the sound, and a space for what's said. */
+.talk-card.here { position: fixed; z-index: 390; max-width: calc(100vw - 16px); --fc-more-max: calc(100vh - 150px); cursor: grab; touch-action: none; }
+.talk-card.here .fc-more { overscroll-behavior: contain; }
+.talk-only-sends { cursor: default; }
+
+/* The bar. Its dot, in the app's accent colour; the wave itself, small, with the rest closed. */
+.float-card .tkf-dot .rec-dot { background: var(--accent); }
+.float-card .tkf-dot .rec-dot::after { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+.float-card .tkf-dot:not(.live) .rec-dot::after { display: none; }
+.float-card .tkf-dot.off .rec-dot { background: var(--ink-3); }
+.float-card .tkf-dot.bad .rec-dot { background: var(--warning); }
+.tkf .tk-state { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tkf .fc-x:disabled { opacity: .45; cursor: default; }
+.tkf .fc-x:disabled:hover { background: none; color: var(--ink-2); }
+.tkf .tk-mute.on { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+.tkf .tkf-x:hover { color: #fff; background: var(--fc-rec); }
+
+.tkf-dot .tkf-shape { margin: -5px; }
+
+/* The wave (shape.js): your voice in the words' own colour, as dictation's bars are; its own in the app's accent colour. */
+.tkf-shape { flex: none; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 62%, transparent); transition: color .3s; }
+.tkf-shape svg { display: block; overflow: visible; }
+.tkf-shape path { fill: currentColor; }
+.tkf-shape.s-speaking { color: var(--accent); }
+.tkf-shape:is(.s-muted, .s-paused, .s-away, .s-far, .s-ended, .s-ready) { color: var(--ink-3); }
+.tkf-shape:is(.s-lost, .s-error) { color: var(--warning); }
+
+/* (Room for its pin, lit, which reaches past the rest.) */
+.tkf .fc-more { margin-right: -6px; padding-right: 6px; }
+.tkf .fc-links { margin-right: 0; }
+.tkf .tkf-pin { margin-right: -6px; }
+.tkf-stage { container-type: inline-size; display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 60px; }
+.tkf-stage.tall { height: 198px; grid-template-rows: 60px auto minmax(0, 1fr); }
+.tkf-at { display: block; width: 60px; height: 60px; transition: transform .5s cubic-bezier(.3, .7, .2, 1); }
+.tkf-line { min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; animation: tkf-in .35s ease-out; }
+.tkf-stage.tall:not(.answer) .tkf-at { transform: translate(calc(50cqw - 30px), 6px); }
+.tkf-stage.tall:not(.answer) .tkf-line { grid-area: 2 / 1 / 3 / 3; margin-top: 14px; padding: 0 8px; text-align: center; }
+.tkf-stage.tall:not(.words) .tkf-at { transform: translate(calc(50cqw - 30px), 42px); }
+.tkf-stage.tall:not(.words) .tkf-line { margin-top: 62px; }
+.tkf-stage.tall.answer .tkf-line { animation-delay: .15s; animation-fill-mode: backwards; } /* (once the wave has gone by) */
+@keyframes tkf-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tkf-at, .tkf-shape { transition: none; } .tkf-line, .float-card .tkf-said { animation: none; } }
+
+/* What was said: always as tall, whatever comes; more of it scrolls inside. Its words can be selected. Once it answers,
+   what you said is two lines at most, as the meetings card's are. */
+.float-card .tkf-said { grid-area: 3 / 1 / 4 / 3; height: calc(100% - 10px); align-self: end; align-content: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-right: -6px; padding-right: 6px; cursor: auto; touch-action: pan-y; user-select: text; -webkit-user-select: text; animation: tkf-in .35s ease-out; }
+.tkf-said:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+/* (Where there's more it fades, as the menu bar's card does (allof.css), a line and a bit deep: it's a small space. Not
+   while the keyboard is in it, whose ring the fade would hide.) */
+.tkf-said.up { --gc-up: 26px; }
+.tkf-said.down { --gc-down: 26px; }
+.tkf-said:focus-visible { -webkit-mask-image: none; mask-image: none; }
+.tkf-said .fc-said-line { overflow-wrap: anywhere; }
+.tkf-said .fc-said-line:last-child { display: block; overflow: visible; -webkit-line-clamp: unset; white-space: pre-wrap; }
+
+/* What waits for you: a message about to be sent, a question, a voice to download. */
+.tkf .talk-sends { max-height: 226px; overflow-y: auto; overscroll-behavior: contain; gap: 6px; }
+.tkf .talk-send { padding: 9px 10px; border-radius: 10px; background: var(--pane-2); gap: 8px; align-items: flex-start; }
+.tkf .talk-send > svg { margin-top: 2px; }
+.tkf .talk-send-what { flex: 1 1 200px; color: var(--ink); }
+.tkf .talk-send-acts { margin-left: 21px; }
+.tkf .talk-send .btn:not(.primary), .tkf .fc-banner .btn:not(.primary) { background: var(--pane); }
+.tkf .talk-voice { width: 100%; }
+.tkf .talk-voice-acts { flex-wrap: wrap; gap: 6px 8px; }
+.tkf .talk-voice-acts > * { flex: none; white-space: nowrap; }
+.tkf .talk-note { color: var(--ink-2); }
+.tkf .talk-note .fc-link { display: inline; height: auto; }
+
+.tkf .fc-acts .btn > svg { flex: none; }
+.tkf .fc-acts .talk-btn { height: 26px; padding: 0 11px; gap: 5px; border-radius: 8px; border-color: transparent; background: var(--accent-fill); color: var(--on-accent); font-size: 12px; }
+.tkf .fc-acts .talk-btn > svg { color: inherit; }
+.tkf .fc-acts .talk-btn:hover { filter: brightness(1.08); }
+.tkf .fc-acts .talk-btn.on { background: var(--accent-soft); color: var(--accent); }
+
+/* On a phone: above the tabs, its width less the margins, its buttons a thumb's size. */
+.talk-card.phone { top: auto; left: 16px; right: 16px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); --fc-more-max: calc(62vh - 60px); padding: 10px 14px 14px; cursor: default; }
+.talk-card.phone .fc-head { min-height: 36px; }
+.talk-card.phone .fc-x { width: 40px; height: 40px; }
+.talk-card.phone .tkf-stage.tall { height: 210px; }
+.talk-card.phone .fc-said p { font-size: 14px; }
+.talk-card.phone .fc-acts .btn, .talk-card.phone .fc-acts .talk-btn, .talk-card.phone .talk-send .btn, .talk-card.phone .talk-voice-acts .btn { height: 40px; padding: 0 16px; font-size: 14px; }
+.talk-card.phone .talk-voice-acts .fc-link { height: 40px; }
+/* (On a narrow one each row still fits a line; on a short one the voice it offers leaves them on the screen.) */
+@media (max-width: 340px) { .talk-card.phone .fc-acts .btn, .talk-card.phone .fc-acts .talk-btn { padding: 0 13px; } .talk-card.phone .talk-voice-acts .btn { padding: 0 12px; } .talk-card.phone .talk-voice-acts svg { display: none; } }
+@media (max-height: 640px) { .talk-card.phone .tkf-stage.tall:has(~ .fc-banner .talk-better) { height: 118px; } }
+
+/* Over other apps (MiniTalk.jsx): a window of its own, the card all that shows of it. */
+html.is-talkcard, html.is-talkcard body, html.is-talkcard #root { background: transparent !important; overflow: hidden; }
