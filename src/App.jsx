@@ -65,6 +65,7 @@ import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine,
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel } from './components/NeedsYou.jsx'
 import { countOf, setNeeds, agentNeeds } from './needs.js'
 import { send as sendNow, backInBox } from './sendbox.js'
+import { notSentWaits } from './components/StartBox.jsx'
 import PhoneButton from './card/PhoneButton.jsx'
 import { isQuiet } from '../shared/focus.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
@@ -1305,6 +1306,7 @@ function App() {
   // Started from Home: the agent takes Home's tab, as the thread takes the new-thread page in T3.
   const fromHome = (out) => { if (out?.paneId) openAgent(out.paneId, wide ? { replace: 'view:new' } : {}) }
   const openNew = () => openAgent('view:new')
+  useEffect(() => { if (!cloudOnly) notSentWaits(fleet?.notSent || 0) }, [fleet?.notSent])
   const queuedFor = (id) => fleet?.queue?.[id] || []
   const deliveredFor = (id) => fleet?.delivered?.[id] || []
   // A plain terminal on the device on screen, for anything you'd type yourself (brew upgrade, a

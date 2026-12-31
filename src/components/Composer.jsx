@@ -56,7 +56,9 @@ export function carryDraft(from, to) {
   const d = boxes.get(from)?.now() || loadDraft(from)
   if (!d.text.trim() && !d.files.length) return
   const there = boxes.get(to)?.now() || loadDraft(to)
-  const both = { text: there.text.trim() ? `${there.text.replace(/\s+$/, '')}\n\n${d.text}` : d.text, files: [...there.files, ...d.files.filter((f) => !there.files.some((x) => x.path === f.path))] }
+  // (why: one in it wasn't sent, and it still says so there.)
+  const why = there.why || d.why
+  const both = { text: there.text.trim() ? `${there.text.replace(/\s+$/, '')}\n\n${d.text}` : d.text, files: [...there.files, ...d.files.filter((f) => !there.files.some((x) => x.path === f.path))], ...(why ? { why } : {}) }
   for (const [id, x] of [[from, { text: '', files: [] }], [to, both]]) { saveDraft(id, x); boxes.get(id)?.set(x) }
 }
 // Files for an agent's next message, whether or not it's the one on screen; its text only if nothing's

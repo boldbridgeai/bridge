@@ -322,9 +322,19 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     const why = lost.length > 1 ? t("These can't be opened again once closed: {names}.", { names }) : lost[0].sessionId ? t("{name} can't be opened again once closed: {kind} doesn't go back to an earlier conversation.", { name: names, kind: lost[0].kindLabel || lost[0].kind }) : t("{name} can't be opened again once closed: Bridge AI knows of no conversation of its own to go back to.", { name: names })
     return lost.length < agents.length ? `${why} ${t('The others are kept, and you can open them again from History.')}` : why
   }
-  const closeAndSay = async (path, label) => {
+  // What's still held for them (server/notsent.js): not sent once they're closed, and where it is then.
+  const waitsWords = (list) => {
+    const n = (reopens) => list.filter((a) => !a.cloud && !!a.reopens === reopens).reduce((s, a) => s + (fleet?.queue?.[a.paneId] || []).filter((x) => !x.pick).length, 0)
+    const back = n(true), start = n(false)
+    return [
+      back === 1 ? t('1 message still waits to be sent. It won\'t be once this is closed: it\'s there when you open the agent again.') : back > 1 ? t('{n} messages still wait to be sent. They won\'t be once this is closed: they\'re there when you open the agent again.', { n: back }) : '',
+      start === 1 ? t('1 message still waits to be sent. It won\'t be once this is closed: it goes back in the box where you start an agent.') : start > 1 ? t('{n} messages still wait to be sent. They won\'t be once this is closed: they go back in the box where you start an agent.', { n: start }) : '',
+    ].filter(Boolean).join('\n\n')
+  }
+  // told: what waits for them was said as you closed them.
+  const closeAndSay = async (path, label, told) => {
     try {
-      const r = await api(path, { method: 'POST' })
+      const r = await api(path, { method: 'POST', body: { told: !!told } })
       const kept = r?.closed || []
       did({ text: closedNote(label, r), ...(kept.length ? { undo: async () => {
         let first = null, fresh = 0
@@ -337,9 +347,10 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const closeTab = (tab) => {
     const n = tab.panes.length
     const own = tab.panes.some((p) => p.worktree)
-    const kept = keptWords((fleet?.agents || []).filter((a) => a.tabId === tab.tabId))
-    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${kept ? `\n\n${kept}` : ''}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
-    closeAndSay(`/tabs/${encodeURIComponent(tab.tabId)}/close`, tab.label)
+    const mine = (fleet?.agents || []).filter((a) => a.tabId === tab.tabId)
+    const kept = keptWords(mine), waits = waitsWords(mine)
+    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${kept ? `\n\n${kept}` : ''}${waits ? `\n\n${waits}` : ''}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
+    closeAndSay(`/tabs/${encodeURIComponent(tab.tabId)}/close`, tab.label, waits)
   }
   // Reorder spaces (and tabs inside a space); herdr gets the same order.
   const moveWs = (id, to) => {
@@ -398,8 +409,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   }
 
   const closeWs = (g) => {
-    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}${keptWords(g.agents) ? `\n\n${keptWords(g.agents)}` : ''}`)) return
-    closeAndSay(`/workspaces/${encodeURIComponent(g.id)}/close`, g.label)
+    const waits = waitsWords(g.agents)
+    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}${keptWords(g.agents) ? `\n\n${keptWords(g.agents)}` : ''}${waits ? `\n\n${waits}` : ''}`)) return
+    closeAndSay(`/workspaces/${encodeURIComponent(g.id)}/close`, g.label, waits)
   }
 
   const spaceOf = (id) => (fleet?.workspaces || []).find((w) => w.id === id) || { id }

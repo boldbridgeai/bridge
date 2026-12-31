@@ -47,7 +47,7 @@ export function cleanRow(r) {
     state: ['open', 'closed', 'settled'].includes(r.state) ? r.state : paneId ? 'open' : 'closed', status: cleanText(r.status, 20), chief: r.chief === true,
     name: cleanText(r.name, 160), named: r.named === true, first: cleanText(r.first, 300), workspace: cleanText(r.workspace, 120), project: cleanText(r.project, 200), branch: cleanText(r.branch, 200),
     cwd: cleanText(r.cwd, 4096), fullCwd: cleanText(r.fullCwd, 4096), last: time(r.last), closedAt: cleanText(r.closedAt, 40), said: cleanText(r.said, 300), why: cleanWhy(r.why),
-    ...(r.never === true ? { never: true } : {}), ...(['kind', 'folder'].includes(r.cant) ? { cant: r.cant } : {}),
+    ...(r.never === true ? { never: true } : {}), ...(['kind', 'folder'].includes(r.cant) ? { cant: r.cant } : {}), ...(count(r.notSent) ? { notSent: count(r.notSent) } : {}),
   }
 }
 const CODES = ['time', 'unread', 'cut', 'namesOnly', 'agyOnly', 'stopped', 'older', 'olderRecent']
