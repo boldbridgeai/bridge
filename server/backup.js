@@ -800,7 +800,7 @@ export function routes(app, x) {
   app.post('/api/backup/incoming', wrap((req) => {
     const m = fromMachine(req)
     const r = incoming(m, req.body || {})
-    x.notify?.({ kind: 'machine', title: `${m.name} is moving its Bridge AI setup here`, body: `See what comes in ${placeEn('backup', { accounts: accountsOn() })}, and apply it there.`, url: '/#settings/backup', tag: `backup-${r.id}` })
+    x.notify?.({ kind: 'machine', title: `${m.name} is moving its Bridge AI setup here`, body: `See what comes in ${placeEn('backup', { accounts: accountsOn() })}, and apply it there.`, url: '/?settings=backup', tag: `backup-${r.id}` })
     return r
   }))
   app.post('/api/backup/withdrawn', wrap((req) => withdrawn(fromMachine(req), req.body || {})))

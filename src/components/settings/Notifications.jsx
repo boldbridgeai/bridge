@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, refetch, usePoll, phoneApp, phoneComputers } from '../../api.js'
+import { api, refetch, usePoll, phoneComputers } from '../../api.js'
 import { useSettings, SaveNote } from './General.jsx'
 import { pushSupport, pushState, enablePush, disablePush, isIOS } from '../../pwa.js'
 import { ScreenNotify } from '../remote/Settings.jsx'
@@ -17,12 +17,14 @@ import { Advanced, More } from './Advanced.jsx'
 // Preview is off). Under Advanced: answer buttons, your phone while you're at the computer, and the
 // agents you muted.
 export default function Notifications() {
+  const [n, setN] = useState(0) // (up by one as either changes: this device, and the list with it in, agree)
+  const changed = () => setN((x) => x + 1)
   return (
     <div className="st-sections">
-      <ThisDevice />
+      <ThisDevice n={n} changed={changed} />
       <WhatToSend />
       <Sounds />
-      <Devices />
+      <Devices n={n} changed={changed} />
       <ScreenNotify />
     </div>
   )
@@ -51,27 +53,27 @@ function Sounds() {
   )
 }
 
-function ThisDevice() {
+function ThisDevice({ n, changed }) {
   const support = pushSupport()
-  // A phone's browser showing one of your other computers, reached through the computer it paired
+  // A phone showing one of your other computers, reached through the computer it paired
   // with: its notifications come from that one, which passes on what needs you on this one too (one
   // set of notifications for each page, which is that computer's).
-  const via = phoneApp ? null : phoneComputers()?.list?.().find((c) => c.current)?.via || null
+  const via = phoneComputers()?.list?.().find((c) => c.current)?.via || null
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
-  useEffect(() => { pushState().then(setSt).catch(() => setSt({ on: false })) }, [])
+  useEffect(() => { pushState().then(setSt).catch(() => setSt({ on: false })) }, [n])
   const run = async (fn, ok) => {
     setBusy(true); setMsg(null)
     try { await fn(); setSt(await pushState()); if (ok) setMsg({ ok }) } catch (e) { setMsg({ error: e.message }) }
-    setBusy(false)
+    setBusy(false); changed()
   }
   const test = () => run(() => api('/push/test', { method: 'POST' }), t('Sent. It shows up in a few seconds (not while Bridge AI is in front).'))
 
   return (
     <section className="st-sec" data-setting="this-device">
       <h4>{t('Notifications on this device')}</h4>
-      {phoneApp ? <p className="muted small">{t('Notifications aren\'t in the Bridge AI app yet. To get them today, open your relay\'s address in {browser}, pair it with a new code, and add it to your Home Screen.', { browser: isIOS() ? 'Safari' : 'Chrome' })}</p>
+      {support.why === 'app-from-before' ? <p className="muted small">{t('This version of the Bridge AI app can\'t show notifications. They come with its next update; turn them on here once it\'s installed.')}</p>
         : support.why === 'desktop' ? <DesktopNotes onMsg={setMsg} />
         : support.why === 'ios-home-screen' ? <p className="muted small">{isIOS() ? t('On iPhone and iPad, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.') : t('On this device, notifications work in the Home Screen app: tap Share › Add to Home Screen, open Bridge AI from there, and turn them on here.')}</p>
         : support.why === 'insecure' ? <p className="muted small">{tn('Notifications need a secure connection. Open Bridge AI through its phone link ({place}), or on this computer at {address}.', { address: <code>http://127.0.0.1</code>, place: where('phone') })}</p>
@@ -85,12 +87,13 @@ function ThisDevice() {
                 ? <><span className="st-chip good"><Icon name="check" size={11} /> {t('On for this device')}</span>
                   <button type="button" className="ghost-btn" disabled={busy} onClick={test}>{t('Send a test')}</button>
                   <button type="button" className="ghost-btn" disabled={busy} onClick={() => run(disablePush)}>{t('Turn off')}</button></>
+                : st?.can === false && st.error ? <p className="st-note"><Icon name="info" size={13} /> <span className="st-say">{st.error}</span></p> // (the app knows this phone can't)
                 : <button type="button" className="btn primary" disabled={busy || !st} onClick={() => run(enablePush, t('Notifications are on for this device.'))}><Icon name="bell" size={14} /> {t('Turn on notifications')}</button>}
             </div>
           </>
         )}
-      {msg?.error && <p className="st-note bad"><Icon name="alert" size={13} /> {msg.error}</p>}
-      {msg?.ok && <p className="st-note ok"><Icon name="check" size={13} /> {msg.ok}</p>}
+      {msg?.error && <p className="st-note bad"><Icon name="alert" size={13} /> <span className="st-say">{msg.error}</span></p>}
+      {msg?.ok && <p className="st-note ok"><Icon name="check" size={13} /> <span className="st-say">{msg.ok}</span></p>}
     </section>
   )
 }
@@ -149,7 +152,7 @@ function WhatToSend() {
       <Advanced order={30}>
         <section className="st-sec" data-setting="notify-more">
           <h4>{t('Your Phone and Muted Agents')}</h4>
-          <label className="ph-check" title={t('Where the phone shows them: Android and Chrome on a computer, not iPhone. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /><span>{t('Answer buttons for simple questions (yes or no, or two short choices)')}</span></label>
+          <label className="ph-check" title={t('Shown in the Bridge AI phone app, on Android, and in Chrome on a computer; not in the iPhone\'s Home Screen app. A button only answers if the agent is still asking the same thing; otherwise Bridge AI opens.')}><input type="checkbox" checked={n.actions !== false} onChange={(e) => set('actions', e.target.checked)} /><span>{t('Answer buttons for simple questions (yes or no, or two short choices)')}</span></label>
           <label className="ph-check" title={t('Otherwise your phone stays quiet while Bridge AI is in front on this computer, or you typed or clicked in it in the last 2 minutes. This computer\'s own notifications don\'t change.')}><input type="checkbox" checked={!!n.phoneAtComputer} onChange={(e) => set('phoneAtComputer', e.target.checked)} /><span>{t('Notify my phone even when I\'m at the computer')}</span></label>
           {muted.length > 0 && (
             <>
@@ -172,13 +175,13 @@ function WhatToSend() {
   )
 }
 
-function Devices() {
+function Devices({ n, changed }) {
   const [list, setList] = useState(null)
   const [err, setErr] = useState(null) // why Remove didn't take
   const load = () => api('/push/devices').then(setList).catch(() => setList([]))
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [n])
   if (!list?.length) return null
-  const remove = async (id) => { setErr(null); await api('/push/unsubscribe', { method: 'POST', body: { id } }).catch((e) => setErr(e.message)); load() }
+  const remove = async (id) => { setErr(null); await api('/push/unsubscribe', { method: 'POST', body: { id } }).catch((e) => setErr(e.message)); changed() }
   return (
     <section className="st-sec" data-setting="notify-devices">
       <h4>{t('Devices getting notifications')}</h4>

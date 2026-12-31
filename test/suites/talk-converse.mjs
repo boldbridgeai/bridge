@@ -950,12 +950,28 @@ try {
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
     ok(!!(await T.is('ended', 3000)) && /started talking somewhere else/.test(await T.line()) && await mics() === 0, 'Talk on another device: this one ends, and says why', [await T.state(), await T.line(), await mics()])
     await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
-    await T.talk.click()
+    const [told] = await Promise.all([T.p.waitForRequest((r) => /\/dictation\/listening/.test(r.url())), T.talk.click()])
     ok(!!(await T.is('listening', 8000)) && await mics() === 1, 'and Talk pressed here again: it listens at once', [await T.state(), await T.line(), await mics()])
+    // The tap's own on and off heard of only now, with the phone's question, from before, still there.
+    const me = told.postDataJSON().id
+    const by = (id) => until(async () => (await kit.api('/fleet')).listeningBy === id, 3000, 50)
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
+    await kit.you('/dictation/listening', { id: me, on: true, what: 'talk' }); const m1 = await by(me); await sleep(700)
+    await kit.you('/dictation/listening', { id: me, on: false }); const m2 = await by('mic-aphone'); await sleep(700)
+    ok(!!m1 && !!m2 && await T.state() === 'listening' && await mics() === 1, 'the phone\'s question from before, heard of again: it goes on listening', [!!m1, !!m2, await T.state(), await T.line(), await mics()])
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
     await sleep(400)
     const a = await T.say("what's blocked?")
     ok(!!(await T.sound(true, a.to)), 'and it answers')
+    // A tap's on that arrives after its off: no other device takes this one for listening still.
+    await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
+    let late = 0
+    await T.p.route('**/api/dictation/listening', async (r) => { if (r.request().postDataJSON().on) { await sleep(700); late++ } await r.continue() })
+    await T.talk.click()
+    await until(() => late, 5000, 50); await sleep(500)
+    const f = await kit.api('/fleet')
+    ok(late === 1 && !f.listening, 'a tap\'s on that arrives after its off: nothing\'s taken for listening', [late, f.listening, f.listeningBy])
+    await T.p.unroute('**/api/dictation/listening')
     await T.close()
   })
   await part('a meeting in another window', async () => {

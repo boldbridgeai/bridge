@@ -1,0 +1,35 @@
+[
+  {
+    "name": "RFC 8291, section 5",
+    "priv": "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94",
+    "pub": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+    "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+    "sealed": "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
+    "text": "When I grow up, I want to be a watermelon"
+  },
+  {
+    "name": "an agent that needs you, with its buttons",
+    "priv": "AcoXsNfV7YaIsDbvp9FmbYXMj6fCybY_OA5A4rTX7_g",
+    "pub": "BKrc5yx5SJNXQVRJGhCLZN3YsUrZ26rqYF7ugryq89d6GrhVqeAWd1RfhrMLxIwBKi5D-R-lYCC202oxbs_i-c0",
+    "auth": "isavSxEW2XQv2vyX8nEvyw",
+    "sealed": "C-khmuy9mR7iBzy54F0LowAAEABBBGCjoOovC0qjnE71ErFVd340013Pgkpnis_-vK3ZGfswKpvK74D0VAPAnIl6ozBwjlMpUW_u0EVewMQW44yLgeXDlxiVthS9x2E_DGJXqsJuRDe-iUjwW0tSlhUVXAQUc48Z-aJJWd9ak9H3LASeJQ2kTzndL6Dd1qSFIYwVWIi7jXdFAw1ee9ArFg_CqMEwxaSet0MjlpZKj09ZQ2Rzhc5l0v-Kh4s9rDbaIdyTSMHcU-I1Mlt2rosoCgUr6WXOAboo_XoFSKRpYqF4ZX8BwFAa_QfKSAp_Pd8W4jafE-cE1okyzwvdsN9ZX4kq0gqlwJL42rRGRhoC4-rQ8BbAJTbDI6EYLrew0VK6tzWUji2XPqpA-C1Wm-cfbE9znglFEOTWcSWV-EpV_ezVE_yCBTcJKc68fQ-5948PRyzTV6gxnXn5buzbhvOtSvLHusEV6CKMjXpsJ0yKXVcFu05edLgBQPU",
+    "text": "{\"title\":\"Release notes needs you\",\"body\":\"Do you want to proceed?\\nnpm run build\",\"url\":\"/?agent=w1%3Ap3&ask=1&inbox=1\",\"tag\":\"agent-w1:p3\",\"kind\":\"needs-you\",\"actions\":[{\"action\":\"a0\",\"title\":\"Yes\",\"token\":\"made.up-yes\"},{\"action\":\"a1\",\"title\":\"No\",\"token\":\"made.up-no\"}]}"
+  },
+  {
+    "name": "other alphabets, without a sound",
+    "priv": "YdM51OdMMLZgBfZTHhBZO2iRaxfFX_CPVC8e3VJS1zw",
+    "pub": "BIZdY8VFMnmxC39Ev41UXE_KO7-B8rnsuKBQpwCy_B6ujokLvYfGVux6QhgUjj66p50W5No8YF5wk40K8TYx3lM",
+    "auth": "N3TjUxVj8vnxJObat7d6fA",
+    "sealed": "mVwvNsROXENi6aIg7vYp6wAAEABBBMx3YVc-lH2KX7Fw8NwBoEadr98k2XWjYbuZwfKCeZ-6OJ877g8WT0S_r6SDKXMN7FY2QUAcBjlLapq3eSxhXxuqFeDzJD-YhIRvczt380unf0b6i6QVlhv390Hx3Of-sl0D2jj-mAvJKv496GfUR3IEuAnaxdsrdm90tHulUrZVJyCpYZE0oPb85UehXKuiwr6dxKHkTM5Z3O_O_8uiEfO5H1C0RazxinDWdRxPEFPGeGVoZ64CqchsTnPLel027Nwe9rXPR1bBzdpfuXnpQ-nsCwSF1q5pnlEehJ-2UGizzYAKda8R",
+    "text": "{\"title\":\"見出し — Überprüfung 🎧\",\"body\":\"تم الانتهاء · готово\",\"url\":\"/\",\"tag\":\"agent-2\",\"kind\":\"finished\",\"silent\":true}"
+  },
+  {
+    "name": "changed on the way",
+    "priv": "EtpgX9rawECS230QzXam_q0IbvLT01aSYhGfn3cTsDI",
+    "pub": "BHuJfIhcTSAG3jjK1TyqDNtM5BdIxzwduMO06hKnhP2ViDiLOSNB0rIqiM9Od_SPpFuJiTE4Pk7XzoiCam4rYO4",
+    "auth": "B88gWND-03BOG4kmC50Qzw",
+    "sealed": "lcTg7AmvnZ7bLyIEnXInRgAAEABBBPY2VbNdtw5bBOZ1l7CnqTBADQAvxTHA9eAMbEO7rhUblvkdtEYQ4SEWNcB1EEzQzar8dby6osaXsrNpqBujO30O-plHHbz-YJB34glYsaWUGox4FSLWwq7tRoi9giGoGT-v2o6NZMhVPnd_b1mNiz-l8Yc",
+    "text": "{\"title\":\"x\",\"body\":\"y\",\"url\":\"/\"}",
+    "bad": true
+  }
+]
