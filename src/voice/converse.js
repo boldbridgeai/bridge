@@ -216,7 +216,7 @@ export function converse(o) {
       p.track.onmute = () => setTimeout(() => { if (pcm === p && p.track.muted) gone(t('Something else has the microphone.')) }, 1500)
     }
     p.handTo(heard, CHUNK)
-    if (paused) rest()
+    if (paused) closeMic()
     show()
   }
   function gone(why) {
@@ -233,7 +233,7 @@ export function converse(o) {
     show()
   }
   // Paused: nothing's heard, so the microphone is off meanwhile, and comes back after.
-  function rest() { pcm?.cancel(); pcm = null; level = 0 }
+  function closeMic() { pcm?.cancel(); pcm = null; level = 0 }
   // Try again, in the card; and going on after a pause.
   // (One at a time: pressed twice, the second microphone would have nobody to turn it off.)
   let opening = false
@@ -671,7 +671,7 @@ export function converse(o) {
       // (Long after, a meeting's over say: whoever's there says they want to go on before anything counts.)
       const long = paused && !why && Date.now() - pausedAt > stillMs
       if (!paused) pausedAt = Date.now()
-      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
+      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); closeMic() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
     },
     paused: () => paused,
     asking: () => !!still,
