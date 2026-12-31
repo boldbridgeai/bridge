@@ -385,7 +385,7 @@ try {
     const r2 = await back.request('POST', '/api/relay/inbox', { notes: [note] })
     await rested()
     ok(r2.json?.results?.[0]?.ok && times() === 1, 'one that came in before the link dropped isn\'t sent again from the phone\'s outbox after Bridge AI was opened again either', { r2, times: times() })
-    const kept = JSON.stringify(fs.readdirSync(path.join(desk.data, 'cache')).filter((f) => f.startsWith('sent-once')).map((f) => fs.readFileSync(path.join(desk.data, 'cache', f), 'utf8')))
+    const kept = JSON.stringify(fs.readdirSync(path.join(desk.data, 'cache')).filter((f) => f === 'sent-once.json').map((f) => fs.readFileSync(path.join(desk.data, 'cache', f), 'utf8')))
     ok(kept.includes(one.cid) && !kept.includes(one.text), 'what\'s kept for that is the message\'s id, not its words', kept.slice(0, 400))
   })
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {

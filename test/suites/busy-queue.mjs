@@ -16,7 +16,7 @@
 //   and what a send says, by the computer's answer (Dictations' Send to an agent): "Queued for" a
 //   busy agent with its place in line, "Sent to" one that's free (it said "Sent to" either way).
 //   and none lost on the way: what's held kept over a full disk, a computer asleep, an agent started again and
-//   a stop in the middle of handing them over; one your computer refuses, or that was on its way when the page
+//   a stop in the middle of handing them over, or of typing one in; one your computer refuses, or that was on its way when the page
 //   was reloaded, back in its own agent's message box with why, wherever you are by then; one held while the
 //   page hears nothing from your computer still shown; and no answer for a while, said.
 import fs from 'node:fs'
@@ -284,6 +284,30 @@ try {
     const undone = await kit.api('/sessions/resume', { kind: 'claude', sessionId: there.sessionId, cwd: to, label: 'Payroll', workspace: 'Billing' })
     ok(!!undone.paneId && same(await queueOf(undone.paneId), ['Held as it moves', 'Sent to where it was']), 'closed and opened again (Undo): what was held for it still is', { undone, now: await queueOf(undone.paneId) })
     for (const ag of [one, two]) release(ag)
+  }
+
+  // ---------- Bridge AI stopped as one was being typed in ----------
+  {
+    // Two a phone sent and never heard back about, so it sends them again under the same ids: one that had gone
+    // in (it's in Claude Code's log), and one that hadn't.
+    await kit.api('/settings', { keepAgents: true }, 'PATCH')
+    const ag = await launch('Invoices', 'busy 1')
+    await settled(ag, 1)
+    const say = (text, cid) => kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text, cid })
+    const at = Date.now()
+    await say('It went in', 'cut-1')
+    await wentIn(ag, ['It went in'])
+    const file = path.join(kit.data, 'cache', 'sent-once.json')
+    await kit.restart(() => fs.writeFileSync(file, JSON.stringify([['cut-1', at, { going: at }], ['cut-2', at, { going: Date.now() - 20000 }]])), { keep: true })
+    await until(async () => ['done', 'idle'].includes((await agentOf(ag.paneId))?.status), 40000, 300)
+    await say('It went in', 'cut-1'); await say('It never came', 'cut-2')
+    const back = await until(async () => { const l = (await kit.api('/fleet')).queue?.[ag.paneId] || []; return l.length === 1 && l[0].failed && l[0] }, 30000, 300)
+    await sleep(4000)
+    const texts = () => got(ag.sessionId).map((x) => x.text).slice(1)
+    ok(back?.text === 'It never came' && /^Bridge AI couldn't see this go in to Claude Code, so it may have it\. Look in its Chat and its Terminal tab, and send it again if it isn't there\.$/.test(back.failed) && same(texts(), ['It went in']), 'stopped as it was typing them in: one the agent\'s log has isn\'t typed in again, and the other comes back, saying so', { back, got: texts(), queue: await queueOf(ag.paneId) })
+    if (back) await kit.api(`/agents/${enc(ag.paneId)}/queue/${back.id}`, { now: true }, 'PATCH')
+    ok(same((await wentIn(ag, ['It never came'])).map((x) => x.text).slice(1), ['It went in', 'It never came']), 'and goes in, once, when you send it again', texts())
+    await kit.api('/settings', { keepAgents: false }, 'PATCH')
   }
 
   // ---------- What a send says, by the computer's answer: "Queued for" a busy agent, "Sent to" a free one ----------

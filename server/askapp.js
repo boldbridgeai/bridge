@@ -247,11 +247,11 @@ export function routes(app, { off, window: fromWindow, person = fromWindow, flee
         pane = out.paneId
       }
       const got = await prompt(pane, text, r.text).catch(failed)
-      return { kind: 'chief', paneId: pane, name: 'Chief of Staff', queued: !!got?.queued, position: got?.position || null, ...extra }
+      return { kind: 'chief', paneId: pane, name: 'Chief of Staff', queued: !!got?.queued, handed: got?.handed, position: got?.position || null, ...extra }
     }
     counts.add('ask.to.agent').catch(() => {})
     const got = await prompt(r.id, text, r.text).catch(failed)
-    return { kind: 'agent', paneId: r.id, name: r.name, queued: !!got?.queued, position: got?.position || null, ...extra }
+    return { kind: 'agent', paneId: r.id, name: r.name, queued: !!got?.queued, handed: got?.handed, position: got?.position || null, ...extra }
   }))
   // What came of an ask, for the usage stats: its answer shown, pasted or copied, or none in time. Its
   // picture, if it had one, goes once its answer is back (or the window gave up waiting).

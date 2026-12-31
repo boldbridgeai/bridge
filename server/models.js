@@ -602,8 +602,8 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
       const why = atQuestion(now) ? 'it waits on your answer'
         : holdFor(a.paneId, now, text) || (!readsBox(now.kind) && drafting(a.paneId) !== false ? DRAFTING : null)
       let out
-      const held = (reason, typed = null) => {
-        const item = queue.add(a.paneId, text, { pick: true, typed }) // (not sent while you type in its terminal, nor shown as a message: index.js)
+      const held = (reason) => {
+        const item = queue.add(a.paneId, text, { pick: true }) // (not sent while you type in its terminal, nor shown as a message: index.js)
         Object.assign(s, { state: 'queued', queueId: item.id })
         return { ok: true, queued: true, reason }
       }
@@ -615,7 +615,7 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
           for (const t of [150, 700, 1600]) setTimeout(pushFleet, t)
         } catch (e) {
           if (e.code !== 'not_at_prompt') throw e
-          out = held(e.reason, e.typed)
+          out = held(e.reason)
         }
       }
       switching.set(a.paneId, s)

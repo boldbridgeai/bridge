@@ -89,13 +89,14 @@ export function asSpoken(fn) {
 // keys or its text: they'd go in with your next line, and as yours. So the pane is noted as they go in,
 // and a line of yours there is 'typed' until its box is known to be empty (index.js clearStray, and each
 // look at the fleet). n: how many characters or keys that was. The panes are kept over a restart too
-// (useStrays: agentmemory.js), as an agent that carries on has its box as it was.
-const strays = new Map() // paneId -> { at, n }
+// (useStrays: agentmemory.js), as an agent that carries on has its box as it was. stays: a whole message left there
+// (index.js onHanded), which only one sent after it is known to have taken along.
+const strays = new Map() // paneId -> { at, n, stays? }
 let keepStrays = () => {}
 export function useStrays(panes, keep) { for (const p of panes) strays.set(String(p), { at: Date.now(), n: 0 }); keepStrays = keep }
-export function stray(paneId, n = 0) {
+export function stray(paneId, n = 0, stays = false) {
   const pane = String(paneId), was = strays.get(pane)
-  strays.set(pane, { at: Date.now(), n: (was?.n || 0) + n })
+  strays.set(pane, { at: Date.now(), n: (was?.n || 0) + n, stays: stays || !!was?.stays })
   if (!was) keepStrays([...strays.keys()])
 }
 export const strayed = (paneId) => strays.get(String(paneId)) || null

@@ -147,7 +147,7 @@ const without = (rows, { i, j }) => [...rows.slice(0, i), { l: SIGN.exec(rows[i]
 function look(kind, screen, mine) {
   const rows = rowsOf(screen), at = mine ? placeOf(rows, mine) : null
   const left = at ? without(rows, at) : rows
-  return { rows: left, box: boxOf(kind, left), has: !!at }
+  return { rows: left, box: boxOf(kind, left) }
 }
 export function asking(kind, screen, mine = null) {
   const a = adapter(kind)
@@ -241,17 +241,3 @@ export function asksNow(screen, text = null) {
 export const boxFree = (kind, screen) => { const { box } = look(kind, screen); return !!box && !box.open && !asks(words(box.under)) && !promptUp(screen) }
 // What's the agent's own at the foot of its screen: what's under its box, or all of it.
 export const footOf = (kind, screen) => { const { rows, box } = look(kind, screen); return words(box ? box.under : rows.slice(-14)).join('\n') }
-// Whether a message that was typed in and not sent is still in its box: true, false (its box is there
-// without it), or null (no box to be seen).
-export const boxHas = (kind, screen, text) => { const { box, has } = look(kind, screen, text); return !box ? null : has }
-// Whether it's the whole of what's in its box, seen to be: anything else, or a box that can't be told, and it isn't.
-export function boxIs(kind, screen, text) {
-  const all = rowsOf(screen), at = text && placeOf(all, text)
-  if (!at) return false
-  const rows = without(all, at), box = boxOf(kind, rows)
-  const empty = (l) => l.every((r) => !bare(further(r.l))), next = rows[at.i + 1]
-  // (Nothing right under it: one with no edge there, or whose edge isn't known.)
-  const ends = !next || next.gap || isEdge(next.l) || empty([next])
-  if (!box || box.signs) return !!box && BOX_LINE.test(all[at.i].l) && ends
-  return box.at <= at.i && empty(rows.slice(box.at, at.i)) && empty(box.inside) && (!(box.open || adapter(kind).drawn) || ends)
-}

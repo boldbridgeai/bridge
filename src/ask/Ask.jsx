@@ -416,7 +416,7 @@ export default function Ask() {
         {(shows === 'sending' || shows === 'waiting') && (
           <div className="dp-row ask-wait" role="status">
             <span className="ask-mark" aria-hidden="true"><Icon name={sent?.kind === 'agent' ? 'chat' : 'helm'} size={13} /></span>
-            <span className="dp-what">{stuck ? t('{name} needs you before it can answer.', { name: stuck }) : shows === 'sending' ? t('Asking…') : sent?.queued ? sentTo(sent, sent.name) : sent?.started ? t('Starting Chief of Staff for this…') : t('Asking {name}…', { name: sent?.name || t('Chief of Staff') })}</span>
+            <span className="dp-what">{stuck ? t('{name} needs you before it can answer.', { name: stuck }) : shows === 'sending' ? t('Asking…') : sent?.queued || sent?.handed ? sentTo(sent, sent.name) : sent?.started ? t('Starting Chief of Staff for this…') : t('Asking {name}…', { name: sent?.name || t('Chief of Staff') })}</span>
             {stuck && <button type="button" className="btn small" onClick={open}>{t('Open')}</button>}
             <span className="dp-acts"><button type="button" className="dp-x" onClick={() => { away.current = true; hide() }} aria-label={t('Close')} title={t('Close. The answer comes back here when it\'s ready.')}><Icon name="x" size={13} /></button></span>
           </div>

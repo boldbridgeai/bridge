@@ -58,7 +58,8 @@ async function attempt(x) {
       const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { signal: c.signal, method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}), ...(x.screen === false ? { screen: false } : {}), ...(x.screenNonce ? { screenNonce: x.screenNonce } : {}) } })
       done(x.cid)
       // Kept by the phone for your computer while it's offline (the outbox shows it), or answered.
-      if (r?.offline || landedIds.has(x.cid)) drop(x.cid)
+      // (Or left in its agent's box, which the chat says from your computer's list: Console.jsx.)
+      if (r?.offline || r?.handed || landedIds.has(x.cid)) drop(x.cid)
       else {
         put({ ...x, answer: r, answeredAt: Date.now() })
         if (x.way === 'queue' || r?.queued) listed(x, r)
@@ -83,11 +84,14 @@ async function listed(x, r) {
   }
 }
 
+// Typed in, and a question came up before its Enter (server/promptsafe.js HandedOver).
+export const inItsBox = (agent) => t('Your message is in {agent}\'s box, not sent. Answer its question, then press Enter there.', { agent })
 // What became of a message to `name`, by your computer's answer (never a guess): it went in, it's
 // held for it until it's free (and where it is in line), or this phone keeps it until your
 // computer is back.
 export function sentTo(r, name) {
   if (r?.offline) return t('Waiting for your computer. It goes to {name} once it\'s back.', { name })
+  if (r?.handed) return inItsBox(name)
   if (!r?.queued) return t('Sent to {name}', { name })
   if (r.position > 1) return t('Queued for {name}, number {n} in line', { name, n: r.position })
   return r.position === 1 ? t('Queued for {name}, next in line', { name }) : t('Queued for {name}', { name })

@@ -3,6 +3,7 @@ import AwayNote, { isAway, awayWord } from './Reopening.jsx'
 import { SignInCard } from './SpaceAccounts.jsx'
 import Icon, { StatusDot } from './Icon.jsx'
 import { copyText } from '../copy.js'
+import CopyButton from './CopyButton.jsx'
 import { Terminal, FilesView, ChangesView, PreviewView } from '../lazy.jsx'
 import { ConductorChip } from './Conductor.jsx'
 import Subagents from './Subagents.jsx'
@@ -34,7 +35,7 @@ import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
-import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
+import { send as sendMessage, useSending, landed, arrived, inItsBox } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
 import { asksAgain, askedIn, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
 import { withoutTold } from '../../shared/chieftold.js'
@@ -762,7 +763,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   // (One behind another your computer hasn't answered for yet waits for that too.)
   const stuckAt = toHold.find((x) => !x.answer && (x.waiting || x.quiet))
   const held = [...queued, ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, ...(x.answer ? {} : { waiting: stuckAt?.waiting, quiet: stuckAt?.quiet }) }))]
-  const sentNow = delivered.filter((d) => !past(d.text, d.at) && !inChat(d.text, d.at))
+  const sentNow = delivered.filter((d) => !d.handed && !past(d.text, d.at) && !inChat(d.text, d.at))
   // Sent from the phone while your computer was offline: once delivered and in the chat, the
   // message there says so instead.
   const outIn = (o) => o.kind === 'say' && o.state === 'delivered' && inChat(o.text)
@@ -1351,7 +1352,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(r?.queued && FOR_ANSWER.test(r.reason || '') ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
+      if (way === 'steer') setFlash(r?.handed || (r?.queued && FOR_ANSWER.test(r.reason || '')) ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
       // It waits on an answer from you: typed in now, your message would have been the answer.
@@ -1611,6 +1612,14 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
             )}
             {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
             {(!keysOpen || showBlocked) && flash && <div className="comp-note">{flash}</div>}
+            {/* Left in its box as a question came up (server/promptsafe.js HandedOver), until something's sent there. */}
+            {view === 'chat' && delivered.filter((d) => d.handed).map((d) => (
+              <div key={d.id} className="edit-bar" role="alert">
+                <Icon name="alert" size={12} />
+                <span>{inItsBox(agent.kindLabel || agent.kind)}</span>
+                <CopyButton text={d.text} className="link-btn" />
+              </div>
+            ))}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">
                 <Icon name="undo" size={12} />

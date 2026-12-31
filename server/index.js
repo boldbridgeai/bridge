@@ -19,7 +19,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { makeChatLag } from './chatlag.js'
-import { startsNew, mayStartNew, isCommand } from '../shared/newchat.js'
+import { startsNew, mayStartNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
@@ -89,7 +89,7 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied, atQuestion, leftInBox, WAITS } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied, atQuestion, waitsFor, WAITS, onHanded, HandedOver, NotSent } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
@@ -1545,6 +1545,7 @@ rt.useFinder?.({
   typed: (paneId) => { clearTimeout(typedLooks.get(paneId)); typedLooks.set(paneId, setTimeout(() => { typedLooks.delete(paneId); findAgent(paneId).then((a) => lookFor(a, { now: true })).catch(() => { /* closed since */ }) }, 2000).unref()) },
 })
 onTyped((paneId, text, agent, entered = Date.now()) => {
+  if (queue.handedGone(paneId)) pushFleet()
   if (!agent || agent.kind === 'chat') return
   const mid = agent.status === 'working'
   termChat.noteSent(paneId, text, { entered, mid })
@@ -2662,15 +2663,9 @@ async function chiefPane(pane) {
 // from then on, as one sent from Chat is (sent: the steps as you made them, drafts.js yourLines).
 const MINE = new Set(['person', 'page'])
 async function typesIn(who, pane, steps, type, sent = steps) {
-  // (An Enter on a held message's words, left in its box when a question came up, sends them: that message
-  // has gone, and isn't typed in again.)
-  const it = origin.entered(steps) ? queue.inItsBox(pane) : null
-  const left = it ? await leftInBox(rt, pane, await agentAt(pane), it.typed) : null
-  const r = await typesFrom(who, pane, steps, type, sent)
-  left?.().then((yes) => { if (yes && queue.went(pane, it.id)) { screenUse.forget(it.id); wentIn.set(pane, Date.now()); pushFleet() } }).catch((e) => console.log(`A held message sent from its box: ${e.message}`))
-  return r
-}
-async function typesFrom(who, pane, steps, type, sent) {
+  // (An Enter there that answers nothing sends what was left in its box: onHanded. Its screen as it was before that.)
+  const left = origin.entered(steps) ? queue.handedIn(pane) : null
+  if (left) rt.read(pane, 60).then(async (s) => { const a = await agentAt(pane); if (a && !waitsFor(a.kind, s, left) && queue.handedGone(pane)) pushFleet() }).catch(() => { /* still said */ })
   if (!MINE.has(who)) {
     if (!(await chiefPane(pane))) return type('bridge')
     return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type('bridge') })
@@ -2709,7 +2704,7 @@ async function strayGone(agents) {
     if (readsBox(a.kind)) { if (inBox(a.kind, await rt.read(pane, 40).catch(() => '')) === '') origin.unstray(pane, note); continue }
     const line = (origin.of(pane)?.at || 0) > note.at
     if (!line) note.rested = a.status !== 'working' && a.status !== 'blocked'
-    else if (note.rested && a.status === 'working') origin.unstray(pane, note)
+    else if (note.rested && !note.stays && a.status === 'working') origin.unstray(pane, note)
   }
 }
 // A message to an agent: typed into its input box, or held until that box is back. at: when it
@@ -2724,13 +2719,13 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     return { ok: true, queued: true, reason, id: item.id, position: queue.placeOf(paneId, item.id) }
   }
   // (Sent again after Bridge AI stopped as it was going in: it may have it.)
-  if (queue.wasGoing(cid)) return hold('behind')
+  if (queue.cutOff(cid)) return hold('behind')
   try {
     const at = new Date().toISOString()
     const left = await clearStray(paneId, agent)
     origin.before(paneId, origin.current(), agent)
     const typed = screenUse.before(paneId, want, told(agent || { paneId }, text))
-    const r = await promptSafe(rt, paneId, typed, agent, { before: () => queue.typing(cid) })
+    const r = await promptSafe(rt, paneId, typed, agent, { before: () => queue.typing({ cid }), said: text, from: origin.current() })
     if (left) r.cleared ||= left
     lineWent(paneId, agent, origin.current(), { text, typed })
     screenUse.begin(paneId, agent, want, text)
@@ -2740,11 +2735,10 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
     return { ...r, at }
   } catch (e) {
-    // Hold it and send when the input box is back (the queue checks before each try). One that was typed in
-    // is never typed in again by itself: held with what's there of it, unless its agent says it wouldn't have it.
-    if (e.code !== 'not_at_prompt' && (e.code === 'not_taken' || typeof e.typed !== 'string')) throw e
-    const why = e.reason || 'its screen can\'t be read just now'
-    return hold(why, { why, typed: e.typed })
+    if (e.code === 'handed') return { ok: true, handed: e.message }
+    if (e.code !== 'not_at_prompt') throw e
+    // Hold it and send when the input box is back (the queue checks before each try).
+    return hold(e.reason, { why: e.reason })
   }
 }
 // Once per message the app sent (cid, its own id for it): a phone whose connection dropped before
@@ -2754,7 +2748,7 @@ function onlyOnce(cid, fn) {
   if (!cid) return fn()
   const had = queue.recall(cid)
   if (had) return had
-  if (!answering.has(cid)) answering.set(cid, fn().then((r) => { queue.remember(cid, r); return r }).finally(() => { queue.didNot(cid); answering.delete(cid) }))
+  if (!answering.has(cid)) answering.set(cid, fn().then((r) => { queue.remember(cid, r); return r }).finally(() => answering.delete(cid)))
   return answering.get(cid)
 }
 const cidOf = (req) => (req.body?.cid ? String(req.body.cid).slice(0, 80) : null)
@@ -3350,16 +3344,14 @@ const autoHandoff = makeAutoHandoff({
 asks.routes(app, { wrap, findAgent, hold: agentHold, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
 
 // One held for an agent, put in: in its typing lock, with what it was held with (deliver, Send Anyway).
-const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (still && !(await still())) throw movedOn(); if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway, typed: item?.typed, again: !!item?.again, logged: (said) => logHas(a, said, item), before: () => item && queue.writing(item) }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
-// Whether an agent's own log has a message a try typed in: null where it can't say (none yet, or not read; a
-// command isn't in it; something else of yours came in since, which may be it, a picture's path written another way).
-function logHas(a, text, item) {
-  const from = Date.parse(item?.tried || item?.at) - 2000
-  try {
-    const { messages: m } = transcript(a), since = m.filter((x) => x.role === 'user' && (Date.parse(x.ts || '') || 0) >= from)
-    if (since.some((x) => agentMemory.sameLine(x.text, text) || agentMemory.sameLine(x.text, item.text))) return true
-    return m.length && !since.length && !isCommand(item.text) ? false : null
-  } catch { return null }
+const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPane(id, () => (item?.typed ? ifWent(a, item) : screenUse.deliver(id, a, item || { text }, async (t) => { if (still && !(await still())) throw movedOn(); if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway, before: () => item && queue.typing({ it: item }), said: text, from: item?.origin }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r }))).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
+// One that was being typed in when something stopped that (queue.js typed): gone in where its agent's own log has it
+// since then; else it's yours to look at.
+function ifWent(a, item) {
+  let has = false
+  try { has = transcript(a).messages.some((x) => x.role === 'user' && Date.parse(x.ts || '') >= item.typed - 1000 && [item.text, told(a, item.text, item.origin)].some((t) => agentMemory.sameLine(x.text, t))) } catch { /* none it can read */ }
+  if (!has) throw new NotSent(adapter(a.kind).label)
+  return { ok: true }
 }
 // Send Anyway, on a message held for a question Chat has no card for: yours only, in Bridge AI's own window
 // or on a phone paired with this computer (personOf), as what's typed could answer that question. Where
@@ -4248,8 +4240,8 @@ async function tellChief(text, { thread = null, same = false } = {}) {
   if (!mate) return { sent: false }
   // (same: what became of a send. What it hands out after is still for the words said out loud before it.)
   const aloud = same && origin.spokenTurn(mate.paneId, talkJs.TURN_MS) ? { spoken: true } : {}
-  const held = (e = null) => {
-    const item = queue.add(mate.paneId, text, { ...aloud, why: e?.reason, typed: e?.typed })
+  const held = (why = null) => {
+    const item = queue.add(mate.paneId, text, { ...aloud, why })
     pushFleet()
     return { sent: true, queued: true, position: queue.placeOf(mate.paneId, item.id) }
   }
@@ -4259,7 +4251,7 @@ async function tellChief(text, { thread = null, same = false } = {}) {
       if (holdFor(mate.paneId, mate, text)) return held()
       await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
-      await promptSafe(rt, mate.paneId, told(mate, text), mate)
+      await promptSafe(rt, mate.paneId, told(mate, text), mate, { said: text, from: origin.current() })
       lineWent(mate.paneId, mate, origin.current(), { text, ...aloud })
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
@@ -4268,8 +4260,9 @@ async function tellChief(text, { thread = null, same = false } = {}) {
       return { sent: true }
     })
   } catch (e) {
+    if (e.code === 'handed') return { sent: true, handed: e.message } // (theirs now: it isn't told again)
     if (e.code !== 'not_at_prompt') return { sent: false, error: e.message }
-    return held(e)
+    return held(e.reason)
   }
 }
 // A meeting's action item for an agent (meetitems.js): in now if it's at its prompt, else queued for
@@ -4414,6 +4407,15 @@ function wakeFleet() {
 rt.onActivity?.(wakeFleet)
 queue.onAdd(wakeFleet)
 queue.onLost((texts) => notify.closedWith(texts, cfg))
+// Left in its agent's box as a question came up (promptsafe.js HandedOver): its Chat says so, and your devices, as
+// it may be a bot's or a routine's. What a program wrote goes with your next Enter there, so it's noted as its.
+onHanded(async (paneId, text, agent, from) => {
+  if (!MINE.has(from)) origin.stray(paneId, text.length, true)
+  queue.handed(paneId, text)
+  pushFleet()
+  const a = await agentAt(paneId)
+  if (a) notify.heldUp({ a, text, why: new HandedOver(adapter(a.kind).label).message, back: true, tag: 'handed' }, cfg)
+})
 // Whether anything was said to an agent, as far as Bridge AI knows.
 const saidTo = (paneId) => termChat.sentTo(paneId).length > 0 || (rt.submittedAt?.(paneId) || 0) > 0
 // When the conversation in an agent's terminal took over from another there: begun in it, or as it was
@@ -4539,7 +4541,7 @@ rt.whenInterrupted?.((paneId, why) => {
 })
 // An agent's first message, held because it asks something as it starts (its folder's trust): it goes
 // first, once that's answered.
-rt.onHeld?.((paneId, text, e) => { queue.add(paneId, text, { now: true, why: e?.reason, typed: e?.typed }); pushFleet() })
+rt.onHeld?.((paneId, text, e) => { queue.add(paneId, text, { now: true, why: e?.reason }); pushFleet() })
 // A CLI started with a pinned model that exited immediately blaming the model name: builtin.js
 // retried it on its default model, so update the remembered pick and refresh the fleet view.
 rt.onModelFallback?.((a) => {
