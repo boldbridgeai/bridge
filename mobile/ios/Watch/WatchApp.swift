@@ -56,7 +56,7 @@ struct Home: View {
                     .doubleTaps()
                     .accessibilityLabel("Talk to Chief of Staff")
                 }
-                if let p = desk.problem { Problem(text: p) { desk.look() } }
+                if let p = desk.problem { Problem(text: p) { desk.look() } } else if desk.needs == nil { Wait(text: "Connecting").listRowBackground(Color.clear) }
                 if let needs = desk.needs, !needs.isEmpty {
                     Section("Needs You") {
                         ForEach(needs) { n in
@@ -76,13 +76,17 @@ struct Home: View {
                     if let all = desk.computers, all.count > 1 {
                         Picker("Computer", selection: Binding(get: { desk.computer?.relay ?? "" }, set: { desk.pick($0) })) { ForEach(all) { Text($0.name).tag($0.relay) } }
                     } else if let c = desk.computer {
-                        LabeledContent("Computer", value: c.name).foregroundStyle(.secondary)
+                        // (One above the other where the two don't fit, as in larger text.)
+                        ViewThatFits(in: .horizontal) {
+                            HStack { Text("Computer"); Spacer(minLength: 12); Text(c.name) }
+                            VStack(alignment: .leading) { Text("Computer").lineLimit(1).minimumScaleFactor(0.6); Text(c.name) }
+                        }
+                        .foregroundStyle(.secondary)
                     }
                     Toggle("Read Answers Aloud", isOn: $desk.aloud)
                 }
             }
             .navigationTitle("Bridge AI")
-            .overlay { if desk.needs == nil, desk.problem == nil { ProgressView().allowsHitTesting(false).offset(y: 60) } }
             .refreshable { await desk.lookNow() }
             .navigationDestination(for: Desk.Place.self) { place in
                 switch place {

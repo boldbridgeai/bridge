@@ -2,20 +2,25 @@ import Foundation
 import WatchConnectivity
 
 // Asks go to the iPhone app, which iOS wakes for them.
-final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready: only on the main queue)
+final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable {
     static let shared = Phone()
     struct Away: LocalizedError { var errorDescription: String? { "Your iPhone isn't in reach. Bring it closer, or turn on its Bluetooth." } }
 
     // Asked, and no answer came: whether it was done isn't known.
     struct Quiet: LocalizedError { var errorDescription: String? { "Your iPhone hasn't answered. Bring it closer, then try again." } }
 
-    private var ready: [CheckedContinuation<Void, Never>] = []
+    // watchOS hasn't joined the two yet, as just after they're paired. Nothing was asked.
+    struct Joining: LocalizedError { var errorDescription: String? { "Your watch is still connecting to your iPhone. Try again in a minute." } }
 
-    func start() { if WCSession.default.delegate == nil { WCSession.default.delegate = self; WCSession.default.activate() } }
+    func start() {
+        if WCSession.default.delegate == nil { WCSession.default.delegate = self }
+        if WCSession.default.activationState != .activated { WCSession.default.activate() }
+    }
 
     func ask(_ ask: WristAsk, _ sound: Data? = nil) async throws -> WristTold {
         start()
-        if WCSession.default.activationState != .activated { await withCheckedContinuation { c in DispatchQueue.main.async { if WCSession.default.activationState == .activated { c.resume() } else { self.ready.append(c) } } } }
+        for _ in 0..<50 where WCSession.default.activationState != .activated { try await Task.sleep(nanoseconds: 200_000_000) }
+        guard WCSession.default.activationState == .activated else { throw Joining() }
         // (In reach a moment after the app opens, as the two find each other.)
         for _ in 0..<20 where !WCSession.default.isReachable { try await Task.sleep(nanoseconds: 150_000_000) }
         guard WCSession.default.isReachable else { throw Away() }
@@ -40,9 +45,7 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
         return (try? JSONDecoder().decode(WristTold.self, from: d)) ?? WristTold(error: "Update Bridge AI on your iPhone and your watch.")
     }
 
-    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        DispatchQueue.main.async { let all = self.ready; self.ready = []; for c in all { c.resume() } }
-    }
+    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
 }
 
 // Whether the iPhone is there, asked once.

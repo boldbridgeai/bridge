@@ -42,6 +42,7 @@ ok(/n\.qid != qid/.test(page) && /if !a\.no, !\(await wearer/.test(its) && /what
 const phone = code(IOS, 'Watch', 'Phone.swift'), words = code(IOS, 'Wrist', 'WristWords.swift')
 const waits = Object.fromEntries([...words.slice(words.indexOf('func patience')).matchAll(/case ([\w., ]+): return (\d+)/g)].flatMap((m) => m[1].split(',').map((k) => [k.trim().slice(1), +m[2]])))
 ok(/waited >= Wrist\.patience\(ask\.what\) \|\| away >= Wrist\.gone \|\| there\.map\(\{ waited - \$0\.at >= Wrist\.wakes \}\) == true/.test(phone) && waits.hear > 60 && waits.talk > 30 && ['look', 'how', 'send', 'answer'].every((k) => waits[k] > 20 && waits[k] <= 40), 'an iPhone that goes quiet is given a little longer than it gives the computer, then it says so', waits)
+ok(/for _ in 0\.\.<50 where WCSession\.default\.activationState != \.activated \{/.test(phone) && /else \{ throw Joining\(\) \}/.test(phone), 'a watch that isn\'t joined to its iPhone yet says so, rather than wait on')
 ok(!/try\? await Phone\.shared\.ask/.test(its) && /catch \{\s*if pressed \{ note = "It may /.test(its) && /if let e = t\.error \{[^\n]*return \}[\s\S]{0,120}if what == "stop" \{ note = "Stopped\./.test(its), 'Stop says nothing was sent only when the computer says so')
 ok(!/speechRecognizer|SFSpeech|DictationTranscriber|presentTextInput/i.test(watch), 'what you say is never turned into words by the watch or a cloud: only on your computer')
 
