@@ -19,7 +19,8 @@
 // before, kept in a window (its tab, the view it showed, a step in its history), opens at that place
 // now. Arrow keys, Home and End move between the tabs, round from the last to the first, the focus
 // shown; Enter opens one, More's sheet with the focus in it, its arrow keys across and down, Tab kept
-// inside it. Pictures of the bar and the sheet in a light and a dark theme at 390 and 320 px.
+// inside it. The names are whole above an Android phone's own bar along the bottom (swipe or buttons), and
+// where they were on an iPhone. Pictures of the bar and the sheet in a light and a dark theme at 390 and 320 px.
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-tabs')
@@ -416,6 +417,33 @@ try {
     await ctx.close()
   }
   await kit.you('/settings', { tools: { on: true }, trials: { 'slack-bot': true } }, 'PATCH')
+
+  // ---------- clear of the phone's own bar along the bottom ----------
+  // (The room a phone says to leave there, as Android's WebView gives it to the page: 16 or 24 px where you
+  // swipe, 48 with the three buttons. An iPhone's 34 is mostly air around its thin line, so its names go lower.
+  // Chromium alone can be told one.)
+  if (which === 'chromium') {
+    for (const [width, look] of [[390, { mode: 'light', theme: 'sky' }], [320, { mode: 'dark', theme: 'midnight' }]]) {
+      const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true })
+      await p.setViewportSize({ width, height: 844 })
+      await ready(p)
+      const cdp = await ctx.newCDPSession(p)
+      const at = async (bottom) => {
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: bottom === 34 ? 47 : 24, topMax: 47, bottom, bottomMax: bottom, left: 0, right: 0 } })
+        await sleep(200)
+        return p.evaluate(() => Math.min(...[...document.querySelectorAll('.tabbar .tab-label')].map((e) => innerHeight - e.getBoundingClientRect().bottom)))
+      }
+      for (const [inset, what] of [[24, 'a bar you swipe along'], [16, 'a thinner one'], [48, 'three buttons']]) {
+        const clear = await at(inset)
+        ok(clear >= inset && clear <= inset + 8, `${width}: an Android phone with ${what} (${inset} px): every name whole above it, and no higher than that takes`, clear)
+        if (inset !== 16) await shot(p, `${tag}phone-tabs-android-${inset}-${look.mode}-${width}`, { clip: { x: 0, y: 844 - 120, width, height: 120 } })
+      }
+      const iphone = await at(34), none = await at(0)
+      ok(Math.abs(iphone - 24) < 1.5 && Math.abs(none - 8) < 1.5, `${width}: an iPhone's, and a phone with none, as they were`, { iphone, none })
+      ok(!errors.length, `${width}: no page errors`, errors)
+      await ctx.close()
+    }
+  }
 
   // ---------- as it looks ----------
   for (const width of [390, 320]) {

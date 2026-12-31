@@ -13,8 +13,10 @@
 /* (More's count sits above its dots rather than over the last of them.) */
 .tabbar-row > [data-tab="more"] .badge:not(.rec) { top: -9px; }
 @media (max-width: 899px) {
-  /* Names just above the home indicator, like a phone's own tab bar, rather than a full 34px under them. */
-  .app.narrow .tabbar { padding-bottom: max(4px, calc(env(safe-area-inset-bottom) - 14px)); }
+  /* Names just above an iPhone's home indicator, like a phone's own tab bar, rather than a full 34px under
+     them: 20px. An Android phone's bar along the bottom is less than that where you swipe (16 or 24px, all of
+     it under them) and more where it has buttons (48px, and they're whole above those). */
+  .app.narrow .tabbar { padding-bottom: max(4px, min(env(safe-area-inset-bottom), 20px + max(0px, (env(safe-area-inset-bottom) - 34px) * 9))); }
   .app.narrow .tabbar-row > [role="tab"] { padding: 8px 0 4px; }
 }
 
