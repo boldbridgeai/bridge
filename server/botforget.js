@@ -96,14 +96,15 @@ export function makeForget(d) {
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
   const theirWords = (st, m) => { const f = st.forgot.get(String(m.person?.id ?? '')); return !!f && !laterTs(m.ts, f.ts) }
   // Whose of theirs one of the bot's own posts may repeat: an answer, by q.unsaid; a card, by the question or
-  // the note it asks you about. (null: its record doesn't have it, or not what it's about.)
+  // the note it asks you about. (null: its record doesn't have it, or not what it's about; or that note says
+  // something else since, and what the card says nobody has looked at.)
   function postWhose(id, channel, ts) {
     const { st, memory } = bots.get(id)
     const { q, note } = st.own.of(channel, ts) || {}
     if (!note) return st.questions.has(q) ? [...(st.questions.get(q).unsaid || [])] : null
     const y = memory.get(note)
     const l = [...st.forgot].filter(([pid, f]) => f.edits.has(note) || (y ? y.doubt?.includes(pid) : f.items.includes(note))).map(([pid]) => pid)
-    return y || l.length ? l : null
+    return l.length ? l : y && !y.editedAt ? [] : null
   }
   function unsaid(id, ctx, channel = null) {
     const st = bots.get(id)?.st

@@ -681,6 +681,29 @@ try {
     ok(['a question', 'something to remember'].every((k) => r[k].join() === 'true,false,0,true,true'), 'with Dana\'s words, right after a clean answer there: once Dana is forgotten it\'s given to no agent, as that answer still is, and nothing is noted from it', r)
     ok(r['somebody else\'s question'].join() === 'true,true,1,true,true', 'one about somebody else\'s question still is', r)
   })
+  await part('A card, once what it asks about says something else', async () => {
+    const r = {}
+    for (const k of ['as it was', 'changed by you']) {
+      const id = talking(`Desk card ${k}`)
+      says = () => 'In Sales.'
+      await asks(id, OWNER, 'Where are the forms?', { dm: true })
+      const { ts: thread } = await asks(id, SAM, 'Can the launch go ahead?')
+      await asks(id, DANA, 'No, I have Larkspur surgery on 12 June', { thread, mention: false })
+      says = (b) => (b.includes('surgery') ? 'No.\nREMEMBER about this channel: The launch waits for the Larkspur surgery' : 'Fine.')
+      await asks(id, SAM, 'So?', { thread })
+      const { id: note, text } = kept(id)[0]
+      room.splice(0, room.length, ...room.filter((x) => /forms|In Sales/.test(x.text) && !x.thread))
+      d.record(id, 'approval.asked', { memory: note, via: 'slack', channel: `D0${OWNER.id}`, ts: itself(`Remember this? ${text}`) })
+      if (k === 'changed by you') d.memory.edit(id, note, 'The launch is after 12 June')
+      const one = (await asks(id, DANA, '!forget me')).said
+      d.memory.keep(id, note) // (what it says now is what you've looked at)
+      briefs.length = 0
+      says = () => 'Fine.'
+      await asks(id, OWNER, 'What was that about?', { dm: true })
+      r[k] = [/^Done/.test(one), kept(id)[0].state, briefs.length === 1 && briefs[0].includes('Where are the forms?'), /Remember this\?.*Larkspur/.test(briefs[0])].join()
+    }
+    ok(r['as it was'] === 'false,kept,true,true' && r['changed by you'] === 'false,kept,true,false', 'a note from Dana\'s words you changed, then kept: the card with its old words isn\'t given again; one you kept as it was is', r)
+  })
   // Asked through a connector of its own (combine, and makeHubs on a shared app), by the platform's ids: what's
   // been said there, what the connector gives back of it, and somebody asking a bot there.
   const through = (plat) => {
