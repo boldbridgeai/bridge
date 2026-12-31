@@ -134,8 +134,7 @@ function aloud(what, opts) {
   return true
 }
 function canSay() {
-  // (Talk held somewhere from before this conversation gives way to it, or its page has gone without a word.)
-  if (inMeeting() || (elsewhere && !(conv && talkWas)) || quiet()) return false
+  if (inMeeting() || (elsewhere && !(conv && gaveWay())) || quiet()) return false
   const m = micState()
   return m.target?.auto || (m.phase !== 'opening' && m.phase !== 'listening')
 }
@@ -206,13 +205,14 @@ export function notSeen() { unseen = true; over = ''; dropFollow(); if (!startin
 let locked = false
 if (typeof window !== 'undefined') desktopApp()?.onScreenAway?.((x) => { locked = !!x?.away; if (locked) { dropFollow(); if (conv) unsure() } pauses() })
 if (typeof window !== 'undefined') window.addEventListener('focus', () => { if (unseen) { unseen = false; pauses() } })
+// One question on another device from before this conversation began gives way to it, or its page has gone without a word:
+// however late that's heard of here.
+const gaveWay = () => talkWas || (elsewhere === 'talk' && !!conv?.order() && talkAt <= conv.order())
 // Why a conversation isn't listening now, if there's a reason: one thing at a time has the microphone, and it's never
 // on with nothing on the screen that says so.
 function pauses() {
   const m = micState().phase
-  // (One question on another device from before this conversation began gives way to it, however late that's heard of.)
-  const before = talkWas || (elsewhere === 'talk' && !!conv?.order() && talkAt <= conv.order())
-  const other = before ? null : elsewhere
+  const other = gaveWay() ? null : elsewhere
   conv?.pause(inMeeting() ? 'meeting' : other === 'talk' || other === 'call' ? other : other || m === 'opening' || m === 'listening' || m === 'working' ? 'dictation' : unseen || locked ? 'unseen' : null)
 }
 // Whether a tap starts a conversation: not with that off in Settings, nor while a meeting's recorded (what the

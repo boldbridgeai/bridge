@@ -1414,6 +1414,38 @@ try {
     ok(still === 'talk' && !!heard, 'the answer is read aloud', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), (await kit.api('/fleet')).listening])
     await T.hush(); await T.close()
   })
+  // The same, heard of only once the conversation here has begun, as on a slow connection: what the computer tells this
+  // page is held till then.
+  await part('another window just gone, heard of late', async () => {
+    quick()
+    const T = await open({ name: 'heard of late', also: (ctx) => ctx.addInitScript(() => {
+      const Real = window.EventSource
+      const kept = []
+      window.__late = false
+      window.__caughtUp = () => { window.__late = false; for (const go of kept.splice(0)) go(); return true }
+      window.EventSource = class extends Real {
+        set onmessage(fn) { super.onmessage = fn && ((e) => { const go = () => fn.call(this, e); if (window.__late) kept.push(go); else go() }) }
+        get onmessage() { return super.onmessage }
+        addEventListener(what, fn, ...more) { super.addEventListener(what, what === 'open' || what === 'error' ? fn : (e) => { const go = () => fn.call(this, e); if (window.__late) kept.push(go); else go() }, ...more) }
+      }
+    }) })
+    await T.tap(); await warm(); await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
+    await T.p.evaluate(() => { window.__late = true })
+    const P = await open({ name: 'another window, heard of late' })
+    const box = await P.talk.boundingBox()
+    await P.p.mouse.move(box.x + 20, box.y + 10); await P.p.mouse.down()
+    await until(async () => (await kit.api('/fleet')).listening === 'talk', 8000, 50)
+    await P.p.context().setOffline(true); await P.p.context().close()
+    await T.tap(); await sleep(400)
+    await T.p.evaluate(() => window.__caughtUp())
+    await sleep(200)
+    const still = (await kit.api('/fleet')).listening
+    const n = T.voice.asked.length
+    const a = await T.say('how is everything going?')
+    const heard = await T.sound(true, a.to, 5000)
+    ok(still === 'talk' && !!heard, 'heard of after the conversation began: the answer is read aloud all the same', [still, heard, T.voice.asked.slice(n), await T.state(), await T.line(), await T.p.locator('.talk-card').innerText().catch(() => '')])
+    await T.hush(); await T.close()
+  })
   // One question asked meanwhile is answered on the card only, which says why. (Not that you're dictating.)
   await part('one question, another microphone counted', async () => {
     const one = (ctx) => ctx.route('**/api/config', async (r) => { try { const x = await r.fetch(); const j = await x.json(); await r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) } catch { /* its page has gone */ } })
