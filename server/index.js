@@ -2913,6 +2913,7 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   hearNow()
   saidNames().catch(() => {})
   const f = await fleetView()
+for (const kind of ['speech', 'whisper']) letGo.keepWhile(kind, () => !!talk.talking())
   return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n, ...(talk.holds(id) ? {} : { taken: true }) }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
@@ -2922,6 +2923,8 @@ const TALKS_AWAY = false
 const mayConverse = (req) => TALKS_AWAY || atThisComputer(req)
 const notHere = () => Object.assign(new Error('Conversations with Chief of Staff are on your computer. Here, Talk asks one thing at a time.'), { status: 403, code: 'one' })
 const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id) }
+  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile, below.)
+  if (req.body?.first === true) speech.warmVoice(cfg).catch(() => {})
 // A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
 // words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
 // how much of it came: the rest of the same.

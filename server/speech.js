@@ -529,7 +529,7 @@ function idleLater(me) {
   if (letGo.doneNow('whisper')) { if (server === me) { stopServer(); letGo.idle('whisper', 'after') } return }
   const wait = letGo.ms()
   if (wait == null) return
-  me.idle = setTimeout(() => { if (server === me && !me.busy) { stopServer(); letGo.idle('whisper') } }, wait)
+  me.idle = setTimeout(() => { if (server !== me || me.busy) return; if (letGo.needed('whisper')) { idleLater(me); return } stopServer(); letGo.idle('whisper') }, wait)
   me.idle.unref?.()
 }
 letGo.register('whisper', {
