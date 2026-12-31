@@ -41,6 +41,11 @@ await part('words', async () => {
   ok(['Mm-hm.', 'Yeah.', 'Uh-huh', 'Okay.', 'Right, right.'].every(W.saysNod) && !['Yeah, but what about billing?', 'Stop.', 'Okay, tell payments to go on'].some(W.saysNod), 'a nod is only a nod')
   const yes = ['Yes.', 'The weather tomorrow is mostly dry. Yes, still here', 'Yes, still here', 'I\'m still talking', 'Ja, noch da', 'Sí, sigo aquí', 'Oui, toujours', 'はい', '是的', '还在']
   ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'He said yes to the offer', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
+  // Something for the Chief of Staff, and going on from it.
+  ok(W.handAfter('Restart the web agent.') > W.quietAfter('Restart the web agent.') + 300 && W.handAfter("What's blocked?") === W.quietAfter("What's blocked?"), 'what may only be the first half waits a moment more before the Chief of Staff has it; a whole question doesn\'t')
+  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?']]
+  const not = [['Restart the web agent.', 'What\'s blocked?'], ['Restart the web agent.', 'Stop.'], ['Restart the web agent.', 'No.']]
+  ok(on.every((x) => W.goesWith(...x)) && !not.some((x) => W.goesWith(...x)) && !W.goesWith('The refund test keeps failing.', "What's blocked?", true), 'what\'s said just after goes on from it; a stop doesn\'t, nor a whole question after something to do', [on.filter((x) => !W.goesWith(...x)), not.filter((x) => W.goesWith(...x))])
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
@@ -81,11 +86,6 @@ await part('hearing', async () => {
   const v = run(voice(1.5))
   ok(v.started > 1000 && v.started < 1200 && Math.abs(v.quietAt - 2500) < 80, 'a voice: heard within 200 ms, and its end within 80 ms', v)
   const cough = noise(0.3, 0.5).map((x, i) => x * Math.exp(-i / R / 0.08))
-  ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
-})
-
-// One turn, to the computer and answered in one exchange (server/talkturn.js), and picked up again after a drop.
-const X = await import('../../server/talkturn.js')
   // The first words, said softly, or under what's being read: not yet a voice loud enough to start it.
   const from = (parts, { gate = 0, before = null } = {}) => {
     const h = H.makeHearing()
@@ -105,6 +105,11 @@ const X = await import('../../server/talkturn.js')
   ok(f4 > 1.9, 'what the microphone has left of the answer itself: not a part of it', f4)
   const f5 = from(soft, { before: (() => { let was = false; return (h, t) => { if (t >= 1.8 && !was) { was = true; h.reset() } } })() })
   ok(f5 >= 1.78, 'nor anything from before it was listening', f5)
+  ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
+})
+
+// One turn, to the computer and answered in one exchange (server/talkturn.js), and picked up again after a drop.
+const X = await import('../../server/talkturn.js')
 await part('one exchange a turn', async () => {
   const heard = []
   const asked = []
@@ -151,6 +156,17 @@ await part('one exchange a turn', async () => {
   ok(dropped.includes('a2') && (await all(l2.look)).at(-1).end, 'they went on talking: the answer to half of it is let go of', dropped)
   await until(() => asked.length === 3, 2000, 5)
   ok(asked[2] === "Hello. What's blocked?", 'and what it goes on from is asked with it', asked[2])
+  // A long one, and one that goes on from the turn before: heard in parts, then all of it at once.
+  const n1 = heard.length
+  await take('turn-4', { look: 1, at: 0, base: 0, from: 0, to: 6000 }, tone(0, 6000))
+  const part = await take('turn-5', { look: 1, at: 0, base: 0, from: 3000, to: 5000, ask: true, voice: null }, tone(0, 5000))
+  await sleep(40)
+  const whole = await take('turn-5', { look: 2, at: 5000, base: 0, from: 0, to: 9000, all: ['turn-4'] }, tone(5000, 4000))
+  const w = await all(whole.look)
+  ok(heard.slice(n1).join() === '6000,2000,15000' && w[0].text === "What's blocked?" && w[0].asking === null && w.at(-1).end, 'all of it heard at once: the turn it goes on from and this one, from their first word', [heard.slice(n1), w])
+  ok(!part.look.stale && !dropped.includes('a4'), 'beside the answer to the last part of it, which goes on', dropped)
+  const lost = await all((await take('turn-6', { look: 1, at: 0, base: 0, from: 0, to: 4000, all: ['turn-gone'] }, tone(0, 4000))).look)
+  ok(lost[0].text === '' && heard.length === n1 + 3, 'some of it isn\'t there any more: nothing, and the page goes by its parts', lost)
   // Bridge AI started again meanwhile: it has none of it, and says so; sent from the start, it goes on.
   const none = await take('turn-3', { look: 4, at: 5000, base: 0, from: 0, to: 9000 }, tone(5000, 4000))
   ok(none.missing && none.have === null, 'a turn it has nothing of: it asks for all of it', none)
@@ -763,6 +779,88 @@ try {
     const it = asks().slice(n0).map((x) => x.said)
     ok(!!s1 && /What's blocked\? In the payments space|what's blocked\? in the payments space/i.test(it.at(-1)), 'on again just after a whole question: put together, and answered once', it)
     ok((await T.out()).filter((e) => e.on && e.at > c.from && e.at < c.to).length === 0, 'and nothing was said into the middle of it')
+    await T.close()
+  })
+
+  // Said in halves, or for long: the Chief of Staff has all of it, once, as it was said.
+  const told = (n) => chiefGot().slice(n).map((x) => x.text.slice(16).split('\n')[0])
+  await part('all of it, heard at once', async () => {
+    const T = await open({ name: 'all of it', sound: { sttMs: 150 } })
+    await T.tap(); await warm(); await sleep(400)
+    // (A part of a sentence comes out with other words in it.)
+    await T.set('parts', { cache: 'cash', ledger: 'letter' })
+    let c0 = chiefGot().length
+    const a = await T.say('restart the web agent [1200] and clear its cache')
+    await until(() => chiefGot()[c0], 9000, 50)
+    await sleep(1500)
+    ok(told(c0).join('|') === 'Restart the web agent and clear its cache.', 'a stop of 1.2 s after what could be all of it: one message, in the words of all of it heard at once', told(c0))
+    const s = (await T.p.evaluate(() => window.__talk.sent)).at(-1)
+    ok(s.at - a.to < 1900, `and it's there ${Math.round(s.at - a.to)} ms after the last word`)
+    ok(await T.you().then((x) => /its cache/.test(x)), 'the card has those words too', await T.you())
+    await T.hush(await T.now()); await sleep(1500)
+    // Longer than that, and the first of it is on its way already.
+    c0 = chiefGot().length
+    await T.say('write down the ledger [2300] for the finance team')
+    await until(() => told(c0).some((x) => /finance team/.test(x)), 12000, 50)
+    await sleep(1500)
+    const last = chiefGot().at(-1).text
+    ok(told(c0).length === 2 && told(c0)[1] === 'Write down the ledger for the finance team.' && /takes that one's place/.test(last), 'a stop of 2.3 s, the first half gone to it: all of it goes too, in its place', [told(c0), last.slice(0, 400)])
+    ok(!/finance team[\s\S]*they said "?write down/i.test(last), 'and not said to be something new')
+    await T.hush(await T.now()); await sleep(1500)
+    // A few words by themselves are heard as "yeah", or as nothing.
+    await T.set('parts', { 'on the staging database': 'Yeah.', 'have a look at the logs and': '' })
+    c0 = chiefGot().length
+    await T.say('stop the refund test [1150] on the staging database')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
+    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
+    c0 = chiefGot().length
+    await T.say('have a look at the logs and [1400] tell me what went wrong')
+    await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
+    ok(told(c0).join('|') === 'Have a look at the logs and tell me what went wrong.', 'a first half no words came of: neither lost nor left out', told(c0))
+    await T.hush(await T.now()); await sleep(1500)
+    // More than twelve seconds with only short stops.
+    await T.set('parts', { ledger: 'letter', cache: 'cash' })
+    c0 = chiefGot().length
+    const long = 'ask the payments agent to go through every refund from last week [250] match each one to its invoice in the ledger [250] write down those where the amounts differ [250] and put them all in one sheet for the finance team [250] with the customer the date and the reason [250] and clear its cache'
+    await T.say(long)
+    await until(() => chiefGot()[c0], 30000, 50); await sleep(1200)
+    const want = `${long.replace(/ \[\d+\]/g, '').replace(/^a/, 'A')}.`
+    ok(told(c0).join('|') === want, 'eighteen seconds of it: every word, as heard at once', told(c0))
+    ok(standIn.heard.some((x) => x.all) && standIn.heard.filter((x) => x.all).length <= 6, 'heard again only where it was heard in parts', standIn.heard.filter((x) => x.all).length)
+    await T.set('parts', null)
+    const n = standIn.heard.filter((x) => x.all).length
+    await T.hush(await T.now()); await sleep(1500)
+    c0 = chiefGot().length
+    const b1 = await T.say('tell the payments agent to add a note')
+    await until(() => chiefGot()[c0], 9000, 50)
+    const s1 = (await T.p.evaluate(() => window.__talk.sent)).at(-1)
+    ok(standIn.heard.filter((x) => x.all).length === n && s1.at - b1.to < 1600, `one said in one go isn't, and it's there ${Math.round(s1.at - b1.to)} ms after the last word`)
+    await T.close()
+  })
+  await part('about to go to the Chief of Staff', async () => {
+    const T = await open({ name: 'about to go', quickOff: true, sound: { sttMs: 60 } })
+    const go = async () => { await T.tap(); await sleep(600); return chiefGot().length }
+    // "Stop", just before it goes.
+    let c0 = await go()
+    await T.say('restart the web agent [1080] stop')
+    await sleep(4500)
+    ok(chiefGot().length === c0 && T.voice.asked.includes('Stopped.') && await T.state() === 'listening', '"stop" just after it: it never goes, and it says so', [told(c0), T.voice.asked, await T.state()])
+    // Another thing altogether.
+    await T.say("restart the web agent [1080] what's blocked?")
+    await until(() => chiefGot().length >= c0 + 2, 9000, 50); await sleep(1500)
+    ok(told(c0).join('|') === "Restart the web agent.|What's blocked?", 'a whole question of its own just after: both go, each by itself', told(c0))
+    await T.hush(await T.now()); await sleep(1200)
+    // "Thanks": it goes, and the conversation ends.
+    c0 = chiefGot().length
+    await T.say('restart the docs agent [1080] thanks')
+    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', told(c0))
+    // End, pressed.
+    c0 = await go()
+    const x = await T.say('restart the billing agent')
+    await until(async () => await T.now() > x.to + 1100, 6000, 10)
+    await T.p.getByRole('button', { name: 'End', exact: true }).first().click()
+    ok(!!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the billing agent.', 'End pressed just after: it goes all the same', told(c0))
     await T.close()
   })
 

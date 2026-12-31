@@ -764,6 +764,7 @@ app.use('/api/agents/:pane', async (req, res, next) => {
 // person's own send, nor one that names no thread of a Chief of Staff's.
 const byChief = (req) => !req.viaPage && typeof req.body?.thread === 'string' && !!req.body.thread
 const TALK_HOLDS = /^\/api\/(agents\/[^/]+\/(prompt|queue)|agents\/launch|chief\/delegate)$/
+const notSent = (how) => (how === 'stopped' ? talk.stopped() : how === 'part' ? talk.notAll() : talk.unheard())
 const talkTold = new Map() // a Chief of Staff's pane -> when Bridge AI last told it something (tellChief)
 app.use(async (req, res, next) => {
   if (req.method !== 'POST' || !TALK_HOLDS.test(req.path)) return next()
@@ -779,12 +780,12 @@ app.use(async (req, res, next) => {
     const pane = /^\/api\/agents\/([^/]+)\/(prompt|queue)$/.exec(req.path)?.[1]
     const to = pane ? talkJs.nameOf(f.agents.find((a) => a.paneId === decodeURIComponent(pane))) : req.path === '/api/chief/delegate' ? `a ${String(b.role || 'new').slice(0, 24)} helper` : String(b.label || '').trim() || (b.newSpace ? `a new agent in ${String(b.newSpace).slice(0, 40)}` : 'a new agent')
     const gone = () => req.socket.destroyed
-    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
+    how = talk.halfHeard(mate.paneId, (id) => !!queue.held(mate.paneId, id)) ? 'part' : await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '', gone })
     if (how === 'again') return
     // (Its command gave up waiting, as an agent's can: told what became of it as a message.)
-    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${how === 'stopped' ? talk.stopped() : talk.unheard()}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread, same: true }).catch(() => {})
+    if (gone()) tellChief(`${how === 'sent' ? `This has gone to ${to} now, so don't send it again` : `About this, for ${to}: ${notSent(how)}`} (${JSON.stringify(talkJs.briefOf(b.text || b.prompt || b.brief || ''))})`, { thread, same: true }).catch(() => {})
   } catch { return next() }
-  if (how !== 'sent') return res.status(409).json({ error: how === 'stopped' ? talk.stopped() : talk.unheard(), code: how })
+  if (how !== 'sent') return res.status(409).json({ error: notSent(how), code: how })
   next()
 })
 
@@ -2870,7 +2871,9 @@ const talkSnap = (f, req) => {
 }
 // What you said: to the main Chief of Staff (started for it when it isn't running), with the
 // snapshot, marked said out loud through to when it goes in. before: what was said in this conversation
-// that it didn't hear (talkquick.js). { paneId, turn, at, queued, started }.
+// that it didn't hear (talkquick.js). joins: the turn that had only the first of it, as you'd stopped to think. Still
+// held for it, that one's words are changed to all of it; else all of it goes too, said to take that one's place.
+// { paneId, turn, at, queued, started }.
 app.post('/api/talk', wrap(async (req) => {
   talkPage(req)
   const words = String(req.body?.text || '').trim().slice(0, 4000)
@@ -2879,13 +2882,21 @@ app.post('/api/talk', wrap(async (req) => {
     if (!talkHere(req.body?.from)) throw talkMoved()
     const f = await fleetView()
     const mate = mainChief(f)
-    const text = talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before))
+    const part = req.body?.joins ? talk.turnOf(req.body.joins) : null
+    const joins = part && mate && part.pane === mate.paneId ? part : null
+    const compose = (how) => talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before), how)
     talk.open(String(req.body?.page || '').slice(0, 40))
-    const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
+    let instead = false
+    const r = await origin.asSpoken(async () => {
+      if (!mate) return chiefFor({ prompt: compose(), said: words })
+      if (joins?.item) { try { queue.edit(mate.paneId, joins.item, { text: compose({ instead: joins.instead }) }); instead = joins.instead; pushFleet(); return { queued: true, id: joins.item } } catch { /* it has just gone in */ } }
+      instead = !!joins
+      return promptPane(mate.paneId, compose({ instead }), words)
+    })
     const paneId = mate?.paneId || r.paneId
     if (isPhone(req)) counts.add('phone.messages')
     // (at: this computer's time, from which reports are said aloud: a phone's clock may differ.)
-    return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
+    return { ok: true, paneId, turn: talk.turn(paneId, words, { item: r.queued ? r.id : null, instead }), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
 // Talk is on one device at a time, the one it was started on last, and it's for this computer to say which (talk.js
@@ -2902,6 +2913,7 @@ function talkHere(from) {
 const talkMoved = () => Object.assign(new Error('You started talking somewhere else, so this wasn\'t sent on.'), { status: 410, code: 'taken' })
 // A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
 // opens, and let go of as it ends. What they can't answer the page sends on, by the route above.
+for (const kind of ['speech', 'whisper']) letGo.keepWhile(kind, () => !!talk.talking())
 const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
 app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talkPage(req)
@@ -2911,9 +2923,10 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talk.open()
   const n = talk.conversation(id, true, req.body?.first === true, { ago: req.body?.ago, page: pageOfTalk(req.body?.page) })
   hearNow()
+  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile, below.)
+  if (req.body?.first === true) speech.warmVoice(cfg).catch(() => {})
   saidNames().catch(() => {})
   const f = await fleetView()
-for (const kind of ['speech', 'whisper']) letGo.keepWhile(kind, () => !!talk.talking())
   return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n, ...(talk.holds(id) ? {} : { taken: true }) }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
@@ -2923,8 +2936,6 @@ const TALKS_AWAY = false
 const mayConverse = (req) => TALKS_AWAY || atThisComputer(req)
 const notHere = () => Object.assign(new Error('Conversations with Chief of Staff are on your computer. Here, Talk asks one thing at a time.'), { status: 403, code: 'one' })
 const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id) }
-  // (Speech to text loaded now, if it isn't yet, and kept for as long as it's on: letGo.keepWhile, below.)
-  if (req.body?.first === true) speech.warmVoice(cfg).catch(() => {})
 // A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
 // words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
 // how much of it came: the rest of the same.
@@ -2976,7 +2987,7 @@ app.delete('/api/talk/turn/:conv/:turn/:look', wrap((req) => { talkPage(req); ta
 app.post('/api/talk/times', wrap((req) => {
   talkPage(req)
   const n = (k) => Math.max(0, Math.min(600_000, Math.round(Number(req.body?.[k]) || 0)))
-  console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
+  console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text${n('again') ? `, and ${n('again')} hearing all of it again` : ''}), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
   return { ok: true }
 }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
@@ -3000,7 +3011,7 @@ app.get('/api/talk', wrap(async (req) => {
   const t = await chatOf(mate).catch(() => null)
   const msgs = t?.messages || []
   const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
-  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at })
+  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at, instead: turn.instead })
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))
