@@ -157,7 +157,9 @@ const DRAFT = 'there\'s something typed in its box'
 // in they're taken out by keys that come after them.
 const unsure = new Map()
 // (What's there is this very text, left by a try that something covered before its Enter: cleared.)
-const ours = (left, text) => left.trim() === String(text).trim()
+const ours = (left, text) => left.replace(/\s+/g, '') === String(text).replace(/\s+/g, '')
+// (The same, once a try has typed it in: a long one can show as "[Pasted text #1 +20 lines]", or "[Pasted Content 1200 chars]".)
+const oursIn = (left, text) => ours(left, text) || ((text.length > 500 || text.split('\n').length > 2) && /^\[Pasted (?:text|Content)\b[^\]]*\]$/.test(left))
 const notCleared = (name, left) => Object.assign(new Error(`${name} already has text in it ("${left.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`), { code: 'not_cleared' })
 // anyway: Send Anyway, yours in Chat: typed in and sent, whatever its screen shows. going: as in typeIn.
 export async function promptSafe(rt, paneId, text, agent, { keep = false, held = false, anyway = false, put = null, ...going } = {}) {
@@ -165,7 +167,7 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
   if (agent && await rt.agentGone?.(paneId)) throw new AgentGone(adapter(agent.kind).label)
   // (On a model of this computer's, with no way to it any more: localagents.js cutOff.)
   if (isLocal(agent?.accountId) && !stateOf(paneId)) throw new AgentGone(adapter(agent.kind).label, 'has to be started again')
-  if (anyway) return typeAnyway(rt, paneId, text, agent, going)
+  if (anyway) return typeAnyway(rt, paneId, text, agent, { ...going, put })
   let cleared = null
   let screen = null
   if (atQuestion(agent)) throw new NotAtPrompt(WAITS)
@@ -226,12 +228,11 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
   const before = unsure.get(paneId) || put?.n
   if (before && readsBox(agent?.kind)) {
     if (!(await boxShows(rt, paneId, agent.kind))) throw new NotAtPrompt('its input box isn\'t showing')
-    const { empty } = await emptied(rt, paneId, agent.kind, Math.min(before, 20000))
-    const left = empty ? '' : inBox(agent.kind, await rt.read(paneId, 40).catch(() => ''))
-    if (left) throw notCleared(`${adapter(agent.kind).label}'s input box`, left)
-    if (!empty) throw new NotAtPrompt('its input box isn\'t showing')
+    // (What shows after them may be what you're typing there: held, never cleared for this one unseen.)
+    const { empty, left } = await emptied(rt, paneId, agent.kind, Math.min(before, 19_000), { once: true })
+    if (!empty) throw new NotAtPrompt(left ? DRAFT : 'its input box isn\'t showing')
     unsure.delete(paneId)
-    if (cleared && (ours(cleared, text) || PASTED.test(cleared))) cleared = null // (its own words)
+    if (cleared && oursIn(cleared, text)) cleared = null
   }
   let at = 0
   try { return { ...(await typeIn(rt, paneId, text, agent, { ...going, before: () => { at = Date.now(); going.before?.() }, held })), cleared } } catch (e) {
@@ -239,7 +240,6 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
     throw e
   }
 }
-const PASTED = /^\[Pasted (?:text|Content)\b[^\]]*\]$/ // (how Claude Code and Codex show a long one)
 
 // Told of each message once it's typed in and sent, and when its Enter was pressed (entered).
 // termchat.js keeps them, for Chat made from a terminal, and whosechat.js tells logs apart by them.
@@ -312,11 +312,14 @@ async function enterOn(rt, paneId, free, { lines = 60, anyway = false } = {}) {
 }
 const GONE = new Error('It isn\'t in the box any more')
 // Typed in and sent, whatever its screen shows: Send Anyway.
-async function typeAnyway(rt, paneId, text, agent, { before = null } = {}) {
+async function typeAnyway(rt, paneId, text, agent, { before = null, put = null } = {}) {
   const how = adapter(agent?.kind).submit || {}
   before?.()
+  // (Typed in by an earlier try, and still in its box: only sent.)
+  const there = put && inBox(agent?.kind, await rt.read(paneId, 40).catch(() => null))
+  if (there && oursIn(there, text)) { /* nothing to type */ }
   // (herdr's own way in turns down an agent that waits: typed as keys there.)
-  if (rt.pressesEnter?.(paneId)) await rt.input(paneId, [{ text, paste: true }])
+  else if (rt.pressesEnter?.(paneId)) await rt.input(paneId, [{ text, paste: true }])
   else await rt.prompt(paneId, text, { ...how, enter: false })
   await sleep(how.enterAfter ?? 120)
   const entered = Date.now()
@@ -419,8 +422,8 @@ export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
 export const inBox = (kind, ansi) => { try { return readsBox(kind) ? BOX[adapter(kind).submit.box](ansi) : null } catch { return null } }
 // Its box emptied of what a program typed there (index.js clearStray): what shows, and what isn't drawn
 // yet, n characters of it, since what's typed is taken in order. empty: whether it's known to be. had:
-// what showed, for the app to give back.
-export async function emptied(rt, paneId, kind, n = 0) {
+// what showed, for the app to give back. once: no more keys than those; left: what shows after them.
+export async function emptied(rt, paneId, kind, n = 0, { once = false } = {}) {
   const look = async () => inBox(kind, await rt.read(paneId, 40))
   let left = await look()
   const had = left || ''
@@ -433,8 +436,9 @@ export async function emptied(rt, paneId, kind, n = 0) {
       if ((left = await look()) === null) break
     }
     if (left === '' && took > n) return { empty: true, had }
+    if (once && took > n) break
   }
-  return { empty: false, had }
+  return { empty: false, had, left }
 }
 // The same, of a screen already read (with its colours): its box is up, so what's above it is what
 // the agent said, not something waiting on you. A dialog or a menu is drawn in the box's place.

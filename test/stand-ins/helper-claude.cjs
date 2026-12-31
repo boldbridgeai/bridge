@@ -23,7 +23,8 @@
 //   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
 //   [busy <seconds>]: at work that long. [shows late <ms>]: its message is still seen in its box that
-//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.)
+//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.
+//   [covered]: it asks for permission as that's pasted, its box covered until 3, with what was pasted in it.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -726,6 +727,7 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdout.write('\x1b[?2004h')
 let box = ''
 let pasting = false
+let covered = null // what was in its box as [covered] had it ask
 // (A paste's end cut between two reads, as a terminal hands over a long one: its start kept for the
 // next read.)
 let carry = ''
@@ -755,6 +757,7 @@ process.stdin.on('data', (d) => {
   }
   if (state === 'signin') return
   if (state === 'asking') {
+    if (covered) { if (s[0] === '3') { state = 'idle'; shownBox = inBox(); draw() } return }
     if (s[0] === '1' || s[0] === '2') { state = 'idle'; turn('(allowed)', `I wrote ${file} in this folder.\n\nDone: the draft is in ${file}, ready for review.`, 1000, file) }
     return
   }
@@ -814,6 +817,7 @@ process.stdin.on('data', (d) => {
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (!message && !pasting && /\[covered\]/.test(box) && covered !== box) { covered = box; state = 'asking'; return draw() }
   if (box && !pasting && d.includes('\x1b[201~')) { clearTimeout(drawSoon); shownBox = inBox(); draw() }
   if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })

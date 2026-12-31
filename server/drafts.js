@@ -30,7 +30,7 @@ export function typed(pane, steps = []) {
 export const sent = (pane) => { panes.set(pane, { open: false, at: Date.now() }); yours.delete(pane) }
 // Something typed there and not sent, as far as Bridge AI has seen.
 export const drafting = (pane) => !!panes.get(pane)?.open
-export const forget = (pane) => { panes.delete(pane); yours.delete(pane) }
+export const forget = (pane) => { panes.delete(pane); yours.delete(pane); pasting.delete(pane) }
 
 // ---------- What you typed there yourself ----------
 // Your own typing in a Chief of Staff's terminal since its last Enter (index.js typesIn), so a line you
@@ -96,6 +96,23 @@ function keyOf(c) {
 }
 // The other names some of them have.
 const SAME = { 'ctrl+a': 'home', 'ctrl+e': 'end', 'ctrl+b': 'left', 'ctrl+f': 'right', 'ctrl+h': 'backspace', 'ctrl+d': 'delete', 'ctrl+m': 'enter', 'ctrl+j': 'shift+enter', 'alt+enter': 'shift+enter', 'alt+b': 'alt+left', 'ctrl+left': 'alt+left', 'alt+f': 'alt+right', 'ctrl+right': 'alt+right', 'ctrl+backspace': 'alt+backspace', 'alt+d': 'alt+delete', 'ctrl+delete': 'alt+delete' }
+// Whether an Enter in these sends what's in the box: not a new line in it (Shift, Alt or Ctrl with Enter, or Ctrl+J), nor
+// a line's end in what's pasted. (steps as yourLines has them, each piece as it's typed: a paste can come in several.)
+const pasting = new Set() // the panes in one
+export function sends(pane, steps = []) {
+  let hit = false
+  const key = (k) => { if (['enter', 'return'].includes(SAME[k] || k)) hit = true }
+  for (const st of steps) {
+    if (st?.text === '\r') hit = true
+    for (const k of Array.isArray(st?.keys) ? st.keys : []) key(String(k).toLowerCase())
+    for (const c of typeof st?.raw === 'string' ? st.raw.match(RAW) || [] : []) {
+      if (c === '\x1b[200~') pasting.add(pane)
+      else if (c === '\x1b[201~') pasting.delete(pane)
+      else if (!pasting.has(pane)) key(c === '\x1bOM' ? 'enter' : keyOf(c)) // (a keypad's)
+    }
+  }
+  return hit
+}
 const chars = (s) => [...s].length
 // One sign back or on, as the box has it, whatever it's made of: an emoji with a skin tone, a family, a flag, a
 // letter with its marks. How many of the box's characters that is, from the caret. (A plain letter with a plain

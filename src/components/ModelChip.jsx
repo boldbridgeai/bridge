@@ -22,6 +22,7 @@ export function heldWhy(reason) {
   if (s === 'it may be asking you something') return t('it may be asking you something')
   if (s === 'its screen can\'t be read just now') return t('its screen can\'t be read just now')
   if (s === 'another message is in its box') return t('another message is in its box')
+  if (s === 'there\'s something typed in its box') return t('there\'s something typed in its box')
   if (s === 'its screen keeps changing') return t('its screen keeps changing')
   if (s === 'a menu or dialog is open') return t('a menu or dialog is open')
   if ((m = /^"(.+)" is open$/.exec(s))) return t('"{title}" is open', { title: m[1] })

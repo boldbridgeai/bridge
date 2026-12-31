@@ -4,6 +4,7 @@
 //     socket): never sent with your next message, which takes them out first; and when it's you who press
 //     Enter on them, what the Chief notes waits for you, and the next line of yours is yours again.
 //   One typed as your message goes in takes its turn after it.
+//   A program's message a question covered as it was typed in, sent by your Enter: a program's still, and sent once.
 //   A line a program types right after yours, on a computer just started: a program's.
 //   A box Bridge AI can't read: your line there is told to be one that may not be all yours, once.
 //   The ledger: one short line of how it went under one of the Chief's own, and no more.
@@ -82,6 +83,19 @@ try {
     await heard('Now mine.')
     await rested()
     ok(read(pb).includes('- All mine again') && !(await items()).length, 'the box empty again: the next line you type in its terminal is yours', { file: read(pb).slice(-120), waits: (await items()).map((x) => of(x, '+')) })
+  })
+
+  await part('covered as it was typed in', async () => {
+    const text = 'Look over there. [covered] [playbook From a covered one]'
+    const r = await kit.api(`/agents/${pane}/prompt`, { text })
+    await you(`/panes/${pane}/keys`, { keys: ['3'] })
+    await sleep(500)
+    await you(`/panes/${pane}/keys`, { keys: ['enter'] })
+    await heard('Look over there.')
+    await until(() => waits('From a covered one'), 12000)
+    await rested()
+    ok(r.queued && lines().filter((l) => l.includes('Look over there.')).length === 1 && !read(pb).includes('From a covered one') && await waits('From a covered one'), 'a program\'s message a question covered before its Enter: sent by your Enter in its box it isn\'t yours, and it isn\'t typed in again', { r, got: lines().slice(-2), file: read(pb).slice(-120), waits: (await items()).map((x) => of(x, '+')) })
+    await clear()
   })
 
   await part('typed as yours goes in', async () => {

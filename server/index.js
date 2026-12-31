@@ -2664,7 +2664,7 @@ const MINE = new Set(['person', 'page'])
 async function typesIn(who, pane, steps, type, sent = steps) {
   // (An Enter there that answers nothing sends what was left in its box: onHanded. Its screen is read before it's
   // typed: once a question is answered, there's none to see.)
-  const left = origin.entered(steps) ? queue.handedIn(pane) : null
+  const left = drafts.sends(pane, sent) ? queue.handedIn(pane) : null
   const sends = !!left && await rt.read(pane, 60).then(async (s) => { const a = await agentAt(pane); return !!a && !waitsFor(a.kind, s, left) }).catch(() => false)
   const r = await typesAs(who, pane, steps, type, sent)
   if (!sends) return r
@@ -2734,7 +2734,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     const left = await clearStray(paneId, agent)
     origin.before(paneId, origin.current(), agent)
     const typed = screenUse.before(paneId, want, told(agent || { paneId }, text))
-    const r = await promptSafe(rt, paneId, typed, agent, { before: () => queue.typing({ cid }), said: text, from: origin.current() })
+    const r = await promptSafe(rt, paneId, typed, agent, { before: () => queue.typing({ cid }), said: text, from: origin.current() }).catch(coveredBy(paneId, agent, origin.current()))
     if (left) r.cleared ||= left
     lineWent(paneId, agent, origin.current(), { text, typed })
     screenUse.begin(paneId, agent, want, text)
@@ -2749,6 +2749,12 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     // Hold it and send when the input box is back (the queue checks before each try).
     return hold(e.reason, { why: e.reason, put: e.put })
   }
+}
+// One a program sent, covered once it was typed in (promptsafe.js put): still in Chief of Staff's box, or on its way
+// there, so an Enter of yours that sends it doesn't make it yours.
+const coveredBy = (paneId, agent, from) => (e) => {
+  if (e.put && !MINE.has(from) && agentMemory.isChief(paneId, agent)) origin.stray(paneId, e.put.n)
+  throw e
 }
 // Once per message the app sent (cid, its own id for it): a phone whose connection dropped before
 // the answer came sends it again, and gets the first answer instead of the message going twice.
@@ -3375,7 +3381,7 @@ const autoHandoff = makeAutoHandoff({
 asks.routes(app, { wrap, findAgent, hold: agentHold, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
 
 // One held for an agent, put in: in its typing lock, with what it was held with (deliver, Send Anyway).
-const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPane(id, async () => { if (item?.typed) return ifWent(a, item); if (item?.put && inLog(a, item, item.put.at)) return THERE; if (queue.handedIn(id)) throw new NotAtPrompt('another message is in its box'); return screenUse.deliver(id, a, item || { text }, async (t) => { if (still && !(await still())) throw movedOn(); if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway, put: item?.put, before: () => item && queue.typing({ it: item }), said: text, from: item?.origin }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r }) }).then((r) => { if (r?.before) return r; wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
+const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPane(id, async () => { if (item?.typed) return ifWent(a, item); if (item?.put && inLog(a, item, item.put.at)) return THERE; if (queue.handedIn(id)) throw new NotAtPrompt('another message is in its box'); return screenUse.deliver(id, a, item || { text }, async (t) => { if (still && !(await still())) throw movedOn(); if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway, put: item?.put, before: () => item && queue.typing({ it: item }), said: text, from: item?.origin }).catch(coveredBy(id, a, item?.origin)); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r }) }).then((r) => { if (r?.before) return r; wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
 // One that was being typed in when something stopped that (queue.js typed): gone in where its agent's own log has it
 // since then; else it's yours to look at. (One covered before its Enter, too: you may have sent it from its box.)
 const THERE = { ok: true, before: true } // (nothing went in just now: whose turn it is, and what's in its box, stay as they are)
@@ -4284,7 +4290,7 @@ async function tellChief(text, { thread = null, same = false } = {}) {
       if (holdFor(mate.paneId, mate, text)) return held()
       await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
-      await promptSafe(rt, mate.paneId, told(mate, text), mate, { said: text, from: origin.current() })
+      await promptSafe(rt, mate.paneId, told(mate, text), mate, { said: text, from: origin.current() }).catch(coveredBy(mate.paneId, mate, origin.current()))
       lineWent(mate.paneId, mate, origin.current(), { text, ...aloud })
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)

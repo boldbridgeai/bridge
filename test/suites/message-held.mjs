@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import WebSocket from 'ws'
 import { execFileSync } from 'node:child_process'
 import { startKit, startRelay, browser, page, noServiceWorker, asPerson, kitCookie, until, sleep, checks, openNeeds, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
@@ -39,6 +40,7 @@ const { promptSafe, readsBox, waitsFor, onHanded, WAITS } = await import('../../
 const { asking } = await import('../../server/asking.js')
 const { looksBusy } = await import('../../server/queue.js')
 const { AGENTS, adapter } = await import('../../server/agents.js')
+const drafts = await import('../../server/drafts.js')
 const NUMBERED = ['  Shell  ' + CMD, '', '  Allow execution of: curl?', '', '  ● 1. Allow once', '    2. Allow for this session', '    3. No, suggest changes (esc)']
 const RULE = '─'.repeat(60)
 const IDLE = { claude: [RULE, '❯ ', RULE], codex: ['• Done.', '', '› ', ''], chat: [RULE, '❯ ', RULE], agy: ['  Done.', RULE, '> ', RULE, '? for shortcuts'], opencode: ['  Ask anything...', '  ctrl+p commands'] }
@@ -89,6 +91,16 @@ const WORDS = ['✦ Both work. Which one do you want to take? I can also show th
 const taken = [['gemini', [...WORDS, ...BOX]], ['qwen', [...WORDS, ...BOX]], ['copilot', ['● Which one do you want to take?', RULE, '❯ Type @ to mention files, / for commands', RULE, ' Shift+Tab cycle mode']], ['aider', ['Which file do you want to change?', '', '> ']], ['goose', ['Which one do you want to take?', '( O)> ']], ['opencode', ['  Which one do you want to take?', ...IDLE.opencode]]].filter(([k, l]) => asking(k, l.join('\r\n')) || looksBusy(l.join('\r\n'), k)).map(([k]) => k)
 ok(!taken.length, 'its reply asking you in words, over its own message box, isn\'t one: your answer is a message, and goes', taken)
 
+
+{
+  // Which Enter sends what's in an agent's box, by what its terminal is sent (raw) or the names of its keys.
+  const raw = (...l) => l.map((x) => [{ raw: x }]), keys = (...l) => l.map((k) => [{ keys: [k] }])
+  const wrong = (want, list) => list.filter((s, i) => drafts.sends(`e${want}${i}`, s) !== want)
+  const sends = wrong(true, [...raw('\r', 'go on\r', '\x1bOM', '\x1b[13u', '\x1b[13;1:1u', '\x1b[13;65u', '\x1b[200~one\rtwo\x1b[201~\r'), ...keys('enter', 'Return', 'ctrl+m'), [{ text: '\r' }], [{ text: 'go on' }, { keys: ['enter'] }]])
+  const not = wrong(false, [...raw('\x1b\r', '\n', '\x1b[13;2u', '\x1b[13;3u', '\x1b[27;2;13~', '\x1b[13;1:3u', '\x1b[200~one\rtwo\x1b[201~', 'a', '\x1b[A'), ...keys('shift+enter', 'alt+enter', 'ctrl+j'), [{ text: 'one\rtwo' }]])
+  const pieces = ['\x1b[200~one\r', 'two\r', '\x1b[201~', '\r'].map((x) => drafts.sends('pieces', [{ raw: x }]))
+  ok(!sends.length && !not.length && pieces.join() === 'false,false,false,true', 'an Enter that sends is told from a new line in the box: Option, Shift or Ctrl with it, let go, or in a paste, also one in pieces', { sends, not, pieces })
+}
 
 // ---------- ordinary words, at an ordinary box ----------
 // Each agent's box as it draws it when it's free, with what's typed in it, wrapped where it ends.
@@ -191,6 +203,27 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
     return [first.code, first.put?.n === long.length, then, t.got.length, t.got[0] === long]
   }))
   ok(slow.every((x) => JSON.stringify(x) === '["not_at_prompt",true,null,1,true]'), 'one pasted on a computer too busy to draw it is held, and goes in once, whole, though it hadn\'t been read yet: Claude Code, Codex', slow)
+  // You begin to type there as a covered one is tried again: what you type stays, and is given back by the next try. And
+  // Send Anyway on one that's still in its box.
+  const typing = await Promise.all(['claude', 'codex'].map(async (kind) => {
+    const t = live(kind, SAID['plain words'], { asks: NUMBERED }), { input } = t.rt, agent = { paneId: `y-${kind}`, kind, status: 'idle' }
+    const first = await why(t, kind, 'run the migration', agent.paneId)
+    t.asks = null
+    let keys = 0
+    t.rt.input = async (...a) => { await input(...a); if (a[1][0].keys[0] === 'backspace' && ++keys === 2) setTimeout(() => { t.typed += 'wait, not on prod' }, 200) }
+    const then = await promptSafe(t.rt, agent.paneId, 'run the migration', agent).catch((e) => e.reason), left = t.typed, sent = t.got.length
+    const last = await promptSafe(t.rt, agent.paneId, 'run the migration', agent).then((x) => x.cleared, (e) => e.code)
+    return [first, then, left, sent, last, t.got]
+  }))
+  ok(typing.every((x) => JSON.stringify(x) === JSON.stringify(['its input box isn\'t showing', 'there\'s something typed in its box', 'wait, not on prod', 0, 'wait, not on prod', ['run the migration']])), 'what you type there as one covered before is tried again isn\'t deleted unseen: it waits, and your words come back to you', typing)
+  const anyway = await Promise.all(['claude', 'codex'].map(async (kind) => {
+    const t = live(kind, SAID['plain words'], { asks: NUMBERED }), agent = { paneId: `z-${kind}`, kind, status: 'idle' }, text = 'run the migration, then look at the log and say how long each of its steps took and which of them was slowest'
+    const e = await promptSafe(t.rt, agent.paneId, text, agent).catch((x) => x)
+    t.asks = null
+    const r = await promptSafe(t.rt, agent.paneId, text, agent, { anyway: true, put: e.put }).then((x) => x.ok, (x) => x.code)
+    return [e.code, r, t.got.length, t.got[0] === text]
+  }))
+  ok(anyway.every((x) => JSON.stringify(x) === '["not_at_prompt",true,1,true]'), 'Send Anyway on one still in its box sends it once', anyway)
   // A draft in Claude Code's box that Backspace doesn't empty.
   const t = live('claude', SAID['plain words'])
   t.typed = 'half a line'
@@ -520,7 +553,7 @@ const C=path.basename(process.cwd())==='chief';let on=false,had=false,busy=false
 const work=()=>{if(C){busy=true;setTimeout(()=>{busy=false;draw()},4000)}}
 const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+['● '+said,'',...(on?Q:[...(busy?['∙ Thinking (Esc to interrupt)']:[]),E,'❯ '+(buf||'Type @ to mention files, / for commands'),E,' Shift+Tab cycle mode'])].join('\\r\\n'))
 if(process.stdin.isTTY)process.stdin.setRawMode(true)
-process.stdin.on('data',(d)=>{const s=String(d).replace(/\\x1b\\[20[01]~/g,'')
+process.stdin.on('data',(d)=>{const s=String(d).replace(/\\x1b\\[200~([^]*?)\\x1b\\[201~/g,(m,t)=>t.replace(/\\r/g,'\\n')).replace(/\\x1b\\r|\\x1b\\[13;2u/g,'\\n')
 if(on){if(s==='3'||s==='\\x1b'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'});work()}return draw()}
 for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.';if(C)had=false;work()}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}
 if(!had&&(C?buf.includes('[asks]'):buf)){had=true;on=true}draw()})
@@ -606,13 +639,21 @@ try {
     const again = await kit.api(`/agents/${P}/queue/${held[0]?.id}`, { now: true }, 'PATCH').then(() => 'sent again', (e) => e.message)
     const needs = await until(async () => (await kit.api('/needs-you')).items?.find((x) => x.paneId === paneId && x.held), 20000, 500)
     ok(next.queued && now.queued && again === line && needs?.text === line && needs.about === 'yes, remove it' && !all('late').some((x) => x.message), 'its question answered, nothing goes in behind it, Send now neither, it can\'t be sent again, and it\'s in Needs You', { next, now, again, needs, got: all('late') })
+    // (New lines in the box, as a terminal attached to it sends them: Option+Enter, Shift+Enter, a paste of a few lines.)
+    const { pass } = await asPerson(kit)(`/panes/${P}/attach-pass`, {}), ws = new WebSocket(`${kit.url.replace('http', 'ws')}/api/panes/${P}/attach`, { headers: { authorization: `Bearer ${kit.key}` } })
+    await new Promise((r, no) => { ws.on('open', r); ws.on('error', no) })
+    ws.send(JSON.stringify({ type: 'pass', pass }))
+    for (const data of ['\x1b\r', '\x1b[13;2u', '\x1b[200~one\rtwo\x1b[201~']) { ws.send(JSON.stringify({ type: 'input', data })); await sleep(300) }
+    await sleep(4500); ws.close()
+    const lines = (await queueOf(paneId)).filter((x) => x.handed).length
+    ok(lines === 1 && !all('late').some((x) => x.message), 'new lines typed or pasted in its box aren\'t the Enter that sends it: still said, and nothing goes in behind it', { lines, got: all('late') })
     await kit.restart(() => {}, { keep: true })
     await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(6000)
     const kept = (await queueOf(paneId)).map((x) => [x.text, !!x.handed].join()), untouched = !all('late').some((x) => x.message)
     await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
     await until(() => all('late').filter((x) => x.message).length > 2, 25000, 200)
     const got = all('late').filter((x) => x.message).map((x) => x.message)
-    ok(untouched && kept.sort().join('|') === 'and the docs,false|stop, wrong branch,false|yes, remove it,true' && got.join('|') === 'yes, remove it|stop, wrong branch|and the docs' && !(await queueOf(paneId)).length, 'the same after Bridge AI starts again; your Enter there sends it, once, and then each that waited goes in on its own', { kept, untouched, got })
+    ok(untouched && kept.sort().join('|') === 'and the docs,false|stop, wrong branch,false|yes, remove it,true' && got.join('|') === 'yes, remove it\n\none\ntwo|stop, wrong branch|and the docs' && !(await queueOf(paneId)).length, 'the same after Bridge AI starts again; your Enter there sends it, once, and then each that waited goes in on its own', { kept, untouched, got })
     const told = toldOf().filter((n) => /yes, remove it/.test(n.body))
     ok(told.length === 1 && /^A message to .+ wasn't sent$/.test(told[0].title) && told[0].body.startsWith(line), 'and a notification says it, once: it may have been a routine\'s or a bot\'s', told)
   }
