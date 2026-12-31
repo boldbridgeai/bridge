@@ -86,6 +86,25 @@ await part('hearing', async () => {
 
 // One turn, to the computer and answered in one exchange (server/talkturn.js), and picked up again after a drop.
 const X = await import('../../server/talkturn.js')
+  // The first words, said softly, or under what's being read: not yet a voice loud enough to start it.
+  const from = (parts, { gate = 0, before = null } = {}) => {
+    const h = H.makeHearing()
+    const x = Float32Array.from(parts.flatMap((p) => [...p]))
+    for (let i = 0; i + 320 <= x.length; i += 320) { const t = i / R; before?.(h, t); const r = h.push(x.subarray(i, i + 320), { gate }); if (r.started) return (h.at() - h.soFar().length) / R }
+    return null
+  }
+  const room = noise(1, 0.001)
+  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1)]
+  const f1 = from(soft)
+  ok(f1 != null && f1 >= 0.4 && f1 <= 1, 'the first words said softly: kept from the first of them, not from where they got louder', f1)
+  const f2 = from([room, noise(0.02, 0.6), noise(2, 0.001), voice(1)])
+  ok(f2 > 2.4 && f2 <= 3.02, 'a click two seconds before isn\'t the start of what\'s said', f2)
+  const f3 = from([room, voice(0.5, 0.017), voice(1)], { gate: 0.05 })
+  ok(f3 != null && f3 <= 1.02, 'over an answer, the first word under how loud the voice has to be: kept', f3)
+  const f4 = from([room, voice(1.5, 0.01), voice(1)], { gate: 0.05 })
+  ok(f4 > 1.9, 'what the microphone has left of the answer itself: not a part of it', f4)
+  const f5 = from(soft, { before: (() => { let was = false; return (h, t) => { if (t >= 1.8 && !was) { was = true; h.reset() } } })() })
+  ok(f5 >= 1.78, 'nor anything from before it was listening', f5)
 await part('one exchange a turn', async () => {
   const heard = []
   const asked = []

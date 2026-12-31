@@ -361,7 +361,7 @@ export function converse(o) {
     taken(words, me, { at, sure: quiet, text: me.ms }, no)
   }
   // The turn over, with its quick answer still on its way.
-  function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(); level = 0; last = Date.now() }
+  function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(true); level = 0; last = Date.now() }
 
   // ---------- Its turn ----------
   // Stopped before it was done: how much of it was heard, for whoever answers next.
