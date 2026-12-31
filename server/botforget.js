@@ -22,9 +22,9 @@
 //     one's to the next. What can't be told is left, and whoever asked is told so, never "Done".
 //   - What's theirs is told by the record (botwhose.js), never by the words something shares with theirs.
 //   - The rule goes for its own old answers too: one that isn't clean stays in the record, and is given to no
-//     agent again (left), as an earlier turn, in anyone's running context or as its own post. One that had
-//     only what it remembered from them, and none of their words, is given again once you've kept all that
-//     was noted in it. One you haven't sent yet says so, and waits until you've looked at it (toLook).
+//     agent again (unsaid), as an earlier turn, in anyone's running context or as its own post, whatever
+//     you keep: what you're shown is the note, never the answer, which may repeat them. One you haven't sent
+//     yet says so, and waits until you've looked at it (toLook).
 //   - One that has their name, or their id on the platform, waits for you too, whoever it's from. People
 //     choose their names, so a name counts only when it is one (botnames.js), what came of such a note isn't
 //     followed, and they're told what's looked for, not whether there was any.
@@ -44,7 +44,7 @@ import path from 'node:path'
 import * as botfiles from './botfiles.js'
 import * as botmcp from './botmcp.js'
 import * as pointers from './pointers.js'
-import { filed, forgetDeleted, idsOf, tellers, wrote, yourReplies } from './botmemory.js'
+import { filed, forgetDeleted, idsOf, wrote, yourReplies } from './botmemory.js'
 import { makeWhose, noteStart, postAt, squash, withoutNote } from './botwhose.js'
 import { laterTs } from './connector.js'
 import { DATA } from './paths.js'
@@ -91,41 +91,34 @@ export function makeForget(d) {
 
   // What someone said before they were forgotten (when: as the record has it): never given to an agent,
   // noted or learned from again. unsaid: a conversation as the platform has it, without it, and without the
-  // bot's own answers that weren't clean of it (left), or that its record doesn't have any more.
+  // bot's own answers that weren't clean of it (q.unsaid: whose), or that its record doesn't have any more.
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
   const theirWords = (st, m) => { const f = st.forgot.get(String(m.person?.id ?? '')); return !!f && !laterTs(m.ts, f.ts) }
   const postOf = (st, channel, ts) => { const l = st.own.get(String(channel)); return st.questions.get(l?.findLast((y) => y[0] === String(ts))?.[1] || postAt(l, ts)) }
   function unsaid(id, ctx, channel = null) {
     const st = bots.get(id)?.st
     if (!ctx || !st?.forgot.size) return ctx
-    const clean = (ts) => { const q = postOf(st, channel, ts); return q ? !left(q) : [...st.forgot.values()].every((f) => laterTs(ts, f.ts)) }
+    const clean = (ts) => { const q = postOf(st, channel, ts); return q ? !q.unsaid : [...st.forgot.values()].every((f) => laterTs(ts, f.ts)) }
     const stays = (m) => (m.you ? clean(m.ts) : !theirWords(st, m))
     return { ...ctx, messages: (ctx.messages || []).filter(stays), pins: (ctx.pins || []).filter(stays) }
-  }
-  // Whether an answer is left out of what's given (q.unsaid: whose !forget me it wasn't clean of, each with
-  // whether it had only what it remembered from them).
-  function left(q) {
-    if (!q?.unsaid) return false
-    const noted = (bots.get(q.bot)?.memory.list() || []).filter((x) => tellers(x).some((y) => y.from?.q === q.id))
-    return [...q.unsaid].some(([pid, learned]) => !learned || !noted.some((x) => x.looked?.includes(pid)) || noted.some((x) => x.doubt?.includes(pid)))
   }
   // An answer starting just after someone's !forget me was over, its brief made before: whose, where it was
   // given something that's left out by now (turns, notes: by id; ctx: what it read there). It's left out too,
   // and its copies go once it's finished.
   function late(id, { turns = [], notes = [], ctx = null, channel = null } = {}) {
     const { st, memory } = bots.get(id)
-    const out = new Map()
-    const add = (pid, learned) => { if (st.forgot.get(pid)?.open === false) out.set(pid, learned && out.get(pid) !== false) }
-    const answer = (q) => { if (left(q)) for (const x of q.unsaid) add(...x) }
+    const out = new Set()
+    const add = (pid) => { if (st.forgot.get(pid)?.open === false) out.add(pid) }
+    const answer = (q) => { for (const x of q?.unsaid || []) add(x) }
     for (const x of turns) answer(st.questions.get(x))
-    for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid, true) }
-    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) if (m.you) answer(postOf(st, channel, m.ts)); else if (!m.masked && theirWords(st, m)) add(String(m.person.id), false)
+    for (const x of notes) { const y = memory.get(x); for (const [pid, f] of st.forgot) if (y ? y.state !== 'kept' && y.doubt?.includes(pid) : f.items.includes(x)) add(pid) }
+    for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) if (m.you) answer(postOf(st, channel, m.ts)); else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
     return out.size ? { unsaid: [...out] } : {}
   }
   // What to look at in an answer you haven't sent yet, before it goes. (null: nothing, or you have.)
   function toLook(q) {
     if (!q.unsaid || q.looked || q.state !== 'draft' || !String(q.draft || '').trim()) return null
-    const who = [...q.unsaid.keys()].map((x) => d.nameSafe(bots.get(q.bot)?.st.forgot.get(x)?.name, 80) || 'Someone')
+    const who = [...q.unsaid].map((x) => d.nameSafe(bots.get(q.bot)?.st.forgot.get(x)?.name, 80) || 'Someone')
     return `${listed(who)} ${who.length > 1 ? 'have' : 'has'} asked to be forgotten since, and this may repeat what they said.`
   }
 
@@ -398,26 +391,21 @@ export function makeForget(d) {
     // (What was noted since, before anything else is.)
     const doubts = goes(() => b.memory.doubt(pid, its.may), [])
     const sure = doubts.filter(its.sure)
-    const older = b.memory.list().filter((x) => its.untold(x) && !x.looked?.includes(pid)).length
+    const [older, since] = ['older', 'untold'].map((k) => b.memory.list().filter((x) => its.untold(x) === k && !x.looked?.includes(pid)).length)
     const not = { ...(left ? { left } : {}), ...went.not, ...(stuck.length ? { copies: (went.not.copies || 0) + stuck.length } : {}) }
-    const wait = { noted: sure.filter((x) => !wrote(x)).length + points.wait, own: sure.filter(wrote).length, bin: bin.wait + points.bin, older, broken: unread(b) }
+    const wait = { noted: sure.filter((x) => !wrote(x)).length + points.wait, own: sure.filter(wrote).length, bin: bin.wait + points.bin, older, since, broken: unread(b) }
     const posts = its.posts()
     const drafts = qsOf(id).filter((x) => x.state === 'draft' && String(x.draft || '').trim() && !d.sending(x) && (its.level(x.id) || x.unsaid?.has(pid))).length
     const r = { ...not, ...wait, memory: resumed ? null : memory, waits: waits.length > 0, logs: agent, yours: points.yours, also, shared, posts, drafts, named: its.named() }
     const says = said(id, r)
-    record(id, 'forgotten', { person: { id: pid, name: f.name }, says, memory, ...(yours ? { yours } : {}), ...(doubts.length + points.wait ? { doubts: doubts.length + points.wait } : {}), ...(wait.bin > yours ? { bin: wait.bin - yours } : {}), ...(shared ? { shared } : {}), ...(older ? { older } : {}), ...(wait.broken.length ? { broken: wait.broken } : {}), ...(posts ? { posts: true } : {}), ...not, context: ctx.kept + ctx.proposed, pointers: points.gone, events: went.events, transcripts: went.transcripts, by, convs, ...heardIn(b, pid, its), ...(waits.length ? { waits } : {}), ...(due.has(`${id}/${pid}`) ? { more: true } : {}), ...(r.also.length ? { also: r.also.map((x) => ({ id: x.id, name: x.name })) } : {}) })
+    record(id, 'forgotten', { person: { id: pid, name: f.name }, says, memory, ...(yours ? { yours } : {}), ...(doubts.length + points.wait ? { doubts: doubts.length + points.wait } : {}), ...(wait.bin > yours ? { bin: wait.bin - yours } : {}), ...(shared ? { shared } : {}), ...(older ? { older } : {}), ...(since ? { since } : {}), ...(wait.broken.length ? { broken: wait.broken } : {}), ...(posts ? { posts: true } : {}), ...not, context: ctx.kept + ctx.proposed, pointers: points.gone, events: went.events, transcripts: went.transcripts, by, convs, heard: heardIn(b, pid, its), ...(waits.length ? { waits } : {}), ...(due.has(`${id}/${pid}`) ? { more: true } : {}), ...(r.also.length ? { also: r.also.map((x) => ({ id: x.id, name: x.name })) } : {}) })
     await turn()
     tell(id, f.cmd, says)
     d.next(id)
     d.changed()
   }
-  // The answers that weren't clean of them, but for those already said to be; and which of them had only
-  // what it remembered.
-  function heardIn(b, pid, its) {
-    const heard = its.heard().filter((x) => { const was = b.st.questions.get(x)?.unsaid?.get(pid); return was === undefined || (was && !its.learned(x)) })
-    const learned = heard.filter(its.learned)
-    return { heard, ...(learned.length ? { learned } : {}) }
-  }
+  // The answers that weren't clean of them, but for those already said to be.
+  const heardIn = (b, pid, its) => its.heard().filter((x) => !b.st.questions.get(x)?.unsaid?.has(pid))
   const convsOf = (id, qs, heard = []) => [...new Set([...qs, ...heard.map((x) => bots.get(id).st.questions.get(x)).filter(Boolean)].map((x) => x.conv))]
   // What it remembered, in a file that couldn't be read: it's still there, and nobody can tell who's in it.
   function unread(b) {
@@ -432,7 +420,7 @@ export function makeForget(d) {
     for (const pid of item.doubt || []) {
       const f = bots.get(id)?.st.forgot.get(pid)
       if (!f) continue
-      record(id, 'forget.agreed', { person: { id: pid, name: f.name || null }, memory: item.id, of: tellers(item).map((y) => y.from?.q).filter(Boolean), ...(edited ? { edited: true } : {}) })
+      record(id, 'forget.agreed', { person: { id: pid, name: f.name || null }, memory: item.id, ...(edited ? { edited: true } : {}) })
       finish(id, pid)
     }
   }
@@ -456,8 +444,8 @@ export function makeForget(d) {
         const busy = qs.filter(underWay)
         const went = await clean(id, pid, its, qs.filter((q) => !busy.includes(q)), sids, busy, { why: '!forget me', by: f.by })
         try { b.memory.doubt(pid, its.may) } catch { /* the next time */ }
-        const l = heardIn(b, pid, its)
-        record(id, 'forgotten', { person: { id: pid, name: f.name || null }, agreed: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: convsOf(id, qs, l.heard), ...l, waits: [...new Set([...f.waits, ...busy.map((q) => q.id)])], ...(due.has(one) ? { more: true } : {}) })
+        const heard = heardIn(b, pid, its)
+        record(id, 'forgotten', { person: { id: pid, name: f.name || null }, agreed: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: convsOf(id, qs, heard), heard, waits: [...new Set([...f.waits, ...busy.map((q) => q.id)])], ...(due.has(one) ? { more: true } : {}) })
       } finally { its.shut() }
       d.changed()
     }).catch((e) => console.log(`What was agreed to be someone's couldn't all be deleted (${e.code || e.message})`))
@@ -547,7 +535,7 @@ export function makeForget(d) {
     const [[here, hereMay], [closed, closedMay], [past, pastMay]] = [(x) => !x.deleted && !x.no, (x) => x.no, (x) => x.deleted].map(also)
     const looks = [...r.named.now.map((x) => `“${d.nameSafe(x, 120)}”`), ...(r.named.more ? [`${r.named.now.length ? 'another' : 'a'} name you've had here`] : [])]
     return [
-      not.length ? `Not all of it: I couldn't delete ${listed(not)} just now. Say !forget me again in a while. The rest is deleted${count}${blanked}.` : r.waits || r.unsure || r.noted || r.own || r.bin || r.older || r.broken.length || r.posts || r.drafts || !looks.length ? did : `Done: ${did}`,
+      not.length ? `Not all of it: I couldn't delete ${listed(not)} just now. Say !forget me again in a while. The rest is deleted${count}${blanked}.` : r.waits || r.unsure || r.noted || r.own || r.bin || r.older || r.since || r.broken.length || r.posts || r.drafts || !looks.length ? did : `Done: ${did}`,
       r.waits && 'I\'m still writing an answer for someone else that has read some of what you said. Its copies go once it\'s finished.',
       r.unsure && `Copies of older conversations may still be on ${who}'s computer: I can't tell which were ours.`,
       r.posts && `Posts I was scheduled to write before may have read what you said in their channel. I can't tell, so their copies are still on ${who}'s computer.`,
@@ -555,7 +543,7 @@ export function makeForget(d) {
       r.noted && `${things(r.noted)} I noted may be about you, or repeat what you said: I've stopped using ${r.noted > 1 ? 'them' : 'it'}, and asked ${who} to look and to delete ${r.noted > 1 ? 'any that are' : 'it if it is'}.`,
       r.own && `${things(r.own)} ${who} wrote for me may be about you, or repeat what you said: I've asked them to look.`,
       r.bin && `${things(r.bin)} that may be about you, or repeat what you said, ${r.bin > 1 ? 'are' : 'is'} in ${who}'s Recently Deleted: I don't use ${r.bin > 1 ? 'them, and they go' : 'it, and it goes'} from there within 30 days.`,
-      r.older && `${things(r.older)} I remember ${r.older > 1 ? 'go' : 'goes'} back to before my record begins, so I can't tell whether ${r.older > 1 ? 'they' : 'it'} came from what you said: ask ${who} to look.`,
+      (r.older || r.since) && `${[r.older && `${things(r.older)} I remember ${r.older > 1 ? 'go' : 'goes'} back to before my record begins`, r.since && `${r.older ? `${r.since} I noted since` : `${things(r.since)} I noted`} had something to go by that isn't in my record`].filter(Boolean).join(', and ')}, so I can't tell whether ${r.older + r.since > 1 ? 'they' : 'it'} came from what you said: ask ${who} to look.`,
       r.broken.length > 0 && `${r.broken.length > 1 ? `${r.broken.length} files` : 'A file'} of what I remembered can't be read, so I can't tell whether you're in ${r.broken.length > 1 ? 'them' : 'it'}: ask ${who} to delete ${r.broken.length > 1 ? 'them' : 'it'}.`,
       r.shared && `${things(r.shared)} I also know from somebody else ${r.shared > 1 ? 'stay' : 'stays'}, as theirs.`,
       here.length && `${listed(here)} ${here.length > 1 ? 'have what you said too, in their own records' : 'has what you said too, in its own record'}. I can't pass this on for you: say !forget me to ${here.length > 1 ? 'each of them' : 'it'} yourself.`,
@@ -587,11 +575,11 @@ export function makeForget(d) {
       const its = await whose.read(id, pid, f)
       const went = await clean(id, pid, its, qsOf(id).filter((x) => waits.includes(x) || sidsOf(x).some((s) => sids.has(s))), sids, [], { why: '!forget me', by: f.by }).finally(its.shut)
       try { b.memory.doubt(pid, its.may) } catch { /* the next time */ }
-      const l = heardIn(b, pid, its)
+      const heard = heardIn(b, pid, its)
       const who = d.ownerName(d.botOf(id))
       const says = f.quiet ? null : went.not.copies || went.not.unblanked ? `The answer I was still writing is finished, but I couldn't delete all its copies of what you said on ${who}'s computer just now. Say !forget me again in a while.`
         : `The answer I was still writing is finished, and its copies of what you said are deleted.${went.not.unsure ? ` Some may still be on ${who}'s computer: I can't tell which were ours.` : ''}`
-      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, ...(says ? { says } : { agreed: true }), rest: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: convsOf(id, waits, l.heard), ...l })
+      record(id, 'forgotten', { person: { id: pid, name: f.name || null }, ...(says ? { says } : { agreed: true }), rest: true, memory: 0, ...went.not, events: went.events, transcripts: went.transcripts, by: f.by, convs: convsOf(id, waits, heard), heard })
       if (says) tell(id, f.cmd, says)
       d.changed()
     }).catch((e) => console.log(`A bot's copies of what someone said couldn't be deleted (${e.code || e.message})`)).finally(() => { f.going = false })
@@ -645,5 +633,5 @@ export function makeForget(d) {
     for (const [pid] of going) again(id, pid, { resumed: true }).catch((e) => console.log(`Someone's words couldn't all be deleted (${e.code || e.message})`))
   }
 
-  return { held, over, look, fly, sooner, gone, unsaid, left, late, toLook, heardThem, unsure, hear: whose.hear, leaving, person, agreed, all, tick, resume, isOver: (e) => e?.over === true }
+  return { held, over, look, fly, sooner, gone, unsaid, late, toLook, heardThem, unsure, hear: whose.hear, leaving, person, agreed, all, tick, resume, isOver: (e) => e?.over === true }
 }

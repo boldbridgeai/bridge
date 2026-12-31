@@ -10,9 +10,9 @@
 //   - what it remembered, and what somebody calls something (pointers);
 //   - its own earlier answers: the conversation's, its session's, the asker's (their running context), and
 //     its own posts that it read there.
-// One that isn't clean is so for sure (WORDS: given what they said; SURE: only what it remembered from
-// them) or may be (MAY: given something that may be). What its agent wrote then isn't clean either, and so
-// on from there. One given something the record doesn't have any more can't be told, nor what came of it.
+// One that isn't clean is so for sure (SURE: given something of theirs) or may be (MAY: given something
+// that may be). What its agent wrote then isn't clean either, and so on from there. One given something the
+// record doesn't have any more can't be told, nor what came of it.
 // (Not followed: a file it wrote in one answer and read in another.)
 //
 // Read a little at a time (trace.js walk), as a record can be years long; what's added meanwhile, and until
@@ -20,10 +20,9 @@
 import * as pointers from './pointers.js'
 import { finder } from './botnames.js'
 import { idsOf, tellers, wrote } from './botmemory.js'
-import { laterTs } from './connector.js'
+import { laterTs, timeOfTs } from './connector.js'
 import { easing } from './trace.js'
 
-const WORDS = 3
 const SURE = 2
 const MAY = 1
 const UNTOLD = -1 // can't be told: what it was given isn't in the record any more
@@ -66,7 +65,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       asked: new Set(), joined: new Set(), // the questions they asked, and those of others they joined
       read: new Set(), // those whose agent was given what they'd said, or what it remembered from them
       given: new Set(), // of those, the ones given something it remembered
-      levels: new Map(), // each question whose answer isn't clean, and session: WORDS, SURE or MAY
+      levels: new Map(), // each question whose answer isn't clean, and session: SURE or MAY
       points: new Set(), maybePoints: new Set(), // what they call something, by id, and what may be theirs
       names: new Set([f.name].filter(Boolean)), files: new Set(), // what they've been called, and the names of their files
       cuts: new Map(), // what else has their words, by the event's place in the chain: what it passed on
@@ -81,7 +80,8 @@ export function makeWhose({ bots, gone, nameOf }) {
     const sids = new Map() // a question -> the sessions it's been a turn of
     const posts = new Map() // a scheduled post it ran -> whether it says what it read
     const own = new Map() // what it posted, by channel: [ts, question], in order
-    const at = new Map() // the same, by channel and ts
+    const at = new Map() // the same, by channel and ts, and its cards: a question, or something remembered ({ note })
+    let first = null // when its record begins
     const consults = new Map() // a question a Chief asked it -> that Chief's own
     const asking = new Set() // a Chief's questions that have asked another bot
     const ended = new Set() // those that are over
@@ -95,20 +95,25 @@ export function makeWhose({ bots, gone, nameOf }) {
       if (looked.has(x)) return 0
       if (items.has(x) || when <= edits.get(x)) return SURE
       // (One the record doesn't have: by who it says it's from, while it's still remembered.)
-      const n = notes.get(x) || { [kept.has(x) ? from(kept.get(x)) : 'untold']: true }
-      return n.about ? SURE : n.else ? 0 : n.theirs ? SURE : n.may ? MAY : n.untold ? UNTOLD : 0
+      const n = notes.get(x) || { [kept.has(x) ? from(kept.get(x)) : 'older']: true }
+      return n.about ? SURE : n.else ? 0 : n.theirs ? SURE : n.may ? MAY : n.older || n.untold ? UNTOLD : 0
     }
+    const byNote = (q, x, when) => { const l = levelOfNote(x, when); up(q, l); if (l === UNTOLD) untold.add(q); if (l === SURE) { out.read.add(q); out.given.add(q) } }
     // An answer given another, by its question; and one of its own posts (as: the name it went under, where
-    // the bots share a connection: another bot's isn't given to it).
+    // the bots share a connection: another bot's isn't given to it). A card asking you about something is
+    // that something's. One the record doesn't have, and that's no older than it, says nothing anybody said:
+    // its hello, or what it says to your "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
-    const byPost = (q, channel, { ts, as = null }) => {
+    const byPost = (q, channel, { ts, as = null }, when) => {
       const x = at.get(`${channel}:${ts}`) || postAt(own.get(channel), ts)
-      if (x) byAnswer(q, x)
-      else if (!as || as === nameOf(id)) untold.add(q)
+      if (x?.note) byNote(q, x.note, when)
+      else if (x) byAnswer(q, x)
+      else if ((!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
     }
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(st.questions.get(e.q)?.heardAt) <= f.at)
 
     function take(e) {
+      first ??= Date.parse(e.at)
       // (Forgotten once already: from there on it's given nothing of what wasn't clean till then, but where
       // an answer was still going.)
       if (e.type === 'forgotten' && e.person?.id === pid && e.heard && !e.agreed && !e.rest) {
@@ -120,10 +125,11 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       const about = MADE.includes(e.type) && e.item?.kind === 'person' && e.item.of === pid
       if (about) noteOf(e.item.id).about = true // (one you added yourself is in no conversation)
+      if (e.type === 'approval.asked' && e.ts) at.set(`${e.channel}:${e.ts}`, e.memory ? { note: e.memory } : e.q)
       if (!e.conv) { if (MADE.includes(e.type) && e.item && e.item.source === 'owner') noteOf(e.item.id).else = true; return }
       if (!convs.has(e.conv)) convs.set(e.conv, { heard: 0, theirs: [], others: [] })
       const c = convs.get(e.conv)
-      const theirs = (text) => { c.heard = WORDS; c.theirs.push(` ${squash(text)} `) }
+      const theirs = (text) => { c.heard = SURE; c.theirs.push(` ${squash(text)} `) }
       const other = (text) => { c.others.push(` ${squash(text)} `) }
       if (e.type === 'received') {
         if (!e.joined) askers.set(e.q, e.person?.id)
@@ -139,7 +145,7 @@ export function makeWhose({ bots, gone, nameOf }) {
             for (const x of [...(e.files || []).map((y) => y?.name), ...(e.notRead || [])]) if (x) out.files.add(x)
             theirs(e.text)
           }
-        } else if (l >= SURE || chief?.people?.some((p) => p?.id === pid)) {
+        } else if (l === SURE || chief?.people?.some((p) => p?.id === pid)) {
           const rest = e.consult ? null : withoutNote(e.text, e.handed.name)
           out.read.add(e.q)
           other(rest)
@@ -149,15 +155,15 @@ export function makeWhose({ bots, gone, nameOf }) {
         c.heard = Math.max(c.heard, l)
       }
       for (const m of [...(e.messages || []), ...(e.pins || [])]) {
-        if (m?.you) byPost(e.q, e.channel, m)
+        if (m?.you) byPost(e.q, e.channel, m, e.at)
         else if (m?.person?.id === pid) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) other(m.text)
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)
-      if (e.type === 'context' && e.people) { posts.set(e.q, !!e.own); for (const ts of e.own || []) byPost(e.q, e.channel, { ts }) }
-      if (e.type === 'context' && e.people?.includes(pid) && before(e)) { c.heard = WORDS; out.read.add(e.q) }
+      if (e.type === 'context' && e.people) { posts.set(e.q, !!e.own); for (const ts of e.own || []) byPost(e.q, e.channel, { ts }, e.at) }
+      if (e.type === 'context' && e.people?.includes(pid) && before(e)) { c.heard = SURE; out.read.add(e.q) }
       if (e.type === 'run.started') {
         if (e.sid && !sids.get(e.q)?.includes(e.sid)) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
-        for (const x of e.memory || []) { const l = levelOfNote(x, e.at); up(e.q, l); if (l === UNTOLD) untold.add(e.q); if (l === SURE) { out.read.add(e.q); out.given.add(e.q) } }
+        for (const x of e.memory || []) byNote(e.q, x, e.at)
         for (const x of e.pointers || []) { const l = called.has(x) || out.points.has(x) ? SURE : out.maybePoints.has(x) ? MAY : 0; up(e.q, l); if (l === SURE) out.read.add(e.q) }
         // (Its earlier answers: which ones; or in a version before, that didn't say, any it may have been.)
         if (e.earlier?.of) for (const x of e.earlier.of) byAnswer(e.q, x)
@@ -185,7 +191,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       if (e.type === 'consult.asked') asking.add(e.q)
       if ((e.type === 'handed' || e.type === 'consult.asked') && l && !e.refused) {
-        if (l >= SURE) out.cuts.set(e.prev, ['note', 'question'])
+        if (l === SURE) out.cuts.set(e.prev, ['note', 'question'])
         if (e.to?.id) out.with.set(e.to.id, e.at)
         pass(e.type === 'handed' ? `handed:${e.channel}:${e.ts}` : `asked:${e.q}`, l)
       }
@@ -206,7 +212,8 @@ export function makeWhose({ bots, gone, nameOf }) {
 
     // ---------- Something it remembers ----------
     // Who it's from, by the rule: 'theirs'; 'else', somebody else's whatever they said; 'may', it may be
-    // theirs; or 'untold', nobody can tell.
+    // theirs; or nobody can tell: 'older', it goes back to before the record; 'untold', it's from an answer
+    // that can't be told.
     const from = (x) => {
       if (x.kind === 'person' && x.of === pid) return 'theirs'
       const l = tellers(x).map((y) => {
@@ -214,10 +221,10 @@ export function makeWhose({ bots, gone, nameOf }) {
         if (OWN.includes(y.source)) return 'else'
         // (Your correction of an answer to one of those forgotten, whose question went with them.)
         if (y.source === 'edit' && !y.from?.q) return x.doubt?.includes(pid) ? 'may' : 'else'
-        const s = y.from?.q ? said.get(`${x.id}|${y.from.q}`) : UNTOLD
-        return s === undefined || s === UNTOLD ? 'untold' : s ? 'may' : 'else'
+        const s = y.from?.q ? said.get(`${x.id}|${y.from.q}`) : undefined
+        return s === undefined ? 'older' : s === UNTOLD ? 'untold' : s ? 'may' : 'else'
       })
-      return ['else', 'theirs', 'may', 'untold'].find((k) => l.includes(k))
+      return ['else', 'theirs', 'may', 'older', 'untold'].find((k) => l.includes(k))
     }
     // (One by id, as the record has it.)
     out.theirs = (x, when) => { const n = notes.get(x); return items.has(x) || when <= edits.get(x) || !!n?.about || !!(n?.theirs && !n.else) }
@@ -228,12 +235,11 @@ export function makeWhose({ bots, gone, nameOf }) {
     // What's looked for: the name they asked with (now), and whether they've had others.
     out.named = () => { const now = finder([f.name], pid).looks; return { now, more: names().looks.some((x) => !now.includes(x)) } }
     // One to set aside for you: by the rule, or with their id on the platform (sure); or with their name.
-    out.sure = (x) => (from(x) !== 'else' && from(x) !== 'untold') || names().idIn(x.text)
+    out.sure = (x) => ['theirs', 'may'].includes(from(x)) || names().idIn(x.text)
     out.may = (x) => out.sure(x) || names().nameIn(x.text)
-    out.untold = (x) => from(x) === 'untold' && !names().idIn(x.text)
+    // One nobody can tell: which of the two, or null.
+    out.untold = (x) => { const k = from(x); return ['older', 'untold'].includes(k) && !names().idIn(x.text) ? k : null }
     out.level = level
-    // Whether it had only what it remembered from them, or that may be theirs, and none of their words.
-    out.learned = (k) => level(k) < WORDS
     // Whether there's a scheduled post from a version before, that didn't say what it read.
     out.posts = () => [...posts.values()].includes(false)
     // The questions whose answers aren't clean.

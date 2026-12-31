@@ -670,8 +670,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // (own: what it posted in each channel, as [ts, question], in order.)
   // (forgot: each person who said !forget me, by their id: when, their question that said so, whether
   // it's still under way (open), someone else's answers it waits for (waits), and what was remembered
-  // from them (items): botforget.js. A question's unsaid: whose its answer wasn't clean of, each with
-  // whether it had only what it remembered from them.)
+  // from them (items): botforget.js. A question's unsaid: whose its answer wasn't clean of.)
   const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map(), forgot: new Map(), own: new Map() })
   // Changes to it that aren't part of a conversation (its settings, its memory, someone's running
   // context, its record deleted): the latest, for Activity, each with who made it and on which device.
@@ -704,7 +703,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (e.type === 'history.deleting') st.clearing = { by: e.by || null, why: e.why || undefined, device: e.device || null }
     if (e.type === 'history.kept') st.clearing = null
     if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [], agreed: e.agreed || [], edits: new Map(e.edits) })
-    if (e.type === 'forget.agreed') { const f = st.forgot.get(String(e.person?.id)); if (f) { f.owes = true; if (e.edited) f.edits.set(e.memory, e.at); else { f.items.push(e.memory); f.agreed.push(e.memory) } } for (const x of e.of || []) { const u = st.questions.get(x)?.unsaid; if (u?.has(e.person.id)) u.set(e.person.id, false) } }
+    if (e.type === 'forget.agreed') { const f = st.forgot.get(String(e.person?.id)); if (f) { f.owes = true; if (e.edited) f.edits.set(e.memory, e.at); else { f.items.push(e.memory); f.agreed.push(e.memory) } } }
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })
@@ -726,8 +725,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         if (c) { c.answered = true; c.route = e.route || null }
         // (Given something that's left out of what's given since: someone's !forget me was over just before.
         // They aren't told again: quiet.)
-        for (const [who, learned] of e.unsaid || []) {
-          Object.assign(q, { unsaid: new Map(q.unsaid).set(who, learned), looked: false })
+        for (const who of e.unsaid || []) {
+          Object.assign(q, { unsaid: new Set(q.unsaid).add(who), looked: false })
           const f = st.forgot.get(who)
           if (f) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: [...f.waits, q.id] })
         }
@@ -830,12 +829,10 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const named = (files) => (files || []).filter((f) => f.name != null)
   // Someone's words taken out: the conversations their words were in aren't gone on from, in a copy of
   // the agent's own or where one was stopped at its time limit; and what it answered there, or anywhere
-  // else its agent had been given some of it (heard; learned: only what it remembered from them), is given
-  // to no agent again (unsaid).
+  // else its agent had been given some of it (heard), is given to no agent again (unsaid).
   function forgotten(st, e) {
     const pid = String(e.person?.id)
-    const learned = new Set(e.learned)
-    for (const x of e.heard || []) { const q = st.questions.get(x); if (q) Object.assign(q, { unsaid: new Map(q.unsaid).set(pid, learned.has(x)), looked: false }) }
+    for (const x of e.heard || []) { const q = st.questions.get(x); if (q) Object.assign(q, { unsaid: new Set(q.unsaid).add(pid), looked: false }) }
     const f = st.forgot.get(pid)
     // (agreed: more of it, once you'd looked at what may have been theirs. They aren't told again: quiet.)
     if (f && e.agreed) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: e.waits || [], owes: !!e.more })
@@ -896,7 +893,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     let n = 0
     for (const x of [...st.questions.values()].filter(mine).sort((a, b) => String(a.heardAt).localeCompare(String(b.heardAt))).reverse()) {
       if (forget.gone(st, x.from?.id, x.heardAt)) continue
-      const unsaid = forget.left(x)
+      const unsaid = !!x.unsaid
       const t = { q: x.id, person: x.from, text: clip([x.text, ...moreOf(st, x).map((y) => y.text)].filter(Boolean).join('\n'), 600), answer: x.state === 'sent' && !unsaid ? clip(x.sentText, 1200) : null, ...(unsaid ? { unsaid } : {}), ts: [x.ts, ...x.more.map((y) => y.ts), x.postedTs].filter(Boolean).map(String) }
       n += t.text.length + (t.answer || '').length
       if (out.length >= TURNS || (out.length && n > TURNS_MAX)) break
@@ -1888,7 +1885,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const turns = route.fork || route.resume || q.try || q.routine ? [] : turnsOf(b.st, q)
     if (ctx && turns.length) { const had = new Set(turns.flatMap((x) => x.ts)); ctx = { ...ctx, messages: (ctx.messages || []).filter((x) => !x.ts || !had.has(String(x.ts))) } }
     const theirs = bot.memory !== 'off' && !route.followUp && !q.try && !q.routine && !!q.from?.id && alone(q, pending)
-    const earlier = theirs ? b.people.given(q.from.id, { place: q.place, conv: q.conv }).filter((x) => !turns.some((y) => y.q === x.q)).map((x) => (forget.left(b.st.questions.get(x.q)) ? { ...x, answered: '', unsaid: true } : x)) : []
+    const earlier = theirs ? b.people.given(q.from.id, { place: q.place, conv: q.conv }).filter((x) => !turns.some((y) => y.q === x.q)).map((x) => (b.st.questions.get(x.q)?.unsaid ? { ...x, answered: '', unsaid: true } : x)) : []
     const unread = bot.memory !== 'off' ? [b.memory.problem(), theirs ? b.people.problem() : null].filter(Boolean) : []
     const agentsNow = bot.agentsStatus ? (await agentsIn(ok)).map((a) => ({ name: a.name, label: adapter(a.kind).label, folder: shown(a.cwd), status: STATUS[a.status] || a.status || 'idle' })) : null
     const ins = await store.instructionsOf(bot, ok.map((f) => f.path))

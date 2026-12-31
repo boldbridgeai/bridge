@@ -17,7 +17,8 @@
 //   A record of twenty thousand questions holds nothing else up, and they can't ask again meanwhile.
 //   What a scheduled post had read goes too, the bot's own earlier post among it; one from before that
 //   didn't say what is said, never "Done". So is what goes back to something the record has no more.
-//   Keep all that was noted in an answer that had only what it remembered from them, and it's given again.
+//   Whatever you keep of what was noted in one of its answers that had some of theirs, it isn't given again.
+//   A post of its own that's no answer, its hello, holds nothing up; a card that asks you about something does.
 //   An answer that starts just as it's over is left out like the rest. One you haven't sent says that it may
 //   repeat them, and isn't sent the first time. Who was forgotten still is once that month of the record goes.
 //   Stopped just as it was over, before they were told: they're told as Bridge AI starts again.
@@ -583,27 +584,77 @@ try {
     const { said } = await asks(id, DANA, '!forget me')
     ok(was.length === 1 && was[0].state === 'kept' && aside(kept(id)[0], DANA) && waits(said) && !(await givenOf(id, 'surgery')), 'one that had read Dana, and the next one that had read only it: what that one noted is set aside, never Done', [was, texts(id), said, events(id).filter((e) => e.type === 'context').map((e) => [e.people, e.own])])
   })
-  await part('Kept again', async () => {
-    const id = talking('Desk kept again')
-    await asks(id, DANA, 'remember that the shop opens at nine')
-    for (const x of ['parking', 'invoices']) { says = () => `Ask at the ${x} desk.\nREMEMBER about this channel: ${x} questions go to the ${x} desk`; await asks(id, SAM, `Who do I ask about ${x}?`) }
-    const t = await asks(id, SAM, 'Can the launch go ahead?', { mention: false })
-    await asks(id, DANA, 'I have surgery on 12 June', { thread: t.ts, mention: false })
-    says = () => 'No, for the surgery on 12 June.\nREMEMBER about this channel: The banner is blue'
-    await asks(id, SAM, 'So what about the launch?', { thread: t.ts })
-    const given = async () => { says = () => 'Fine.'; briefs.length = 0; await asks(id, SAM, 'Who was it again?', { thread: (await asks(id, EVE, 'Morning', { mention: false })).ts }); return ['the parking desk', 'the invoices desk', '12 June'].map((x) => briefs[0].split('\n').some((l) => /you answered|^you \(/.test(l) && l.includes(x))) }
-    const before = await given()
-    await asks(id, DANA, '!forget me')
-    const after = await given()
+  // (What's asked next in that conversation is given of its answers, and what else it said there.)
+  const givenIn = async (id, thread, word) => { briefs.length = 0; says = () => 'Fine.'; await asks(id, OMAR, 'And now?', { thread }); return [briefs.length === 1 && briefs[0].includes('And now?'), briefs[0]?.split('\n').filter((l) => l.includes(word))] }
+  const TEACH = 'the launch waits for my Larkspur surgery on 12 June'
+  await part('An unrelated note kept', async () => {
+    const id = talking('Desk kept')
+    await asks(id, DANA, `remember that ${TEACH}`)
+    says = (b) => (b.includes('surgery') ? 'On hold: it waits for Dana\'s Larkspur surgery on 12 June. Omar does the banners.\nREMEMBER about this channel: Omar does the banners' : 'I don\'t know.')
+    const t = await asks(id, OMAR, 'Is the launch on time, and who does the banners?')
+    const before = await givenIn(id, t.ts, 'surgery')
+    const { said } = await asks(id, DANA, '!forget me')
     const l = kept(id).filter((x) => x.doubt)
-    d.memory.keep(id, l.find((x) => /parking/.test(x.text)).id)
-    const one = await given()
-    for (const x of kept(id).filter((y) => y.doubt)) d.memory.keep(id, x.id)
-    const all = await given()
+    const after = await givenIn(id, t.ts, 'surgery')
+    for (const x of l) d.memory.keep(id, x.id) // (as Keep and Keep All do)
+    const one = await givenIn(id, t.ts, 'surgery')
     d.add(id, talks(id)) // (as Bridge AI starts again)
-    const again_ = await given()
-    ok(l.length === 3 && before.every(Boolean) && !after.some(Boolean), 'answers given something Dana taught it aren\'t given again, nor is one that had Dana\'s own words', { l, before, after })
-    ok(one.join() === 'true,false,false' && all.join() === 'true,true,false' && again_.join() === all.join(), 'keep what was noted in one, and it\'s given again, after a restart too; the one with Dana\'s own words never is, whatever you keep', { one, all, again_ })
+    const again_ = await givenIn(id, t.ts, 'surgery')
+    const note_ = await givenIn(id, t.ts, 'Omar does the banners')
+    ok(before[1].length && l.map((x) => x.text).join() === 'Omar does the banners' && waits(said) && [after, one, again_].every(([ran, x]) => ran && !x.length), 'an answer that repeats what Dana taught it isn\'t given again once you\'ve kept what else was noted in it, nor after a restart', { before, l, after, one, again_ })
+    ok(kept(id)[0].state === 'kept' && !kept(id)[0].doubt && note_[1].length === 1 && fs.readFileSync(path.join(dirOf(id), 'people.json'), 'utf8').includes('On hold: it waits'), 'the note is, and its old answer is only left out, not written over', [kept(id), note_])
+    ok(/^Done: /.test((await asks(id, DANA, '!forget me')).said), 'so Dana, asking again, hears Done', texts(id))
+  })
+  await part('Theirs deleted, and an unrelated note kept', async () => {
+    const id = talking('Desk kept two')
+    const t0 = await asks(id, SAM, 'Can the launch go ahead?', { mention: false })
+    await asks(id, DANA, 'I have surgery on 12 June, so no Larkspur launch then', { thread: t0.ts, mention: false })
+    says = (b) => (b.includes('surgery') ? 'No.\nREMEMBER about this channel: No Larkspur launch around 12 June, for Dana\'s surgery' : 'I don\'t know.')
+    await asks(id, SAM, 'So what about the launch?', { thread: t0.ts })
+    says = (b) => (b.includes('surgery') ? 'After 12 June, for Dana\'s surgery. Omar does the banners.\nREMEMBER about this channel: Omar does the banners' : 'I don\'t know.')
+    const t = await asks(id, OMAR, 'When is the launch, and who does the banners?')
+    await asks(id, DANA, '!forget me')
+    const l = kept(id).filter((x) => x.doubt)
+    for (const x of l) if (/surgery/.test(x.text)) d.memory.remove(id, x.id, { by: 'Tester' }); else d.memory.keep(id, x.id)
+    await until(() => events(id).some((e) => e.type === 'forgotten' && e.agreed), 8000, 50)
+    const after = await givenIn(id, t.ts, 'surgery')
+    ok(l.length === 2 && kept(id).map((x) => [x.state, x.text]).join() === 'kept,Omar does the banners' && after[0] && !after[1].length, 'nor one given a note you\'ve deleted since as Dana\'s, once you\'ve kept the other', { l, after, now: texts(id) })
+  })
+  // (A post of its own that's no answer: ts, and what it says.)
+  const itself = (text) => { const ts = (Date.now() / 1000).toFixed(6); room.push({ ts, thread: null, you: true, person: { id: 'UBOT', name: 'Bot' }, text }); return ts }
+  await part('Its hello', async () => {
+    const id = talking('Desk hello')
+    d.record(id, 'settings.changed', { setting: 'model', old: null, new: 'one' })
+    await sleep(20)
+    itself('Hi, I\'m Desk hello. Ask me with @Desk hello your question.')
+    d.record(id, 'hello', { platform: 'slack', channel: { id: P.id, name: P.name } })
+    const what = ['parking', 'invoices', 'badges', 'keys']
+    for (const [i, x] of what.entries()) {
+      if (i === 3) room.length = 0 // (the hello isn't among the latest there any more)
+      says = () => `Ask at the ${x} desk.\nREMEMBER about this channel: ${x} questions go to the ${x} desk`
+      await asks(id, [SAM, OMAR, EVE][i % 3], `Who do I ask about ${x}?`)
+    }
+    const { said } = await asks(id, DANA, '!forget me')
+    ok(kept(id).length === 4 && kept(id).every((x) => x.state === 'kept' && !x.doubt) && /^Done: /.test(said) && !/my record begins|isn't in my record/.test(said), 'what was noted after it said hello, all by others: Done, for somebody who never said a word', [said, texts(id)])
+  })
+  await part('A card that asks you something', async () => {
+    const r = {}
+    for (const k of ['a question', 'something to remember']) {
+      const id = talking(`Desk card ${k}`)
+      says = () => 'I don\'t know.'
+      if (k === 'a question') await asks(id, DANA, 'Can we launch after my Larkspur surgery on 12 June?')
+      else await asks(id, DANA, `remember that ${TEACH}`)
+      room.length = 0
+      const ts = itself(k === 'a question' ? 'Dana asked #launch, held for you: Can we launch after my Larkspur surgery on 12 June?' : `Remember this? ${TEACH}`)
+      const of = events(id).findLast((e) => e.type === (k === 'a question' ? 'received' : 'memory.proposed'))
+      d.record(id, 'approval.asked', { ...(k === 'a question' ? { q: of.q, conv: of.conv } : { memory: of.item.id }), via: 'slack', channel: `D0${OWNER.id}`, ts })
+      says = (b) => (b.includes('surgery') ? 'It waits.\nREMEMBER about yourself: The launch waits for the 12 June surgery' : 'I don\'t know.')
+      await asks(id, OWNER, 'What was that about?', { dm: true })
+      const { said } = await asks(id, DANA, '!forget me')
+      const x = kept(id).find((y) => /for the 12 June surgery/.test(y.text))
+      r[k] = [!!x && aside(x, DANA) && waits(said), said, texts(id)]
+    }
+    ok(Object.values(r).every(([is]) => is), 'read again where you ask it something, with Dana\'s words in it: what was noted from it is set aside, never Done', r)
   })
   await part('An answer that starts as it\'s over', async () => {
     const id = bot('Desk late', { memory: 'auto', auto: true, answerers: ['model:test:one'], agentsStatus: true })
@@ -691,7 +742,7 @@ try {
     d.add(id, channel(id))
     d.prune?.(id)
     const said = await say(id, DANA, '!forget me')
-    ok(!/^Done/.test(said) && /1 thing I remember goes back to before my record begins, so I can't tell/.test(said), 'noted from an answer given one that isn\'t in the record any more: nobody can tell, so it\'s said, never Done', [said, kept(id)])
+    ok(!/^Done/.test(said) && /1 thing I noted had something to go by that isn't in my record, so I can't tell whether it came from what you said: ask Tester to look\./.test(said), 'noted from an answer given one that isn\'t in the record any more: nobody can tell, so it\'s said, never Done', [said, kept(id)])
   })
 
   // (A month of a bot's record, as if it was long ago; and gone, as Bridge AI starts.)
@@ -714,7 +765,26 @@ try {
       d.add(id, channel(id))
       r[k] = [await say(id, DANA, '!forget me'), kept(id).map((y) => y.text)]
     }
-    ok(Object.values(r).every(([said, l]) => l.join() === 'The banner waits for the surgery' && !/^Done/.test(said) && /1 thing I remember goes back to before my record begins, so I can't tell/.test(said)), 'noted from an answer given a note, or a post of its own, that isn\'t in the record any more: said, never Done', r)
+    ok(Object.values(r).every(([said, l]) => l.join() === 'The banner waits for the surgery' && !/^Done/.test(said) && /1 thing I noted had something to go by that isn't in my record, so I can't tell/.test(said)), 'noted from an answer given a note, or a post of its own, that isn\'t in the record any more: said, never Done', r)
+  })
+  await part('One from a month that\'s gone', async () => {
+    const id = bot('Desk month', { memory: 'auto', retention: '90d', auto: false })
+    let t = traceOf(id)
+    got(t, id, 1, SAM, 'Who has the keys?')
+    const x = noted(id, t, 1, SAM, 'Priya has the keys')
+    longAgo(id)
+    t = traceOf(id)
+    for (const [i, w] of ['parking', 'invoices', 'badges'].entries()) {
+      const conv = `C0LAUNCH:${i + 2}.0`
+      got(t, id, i + 2, SAM, `Who do I ask about ${w}?`, { conv })
+      answered(id, t, i + 2, conv, [x.id], 'Ask at the desk.')
+      noted(id, t, i + 2, SAM, `${w} questions go to the ${w} desk`, conv)
+    }
+    d.add(id, channel(id))
+    const said = await say(id, DANA, '!forget me')
+    ok(kept(id).length === 4 && !/^Done/.test(said) && / 1 thing I remember goes back to before my record begins, and 3 I noted since had something to go by that isn't in my record, so I can't tell whether they came from what you said: ask Tester to look\./.test(said), 'one note from then, and three since in answers given it: said as that, not as four from then', said)
+    const e = events(id).findLast((y) => y.type === 'forgotten')
+    ok(e.older === 1 && e.since === 3, 'and so in its Activity', [e.older, e.since])
   })
   await part('Once the month they asked in has gone', async () => {
     const id = bot('Desk years', { memory: 'auto', auto: true, answerers: ['model:test:one'], retention: '90d' })

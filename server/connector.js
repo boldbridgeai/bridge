@@ -205,6 +205,12 @@ export function laterTs(a, b) {
   const ny = Number(y || 0)
   return Number.isFinite(nx) && Number.isFinite(ny) && nx > ny
 }
+// When it went, in milliseconds. (NaN: its id doesn't say.) Discord's count from 2015.
+export function timeOfTs(ts) {
+  const x = String(ts ?? '')
+  if (/^\d{15,}$/.test(x)) return Number((BigInt(x) >> 22n) + 1420070400000n)
+  return /^\d+(\.\d+)?$/.test(x) ? Number(x) * (/^\d{12,}$/.test(x) ? 1 : 1000) : NaN
+}
 
 // ---------- Several connectors as one channel ----------
 // One bot answering in more than one place: the desk's channel, made of a connector for each (any
