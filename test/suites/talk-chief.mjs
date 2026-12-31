@@ -471,6 +471,9 @@ try {
     // Typed, not said: as ever.
     await person(`/agents/${encodeURIComponent(chief)}/prompt`, { text: 'a typed note' })
     await until(() => chiefGot().find((x) => x.text === 'a typed note'), 15000, 200)
+    // (The stand-in has it a moment before Bridge AI has seen it go in, and hands work out at once, where a model
+    // thinks first: so till it's gone from the queue.)
+    await until(async () => !(await queued(chief)).length, 15000, 100)
     const o5 = await bridge('send', pay, 'Run the typed test')
     ok(o5.code === 0 && o5.ms < 2500 && !(await sends()).length, 'answering something typed: sent as ever, not held', o5.ms)
   })
