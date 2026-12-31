@@ -181,8 +181,8 @@ export function makeWhose({ bots, gone, nameOf }) {
         else if (isThem(m?.person?.id, pid)) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
           other(m.text)
           // (Another bot's, or a card, on a shared app: it's given only the one it's asked about, and what
-          // that one goes by isn't in this record.)
-          if (m.shared && m.subject) untold.add(e.q)
+          // that one goes by isn't in this record: it may be theirs.)
+          if (m.shared && m.subject) up(e.q, MAY)
         }
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)

@@ -856,10 +856,11 @@ try {
       went.push([events(id).some((e) => e.type === 'sent' && e.q === q && e.how === 'auto'), briefs.length === 1 && briefs[0].includes('The shop moves in May'), briefs[0]?.includes('Foxglove')].join())
     }
     ok(went.every((x) => x === 'true,true,false'), 'a scheduled post that goes by itself isn\'t kept waiting for you by another bot\'s post there', went)
+    store.save(id, { memory: 'auto' })
     const about = await asked('Foxglove', id, SAM, 'What is this?', { thread: post, via: 'shortcut', about: post, channel: 'C88' })
     const was = texts(id)
     const two = await say(id, DANA, '!forget me')
-    ok(about && was.length === 1 && !/^Done/.test(two) && /1 thing I noted had something to go by that isn't in my record/.test(two) && kept(id)[0].state === 'proposed' && !(await asked('Foxglove', id, SAM, 'And this?', { thread: post, via: 'shortcut', about: post, channel: 'C88' })), 'the one a shortcut was used on is given; what\'s noted from it can\'t be told for whoever asks to be forgotten, and it isn\'t given after', [about, was, two, texts(id)])
+    ok(about && was.length === 1 && was[0][0] === 'kept' && waits(two) && aside(kept(id)[0], DANA) && !(await asked('Foxglove', id, SAM, 'And this?', { thread: post, via: 'shortcut', about: post, channel: 'C88' })), 'the one a shortcut was used on is given; what\'s noted from it is set aside for whoever asks to be forgotten, and it isn\'t given after', [about, was, two, texts(id)])
   })
   await part('An answer that starts as it\'s over', async () => {
     const id = bot('Desk late', { memory: 'auto', auto: true, answerers: ['model:test:one'], agentsStatus: true })
