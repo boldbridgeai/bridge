@@ -10,6 +10,7 @@ import { agentName } from '../agentTitle.js'
 import { useNeeds, stateOf, agentFailed, needWords, SHOWN, HERE } from '../needs.js'
 import AgentFind, { SearchEverything, matchesAgent } from './AgentFind.jsx'
 import { plainOf } from '../../shared/excerpt.js'
+import { standing } from '../../shared/standing.js'
 import { split, settleItems, EarlierFold, Since } from '../settled.jsx'
 import { Dialog } from './meetings/tools.jsx'
 import { DraftMark } from '../drafts.jsx'
@@ -71,7 +72,7 @@ function Line({ a, selected, onOpen }) {
   return (
     <div className={`aline ${selected ? 'on' : ''} ${a.settled || a.snoozed ? 'tucked' : ''}`} data-agent-line={a.paneId}>
       <button type="button" className="aline-main" onClick={() => onOpen(a.paneId)} title={awayWord(a) || undefined}>
-        <StatusDot status={a.status} />
+        <StatusDot status={standing(a)} />
         <span className="tile-title">{agentName(a)}</span>
         {!selected && <DraftMark id={a.paneId} />}
         <span className="aline-where">{awayWord(a) || a.workspace}</span>
@@ -96,10 +97,10 @@ function AgentMenu({ a }) {
 // failed: its last run failed, so it's among what needs you though it has stopped.
 function Tile({ a, p, failed = false, selected, onOpen, onOpenInHerdr, onOpenSide }) {
   return (
-    <article className={`tile tile-${a.status} ${selected ? 'on' : ''}`}>
+    <article className={`tile tile-${standing(a)} ${selected ? 'on' : ''}`}>
       <button className="tile-main" onClick={() => onOpen(a.paneId)}>
         <div className="tile-top">
-          <StatusDot status={a.status} />
+          <StatusDot status={standing(a)} />
           <span className="tile-title">{agentName(a)}</span>
           {!selected && <DraftMark id={a.paneId} />}
           {failed && <span className="tile-failed">{t('Failed')}</span>}

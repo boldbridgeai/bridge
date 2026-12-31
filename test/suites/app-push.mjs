@@ -9,7 +9,9 @@
 // that asks, open already or still opening, and never another site. On Android a button's answer goes
 // through the page: typed into the agent once, and what came of it told to the app; pressed again, it
 // types nothing and Bridge AI opens there. Nothing on
-// its screen is wider than the phone or cut short.
+// its screen is wider than the phone or cut short. An agent that has finished is told once, when what
+// it started is over too: five subagents ending one by one, a dev server left running, a question in
+// the middle, Bridge AI started again meanwhile.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -271,6 +273,59 @@ try {
     const s = await old.settings()
     ok(!!(await has(s, 'They come with its next update')) && !(await s.locator('button', { hasText: 'Turn on' }).count()), `an ${kind === 'ios' ? 'iPhone' : 'Android'} app from before says to update it`, await s.innerText())
     await old.ctx.close()
+  }
+
+  // ---------- Finished, once ----------
+  // Agents that send subagents off, or leave a command running: one notification each, when all of it is
+  // over; a question at once; and Bridge AI started again meanwhile.
+  {
+    const t = await pair('android')
+    await t.settings()
+    await t.app({ says: 'granted' })
+    const on = t.f().locator('[data-setting="this-device"]')
+    await on.locator('button', { hasText: 'Turn on notifications' }).click()
+    await has(on, 'On for this device')
+    const start = async (label, prompt) => (await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label, newSpace: label, prompt })).paneId
+    const of = (pane, kind) => sent().filter((x) => x.device === t.id && x.note.kind === kind && x.note.url.includes(encodeURIComponent(pane)))
+    const agent = async (pane) => (await kit.api('/fleet')).agents.find((x) => x.paneId === pane)
+    const review = async (pane) => (await kit.api('/needs-you')).items.some((x) => x.paneId === pane)
+    // When each finish was told, and how many were still at work then.
+    const seen = new Map()
+    const watch = async (pane, ms) => {
+      const end = Date.now() + ms, was = seen.get(pane) || { early: 0, most: 0, turns: new Set() }
+      seen.set(pane, was)
+      while (Date.now() < end) {
+        const a = await agent(pane), n = of(pane, 'finished').length
+        if (a) { was.turns.add(a.seq); if (a.still) { was.most = Math.max(was.most, a.still.agents); if (n || await review(pane)) was.early++ } }
+        if (n) return n
+        await sleep(400)
+      }
+      return 0
+    }
+    const [five, dev, asks, plain] = [await start('Five parts', 'busy 3 crew 4,8,12,16,20'), await start('Dev server', 'busy 3 leaves "npm run dev"'), await start('Seeding', 'busy 3 crew 5?,16'), await start('Plain', 'busy 3')]
+    const all = await Promise.all([watch(five, 70000), watch(dev, 25000), watch(plain, 25000), until(() => of(asks, 'needs-you')[0], 30000, 200)])
+    const early = of(asks, 'finished').length
+    ok(all[1] === 1 && all[2] === 1, 'one that leaves a dev server running, and one that starts nothing: told as they stop', all.slice(0, 3))
+    ok(!!all[3] && !early, 'one whose subagent\'s news makes it ask: that it needs you, at once, and not that it finished', { early, note: all[3]?.note })
+    const s5 = seen.get(five)
+    ok(all[0] === 1 && !s5.early && s5.most >= 4 && s5.turns.size >= 5, 'five subagents ending one by one, each waking it for a turn: nothing told, and nothing to review, until the last', { ...s5, turns: [...s5.turns] })
+    await kit.api(`/panes/${encodeURIComponent(asks)}/input`, { steps: [{ text: '1' }] })
+    const told = await watch(asks, 60000)
+    // Bridge AI started again while one's subagent works on: its agents stay open in their terminals.
+    await kit.api('/settings', { keepAgents: true }, 'PATCH')
+    const mid = await start('Over a restart', 'busy 3 crew 30')
+    await until(async () => (await agent(mid))?.still?.agents === 1, 25000, 300)
+    await sleep(2000)
+    await kit.restart(() => {}, { keep: true })
+    const back = await until(async () => { const a = await agent(mid); return a?.still?.agents === 1 && a }, 25000, 300)
+    const none = of(mid, 'finished').length
+    const after = await watch(mid, 70000)
+    ok(!!back && !none && after === 1, 'Bridge AI started again while its subagent works: at work still, then told that it finished', { back: back?.still, none, after })
+    await sleep(14000) // (longer than it waits for a turn after the last one)
+    const counts = [five, dev, asks, plain, mid].map((x) => of(x, 'finished').length)
+    ok(told === 1 && counts.join() === '1,1,1,1,1', 'and each of them told once', counts)
+    await kit.api('/settings', { keepAgents: false }, 'PATCH')
+    await t.ctx.close()
   }
 } finally {
   await b.close()

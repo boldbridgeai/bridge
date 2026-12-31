@@ -20,10 +20,12 @@ import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { makeChatLag } from './chatlag.js'
 import { startsNew } from '../shared/newchat.js'
-import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
+import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, codexThreads, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
-import { listSubagents, runningFor, forgetExcept } from './subagents.js'
+import { listSubagents, runningFor, onFor, lookedAt, forgetExcept } from './subagents.js'
+import { make as makeStill } from './still.js'
+import { standing } from '../shared/standing.js'
 import { ttyHandler } from './tty.js'
 import { attachHandler } from './attach.js'
 import { makeGuard } from './guard.js'
@@ -1109,9 +1111,27 @@ const upSince = Date.now()
 // Its turn is over and the next word is yours: it ended by asking you something, or with an error, or
 // what's typed in its box was never sent. (Its log is read again only once it has changed.)
 function waitsOnYou(a) {
-  if (!a.cloud && drafting(a.paneId)) return true
+  return (!a.cloud && drafting(a.paneId)) || endsAsking(a)
+}
+function endsAsking(a) {
   const p = a.cloud ? cloud.previews()[a.paneId] : preview(a, { raw: true })
   return !!p && p.role === 'assistant' && (!!p.failed || asksYou(p.ends || p.said || p.text))
+}
+// Whether each one that has stopped is still at work, with what it started (still.js), looked at from
+// what it has running beside its conversation (subagents.js) and its subagents on other models.
+const still = makeStill({
+  on: onFor,
+  others: (a) => { const s = multiSubagent.summaryFor(a.paneId); return s ? Math.max(0, s.running - s.waiting) : 0 },
+  asks: endsAsking,
+})
+const runningOf = {
+  locate: (a) => locate(a.kind, a.sessionId, a.cwd), read: (id) => rt.read(id, 60), threads: codexThreads, keen: still.holds,
+  since: (a) => { const w = rt.whence?.(a.paneId); return w?.exact ? 0 : w?.startedAt || 0 },
+}
+async function lookRunning(agents) {
+  for (const a of agents) runningFor(a, runningOf)
+  await lookedAt(agents, runningOf)
+  still.decorate(agents)
 }
 const settled = makeSettled({
   days: () => settleDays(cfg),
@@ -1205,8 +1225,9 @@ async function fleetView() {
   for (const t of f.tabs || []) for (const p of t.panes || []) p.worktree = worktrees.describe(p.cwd)
   // What each one has running beside its conversation (its subagents), from what was last looked at,
   // merged with any cross-provider multi-model subagents (multisubagent.js).
+  if (!f.down) await lookRunning(f.agents)
   for (const a of f.agents) {
-    const nativeSub = runningFor(a, { locate: (x) => locate(x.kind, x.sessionId, x.cwd), read: (id) => rt.read(id, 60) })
+    const nativeSub = runningFor(a, runningOf)
     const crossSub = multiSubagent.summaryFor(a.paneId)
     if (nativeSub && crossSub) {
       a.subagents = {
@@ -1235,8 +1256,8 @@ async function fleetView() {
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
   const rank = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
-  f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
-  f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
+  f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[standing(a)] ?? 9) - (rank[standing(b)] ?? 9) || b.seq - a.seq)
+  f.counts = f.agents.reduce((c, a) => ({ ...c, [standing(a)]: (c[standing(a)] || 0) + 1 }), {})
   f.queue = queue.all()
   // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
   f.talkSends = talk.sends()
@@ -2619,9 +2640,10 @@ app.post('/api/conductor/worktrees/add', cdWrap(async (req) => {
   return out
 }))
 
-// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more.
+// You read it, in a window or on a phone (src/readit.js): finished work isn't Done any more. (Not while
+// what it started still runs: it isn't finished, and you're told when it is.)
 app.post('/api/agents/:pane/focus', wrap(async (req) => {
-  await rt.sawAgent(req.params.pane)
+  if (!(await fleetView()).agents.find((a) => a.paneId === req.params.pane)?.still) await rt.sawAgent(req.params.pane)
   touched(req.params.pane)
   pushFleet()
   return { ok: true }
@@ -4435,7 +4457,7 @@ async function lookAtFleet() {
       // window had it gone until the next look.)
       else if (queue.changes() !== held) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.still, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         sayWaits(f)
         insights.observe(f.agents)
@@ -4462,7 +4484,7 @@ async function lookAtFleet() {
     } catch { /* runtime briefly unavailable */ }
     if (!nudging) nudge() // (with no page open, the desktop app's icon is told here)
   }
-  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
+  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working' || a.still)
   fleetSlow = !quick
   fleetTimer = setTimeout(pollFleet, quick ? 1500 : power.every(15_000))
 }
@@ -4544,7 +4566,18 @@ startCatalogRefresh({ enabled: () => cfg.updates?.check !== false })
 // Nobody watching: still note now and then what each agent is doing, for Insights.
 // And a helper's report that waits for a chief of staff to be running goes as soon as one is.
 // (Every 90 s on battery: power.js.)
-power.repeat(() => { if (!(clients.size || queue.size() || notify.active() || delegate.watching())) { rt.fleet().then((f) => { if (!f.down) { insights.observe(f.agents); runs.observe(f.agents); routines.observe(f.agents, { said: routineSaid }) } }, () => {}); delegate.flush().catch(() => {}) } }, 30 * 1000, { unref: false })
+power.repeat(() => {
+  if (clients.size || queue.size() || notify.active() || delegate.watching()) return
+  rt.fleet().then(async (f) => {
+    if (f.down) return
+    insights.observe(f.agents)
+    for (const a of f.agents) a.caps = caps(a.kind)
+    await lookRunning(f.agents)
+    runs.observe(f.agents)
+    routines.observe(f.agents, { said: routineSaid })
+  }).catch(() => {})
+  delegate.flush().catch(() => {})
+}, 30 * 1000, { unref: false })
 // The screen tools' files of agents that have gone (screentools.js), a minute after starting and
 // every ten minutes after: built-in agents only (herdr's have none).
 const pruneTools = () => {
@@ -7166,8 +7199,8 @@ app.get('/api/brief', wrap(async (req) => {
     // Home's Agents tile.
     const mine = f.agents.filter((a) => !a.chief)
     const needs = mine.filter((a) => a.status === 'blocked')
-    const done = mine.filter((a) => a.status === 'done')
-    const working = mine.filter((a) => a.status === 'working')
+    const done = mine.filter((a) => standing(a) === 'done')
+    const working = mine.filter((a) => standing(a) === 'working')
     // With more than one herdr session running: which one this is, and who waits in the others.
     const others = rt.name === 'herdr' ? await herdrSessions.list({ needs: true }).then((r) => r.sessions.filter((x) => x.running && !x.current), () => []) : []
     const where = others.length && f.session ? `In ${f.session}: ` : ''
@@ -7457,7 +7490,7 @@ app.get('/api/machines/waits', (req, res) => {
 // asks the next one in the same wait, one cleared). Home's list, kept a few seconds, is read again too.
 function sayWaits(f = null) {
   if (f) {
-    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, a.status, a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
+    const key = JSON.stringify([f.session, !!f.down, (f.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done' || a.cantReopen || a.signIn).map((a) => [a.paneId, a.seq, standing(a), a.muted, a.reopening, a.cantReopen, a.signIn?.account])])
     if (key === waitsSaid.key) return
     waitsSaid.key = key
   }
@@ -10289,7 +10322,7 @@ const outside = makeOutside({ apply: (it) => mcpTools.apply(it) })
 const mcpTools = makeMcpTools({
   on: mcpOn, sendOn: () => cfg.mcpServer?.sendToAgents === true, toolsOn: () => featureOn('tools'), tools, filemap, boards, meetings, places, files, studio, doctext, tasks: chiefTasks, outside,
   agents: async () => ((await fleetView().catch(() => null))?.agents || []).filter((a) => a.paneId && !a.shellTab && a.kind !== 'shell' && !a.cloud)
-    .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: a.status, folder: a.cwd ? path.basename(a.cwd) : null })),
+    .map((a) => ({ paneId: a.paneId, name: needsYou.nameOf(a), kind: a.kindLabel || a.kind, status: standing(a), folder: a.cwd ? path.basename(a.cwd) : null })),
   // As a message from the app is: typed in now, or held until the agent is free.
   deliver: (pane, text) => onPane(pane, async () => {
     const agent = await findAgent(pane)

@@ -42,6 +42,7 @@ import * as worktrees from './worktrees.js'
 import * as projects from './projects.js'
 import * as counts from './counts.js'
 import { plainText } from '../shared/plaintext.js'
+import { standing } from '../shared/standing.js'
 
 const FILE = dataFile('issues.json')
 // How often pull requests your agents made are looked at for new review comments, checks that
@@ -263,7 +264,7 @@ export function make(h) {
   function workOf(w, f, prs) {
     const a = liveAgent(f, w)
     const pr = prs.find((p) => p.repo === w.repo && p.branch === w.branch) || (w.pr ? { number: w.pr.number, state: w.pr.state, url: w.pr.url } : null)
-    return { paneId: a ? a.paneId : null, live: !!a, status: a?.status || null, name: a ? a.title || w.label : w.label, kind: w.kind, kindLabel: label(w.kind), branch: w.branch, at: w.at, pr: pr ? { key: pr.key || `${w.repo}#${pr.number}`, number: pr.number, state: pr.state, url: pr.url } : null }
+    return { paneId: a ? a.paneId : null, live: !!a, status: standing(a) || null, name: a ? a.title || w.label : w.label, kind: w.kind, kindLabel: label(w.kind), branch: w.branch, at: w.at, pr: pr ? { key: pr.key || `${w.repo}#${pr.number}`, number: pr.number, state: pr.state, url: pr.url } : null }
   }
 
   async function list({ refresh = false } = {}) {
@@ -459,7 +460,7 @@ export function make(h) {
       const r = await repoOf(a.cwd).catch(() => null)
       if (!r || !rs.some((x) => x.key === r.key)) continue
       const b = await branchOf(a)
-      if (b) out.push({ repo: r.key, branch: b, agent: { paneId: a.paneId, live: true, name: a.title || a.tab || label(a.kind), kind: a.kind, kindLabel: label(a.kind), status: a.status } })
+      if (b) out.push({ repo: r.key, branch: b, agent: { paneId: a.paneId, live: true, name: a.title || a.tab || label(a.kind), kind: a.kind, kindLabel: label(a.kind), status: standing(a) } })
     }
     for (const w of load().work) {
       if (out.some((x) => x.repo === w.repo && x.branch === w.branch)) { const x = out.find((y) => y.repo === w.repo && y.branch === w.branch); x.work = w; continue }

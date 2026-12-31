@@ -26,7 +26,15 @@
 //                                           ("Check the invoices") at work for the first part of it;
 //                                           with bg, one more sent off in the background on its
 //                                           first turn ("Watch the build"), which works on for that
-//                                           many seconds after the turn is over. What's typed while
+//                                           many seconds after the turn is over. With crew <s>,<s>...
+//                                           (after the turns), one in the background for each ("Part 1"),
+//                                           ending that many seconds after the first turn, and each end
+//                                           wakes it for a turn of two seconds to hear it, one at a
+//                                           time, as Claude Code does; "<s>?" asks for permission in
+//                                           that turn, until 1 is typed. With leaves "<command>" [<s>],
+//                                           its first turn leaves that command running in the
+//                                           background, for good or that many seconds after the turn,
+//                                           which wakes it too. What's typed while
 //                                           it works waits in its own queue, as Claude Code's does:
 //                                           once the subagent is back, all of it is taken in at once
 //                                           (logged as an attachment, not a message), and what's left
@@ -550,6 +558,8 @@ function busy() {
   const HISTORY = Number(m[4]) || 0
   const TURNS = (m[1] || '6').trim().split(/\s+/).map((x) => (x === 'hold' ? Infinity : Number(x) * 1000))
   const BG = m[2] ? Number(m[2]) * 1000 : 0
+  const CREW = (/\screw\s+([\d,?]+)/.exec(message)?.[1] || '').split(',').filter(Boolean).map((x) => ({ ms: parseInt(x, 10) * 1000, asks: x.endsWith('?') }))
+  const [, LEAVES = '', LEFT = ''] = /\sleaves\s+"([^"]+)"(?:\s+(\d+))?/.exec(message) || []
   let id = startedAs
   // Which session this process is in, as Claude Code records it (with ~/claude-records there).
   const record = () => { if (!fs.existsSync(path.join(os.homedir(), 'claude-records'))) return; const d = path.join(os.homedir(), '.claude', 'sessions'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd() })) }
@@ -589,13 +599,48 @@ function busy() {
     if (bg) w({ type: 'user', message: { role: 'user', content: [{ tool_use_id: `toolu_${sid}`, type: 'tool_result', content: [{ type: 'text', text: `Async agent launched successfully. agentId: ${sid}` }] }] } })
     subs.set(sid, { description, file, bg, steps: 0, began: Date.now() })
   }
-  const endSub = (sid) => {
+  const notice = (sid, what) => w({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${sid}</task-id>\n<tool-use-id>toolu_${sid}</tool-use-id>\n<status>completed</status>\n<summary>${what} completed</summary>\n</task-notification>` } })
+  const endSub = (sid, tell = notice) => {
     const s = subs.get(sid)
     if (!s) return
     fs.appendFileSync(s.file, JSON.stringify({ type: 'assistant', timestamp: now(), message: { role: 'assistant', content: [{ type: 'text', text: 'Nothing rounds twice.' }] } }) + '\n')
-    if (s.bg) w({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${sid}</task-id>\n<tool-use-id>toolu_${sid}</tool-use-id>\n<status>completed</status>\n<summary>Agent "${s.description}" completed</summary>\n</task-notification>` } })
+    if (s.bg) tell(sid, `Agent "${s.description}"`)
     else w({ type: 'user', message: { role: 'user', content: [{ tool_use_id: `toolu_${sid}`, type: 'tool_result', content: [{ type: 'text', text: 'Nothing rounds twice.' }] }] } })
     subs.delete(sid)
+  }
+  // What ended in the background (crew, leaves), each heard in a turn of its own once it's free.
+  const news = []
+  let shell = false
+  let asking = null // what it does once its permission prompt is answered
+  const hear = () => {
+    if (working || !news.length) return
+    const { sid, what, asks } = news.shift()
+    notice(sid, what)
+    working = true
+    began = Date.now()
+    const over = () => {
+      said = `${what} is back. ${subs.size ? `${subs.size} to go.` : 'That was the last one.'}`
+      w({ type: 'assistant', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: said }] } })
+      working = false
+      draw()
+      setTimeout(hear, 300)
+    }
+    if (asks) asking = () => { asking = null; draw(); setTimeout(over, 2000) }
+    else setTimeout(over, 2000)
+    draw()
+  }
+  const sendCrew = (after) => CREW.forEach((c, i) => {
+    startSub(`p${i + 1}`, `Part ${i + 1}`, true)
+    setTimeout(() => { endSub(`p${i + 1}`, (sid, what) => news.push({ sid, what, asks: c.asks })); hear() }, after + c.ms)
+  })
+  const leave = (after) => {
+    const file = path.join(os.homedir(), 'claude-tmp', 'tasks', `sh${process.pid}.output`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, 'starting\n')
+    w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_shell', name: 'Bash', input: { command: LEAVES, description: 'Leave it running', run_in_background: true } }] } })
+    w({ type: 'user', toolUseResult: { backgroundTaskId: 'shell' }, message: { role: 'user', content: [{ tool_use_id: 'toolu_shell', type: 'tool_result', content: `Command running in background with ID: shell. Output is being written to: ${file}. You will be notified when it completes.` }] } })
+    shell = true
+    if (LEFT) setTimeout(() => { shell = false; news.push({ sid: 'shell', what: 'Background command "Leave it running"' }); hear() }, after + Number(LEFT) * 1000)
   }
   // Each second, a step for each subagent at work.
   setInterval(() => {
@@ -632,6 +677,7 @@ function busy() {
     const turnedAway = fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'stand-in-expired'))
     if (!turnedAway) startSub(fg, `Check the invoices ${n}`, false)
     if (BG && n === 1) { startSub('b1', 'Watch the build', true); setTimeout(() => endSub('b1'), TURN + BG) }
+    if (n === 1) { sendCrew(TURN); if (LEAVES) leave(TURN) }
     // The subagent back: what was typed meanwhile is taken in, all of it at once.
     const back = () => {
       if (!turnedAway) endSub(fg)
@@ -656,6 +702,7 @@ function busy() {
       // What's left goes in as one message.
       if (queued.length) { w({ type: 'queue-operation', operation: 'dequeue' }, true); begin(joined(), 'turn') }
       draw()
+      setTimeout(hear, 300)
     }
     if (Number.isFinite(TURN)) { later(Math.round(TURN * 0.6), back); later(TURN, end) } else {
       // Held: the subagent is back in two seconds, and the turn ends once the test lets it.
@@ -710,9 +757,10 @@ function busy() {
   // Its screen: what it said last, its working line, what's queued, its box, its footer (its
   // subagents under "⏺ main").
   function draw() {
+    if (asking) return process.stdout.write(`\x1b[2J\x1b[H${[`⏺ ${said}`, '', rule, ' Bash command', '', '   npm run seed', '   Fill the test database', '', ' Do you want to proceed?', ' ❯ 1. Yes', "   2. Yes, and don't ask again for npm commands", '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n')}`)
     const secs = Math.round((Date.now() - began) / 1000)
     const lines = [...(mine && fs.existsSync(path.join(os.homedir(), 'claude-shows-yours')) ? [`❯ ${mine}`, ''] : []), `⏺ ${said}`, '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : '✻ Brewed for 6s', ...queued.map((q) => `  ⎿ ${q.split('\n')[0]}`), rule,
-      `❯ ${box ? box.split('\n').join('\r\n  ') : '\x1b[7m \x1b[27m'}`, rule, '  ⏵⏵ auto mode on']
+      `❯ ${box ? box.split('\n').join('\r\n  ') : '\x1b[7m \x1b[27m'}`, rule, `  ⏵⏵ auto mode on${shell ? ' · 1 shell' : ''}`]
     if (subs.size) lines.push('  ⏺ main', ...[...subs.values()].map((s) => `  ◯ general-purpose  ${s.description}   ${Math.round((Date.now() - s.began) / 1000)}s · ↓ 1.2k tokens`))
     // At the bottom of the terminal, as Claude Code draws it.
     const below = lines.reduce((k, l) => k + l.split('\r\n').length, 0)
@@ -732,6 +780,7 @@ function busy() {
   let carry = ''
   const endCut = (t) => { for (let i = Math.max(0, t.length - 5); i < t.length; i++) if ('\x1b[201~'.startsWith(t.slice(i))) return i; return t.length }
   process.stdin.on('data', (d) => {
+    if (asking) { if (/[123]/.test(String(d))) asking(); return }
     let s = carry + String(d)
     carry = ''
     while (s.length) {

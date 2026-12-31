@@ -181,6 +181,7 @@ import { safeName as nameSafe } from './safename.js'
 import * as pointers from './pointers.js'
 import * as manual from './manual.js'
 import * as failures from './failures.js'
+import { standing } from '../shared/standing.js'
 
 const FILE = dataFile('front-desk.json')
 const DIR = dataFile('front-desk')
@@ -1076,7 +1077,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   async function agentsIn(folders) {
     const f = await fleet().catch(() => null)
     return (f?.agents || []).filter((a) => a.paneId && a.cwd && !a.chief && !a.helper && !a.plainChat && !a.cloud && !a.shellTab && a.kind !== 'shell' && a.kind !== 'chat')
-      .map((a) => ({ paneId: a.paneId, kind: a.kind, sessionId: a.sessionId || null, cwd: a.cwd, status: a.status, name: (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || '', folder: folders.find((x) => inside(a.cwd, x.path)) }))
+      .map((a) => ({ paneId: a.paneId, kind: a.kind, sessionId: a.sessionId || null, cwd: a.cwd, status: standing(a), name: (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || '', folder: folders.find((x) => inside(a.cwd, x.path)) }))
       .filter((a) => a.folder && a.name)
   }
   const STATUS = { working: 'working', blocked: 'waiting on them', done: 'finished', idle: 'idle' }

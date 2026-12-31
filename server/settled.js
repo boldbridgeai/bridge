@@ -145,7 +145,7 @@ export function make(ctx, { file = FILE, now = Date.now, many = MANY, leave = LE
     if (a.status === 'working') return 'working'
     if (a.status === 'blocked' || a.asking) return 'asking'
     if (ctx.queued(a)) return 'queued'
-    if (a.subagents?.running > 0) return 'background'
+    if (a.subagents?.running > 0 || a.still) return 'background'
     if (ctx.routine(a)) return 'routine'
     if (ctx.task(a)) return 'task'
     return null

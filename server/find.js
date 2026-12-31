@@ -34,6 +34,7 @@ import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.j
 import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
 import { parse, fold, has, inWhen, marks, sentence } from '../shared/findwords.js'
 import { SESSION_ID as ID } from '../shared/findclean.js'
+import { standing } from '../shared/standing.js'
 import { PILOT_AGENT_PROMPT } from '../shared/screenpilot.js'
 
 const HOME = os.homedir()
@@ -589,7 +590,7 @@ export function makeFinder({ chiefDir, fleet, closed, describe, projectOf, nameO
     const cant = open ? null : !t.id || !canResume(t.kind) ? 'kind' : !t.cwd ? 'folder' : null
     return {
       kind: t.kind, kindLabel: a?.kindLabel || labelOf(t.kind), sessionId: t.id, paneId: a?.paneId || null, oldPaneId: t.closed?.oldPaneId || t.oldPaneId || null, archiveId: t.closed?.id || null,
-      state, status: a?.status || null, chief: !!a?.chief || isChief(t.cwd),
+      state, status: standing(a) || null, chief: !!a?.chief || isChief(t.cwd),
       name: name ? oneLine(name, 160) : null, named: !!t.name, first: t.first || null, workspace: t.space, project: t.project, branch: t.branch, cwd: tilde(t.cwd), fullCwd: t.cwd,
       last: Math.round(last) || null, closedAt: t.closed?.closedAt || null, said: t.closed?.preview || null, why, ...(never ? { never: true } : {}), ...(cant ? { cant } : {}),
     }

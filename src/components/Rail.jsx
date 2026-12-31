@@ -21,6 +21,7 @@ import { SignedOutNotes, SpaceAccountTag, spaceAccountItems } from './SpaceAccou
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { standing } from '../../shared/standing.js'
 import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory, openSpaceMemory } from './memory/open.js'
 import { agentName as plainName } from '../agentTitle.js'
@@ -35,7 +36,7 @@ const RANK = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
 const STATUS_LABEL = { blocked: tx('Needs You'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
 
 function worst(agents) {
-  return agents.reduce((w, a) => ((RANK[a.status] ?? 9) < (RANK[w] ?? 9) ? a.status : w), 'unknown')
+  return agents.map(standing).reduce((w, s) => ((RANK[s] ?? 9) < (RANK[w] ?? 9) ? s : w), 'unknown')
 }
 
 export const tildePath = (p) => (p || '').replace(/^\/Users\/[^/]+/, '~')
@@ -150,11 +151,11 @@ function HoverCard({ row, rect, git, preview }) {
     <div className="hover-card" style={{ top: Math.min(rect.top - 6, window.innerHeight - 200), left: rect.right + 10 }} role="tooltip">
       <div className="hc-crumb">{row.tab?.workspace || a?.workspace}{row.tab && ` › ${row.tab.label}`}</div>
       <div className="hc-title">
-        {a ? <StatusDot status={a.status} size={8} /> : <Icon name="terminal" size={12} />}
+        {a ? <StatusDot status={standing(a)} size={8} /> : <Icon name="terminal" size={12} />}
         <b>{rowName(row)}</b>
       </div>
       <div className="hc-meta">
-        {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
+        {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[standing(a)])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
         {preview?.ts && <span>{fmtRelative(preview.ts)}</span>}
       </div>
       {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
@@ -288,7 +289,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   }
   const goChief = () => { setChiefKnown(true); if (chief) onOpen(chief.paneId); else launch() }
   // Its board (the Tasks view): one click from its row, with how many of its helpers are at work.
-  const helpersAtWork = (fleet?.agents || []).filter((a) => a.helper && a.status === 'working').length
+  const helpersAtWork = (fleet?.agents || []).filter((a) => a.helper && standing(a) === 'working').length
   const goBoard = () => { setChiefKnown(true); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: chief.paneId, view: 'tasks' } })) }
   const chiefTab = chief && (fleet?.tabs || []).find((x) => x.tabId === chief.tabId)
   // A space's quiet agents fold under one line, Earlier (settled.jsx), closed to start with; a space
@@ -424,7 +425,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               {rows.map((r) => (
                 <button key={r.id} className={`mini-agent ${selected === r.id ? 'on' : ''}`} onClick={() => onOpen(r.id)} aria-label={rowName(r)}
                   onMouseEnter={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onFocus={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}>
-                  {r.kind === 'agent' ? <StatusDot status={r.agent.status} size={9} /> : <Icon name="terminal" size={11} />}
+                  {r.kind === 'agent' ? <StatusDot status={standing(r.agent)} size={9} /> : <Icon name="terminal" size={11} />}
                 </button>
               ))}
             </div>
@@ -485,7 +486,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             <div className="rail-threads" aria-label={t('Threads')}>
               {threads.map((a) => (
                 <button key={a.paneId} type="button" className={`rm-row${selected === a.paneId ? ' on' : ''}`} onClick={() => onOpen(a.paneId)} title={a.title}>
-                  <StatusDot status={a.status} size={7} /><span className="rm-title">{a.title}</span>
+                  <StatusDot status={standing(a)} size={7} /><span className="rm-title">{a.title}</span>
                 </button>
               ))}
             </div>
@@ -665,7 +666,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                       }}>
                       <button className="tab-main" onClick={() => onOpen(r.id)} onDoubleClick={() => tab && setRenaming({ kind: 'tab', id: tab.tabId })}
                         title={r.agent?.cloud ? `${r.agent.title}\n${t('{name} cloud', { name: r.agent.cloud.label })}${whereOf(r.agent.cloud) ? ` · ${whereOf(r.agent.cloud)}` : ''}` : `${r.kind === 'agent' ? r.agent.title : tab.label}\n${tildePath(cwd)}${gitOf(r) ? `\n${gitOf(r).branch}${gitOf(r).dirty ? ` +${gitOf(r).dirty}` : ''}` : ''}`}>
-                        {r.kind === 'agent' ? <StatusDot status={r.agent.status} size={8} /> : <Icon name="terminal" size={12} className="muted" />}
+                        {r.kind === 'agent' ? <StatusDot status={standing(r.agent)} size={8} /> : <Icon name="terminal" size={12} className="muted" />}
                         <span className="tab-lines">
                           <span className="tab-line1">
                             {isRen ? <InlineRename value={tab.label} onDone={rename} /> : <span className="tab-name">{rowName(r)}</span>}

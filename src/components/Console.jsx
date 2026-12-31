@@ -36,6 +36,7 @@ import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
+import { standing } from '../../shared/standing.js'
 import { asksAgain, askedIn, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
 import { withoutTold } from '../../shared/chieftold.js'
 import { TalkBar } from '../voice/Talk.jsx'
@@ -1544,7 +1545,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     <section ref={paneRef} className={`pane console v-${variant} ${minimized ? 'is-min' : ''}`} aria-label={t('{name} console', { name: title })}>
       <PaneHeader icon={agent.chief ? 'helm' : 'bot'} title={shown} subtitle={subtitle} {...controls}
         leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
-        <span className={`state-tag st-${agent.status}`}><StatusDot status={agent.status} size={7} />{{ blocked: t('Needs You'), done: t('Done'), working: t('Working'), idle: t('Idle') }[agent.status] || awayWord(agent) || t('Unknown')}</span>
+        <span className={`state-tag st-${standing(agent)}`}><StatusDot status={standing(agent)} size={7} />{{ blocked: t('Needs You'), done: t('Done'), working: t('Working'), idle: t('Idle') }[standing(agent)] || awayWord(agent) || t('Unknown')}</span>
         {agent.muted && <span className="muted-tag" role="img" title={t('Notifications muted (⋯ to unmute)')} aria-label={t('Notifications muted')}><Icon name="bell-off" size={13} /></span>}
         {!minimized && (
           <ViewTabs b={besides} view={view} n={sides ? g?.dirty : 0} tour="views" onPick={pickView}

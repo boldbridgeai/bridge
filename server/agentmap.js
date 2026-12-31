@@ -13,6 +13,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { preview, modelOf } from './transcripts.js'
 import { nameOf, projectOf } from './needsyou.js'
 import { tucked } from './settled.js'
+import { standing } from '../shared/standing.js'
 
 const FILE = cacheFile('agent-runs.json')
 const GONE_MS = 15 * 60 * 1000 // an agent missing this long has ended
@@ -43,10 +44,10 @@ export function make({ cfg = {} }) {
       const r = runs[k]
       if (!r) {
         const began = Date.parse(a.cloud?.startedAt || '') || now
-        runs[k] = { start: Math.min(began, now), status: a.status, at: now, last: now }
+        runs[k] = { start: Math.min(began, now), status: standing(a), at: now, last: now }
         dirty = true
       } else {
-        if (r.status !== a.status) { r.status = a.status; r.at = now; dirty = true }
+        if (r.status !== standing(a)) { r.status = standing(a); r.at = now; dirty = true }
         r.last = now
       }
     }
@@ -98,7 +99,7 @@ export function make({ cfg = {} }) {
       const r = runs[keyOf(a)]
       const v = await look(a, cloudSaid)
       return {
-        paneId: a.paneId, title: a.title, name: nameOf(a), status: a.status, ...(a.reopening ? { reopening: true } : a.cantReopen ? { cantReopen: a.cantReopen } : {}), kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief,
+        paneId: a.paneId, title: a.title, name: nameOf(a), status: standing(a), ...(a.reopening ? { reopening: true } : a.cantReopen ? { cantReopen: a.cantReopen } : {}), kind: a.kind, kindLabel: a.kindLabel, chief: !!a.chief,
         thread: a.thread ? { id: a.thread.id, name: a.thread.main ? 'Main' : a.thread.name, main: !!a.thread.main } : null,
         from: (a.chiefThreads || []).map((id) => threads[id] || null).filter(Boolean),
         project: projectOf(a), branch: a.cloud?.branch || a.worktree?.branch || null, workspace: a.workspace || null,

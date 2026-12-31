@@ -43,7 +43,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.rmSync(base, { recursive: true, force: true })
   process.env.BRIDGE_HOME = path.join(base, 'data')
   process.env.CODEX_HOME = path.join(base, 'codex')
-  const { transcript, preview, opening, logsNear, heardIn, words, replyDiffs, modelOf } = await import('../../server/transcripts.js')
+  const { transcript, preview, opening, logsNear, heardIn, words, replyDiffs, modelOf, codexThreads } = await import('../../server/transcripts.js')
   const { OTHER } = await import('../../server/otherlogs.js')
   const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '01')
   fs.mkdirSync(day, { recursive: true })
@@ -108,6 +108,33 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
     fs.writeFileSync(path.join(dir, `rollout-${ahead.getFullYear()}-${two(ahead.getMonth() + 1)}-${two(ahead.getDate())}T01-00-00-${A}.jsonl`), ln('session_meta', { session_id: A, id: A, timestamp: new Date().toISOString(), cwd, cli_version: '0.174.0', source: 'vscode', thread_source: 'user', originator: 'codex-tui', base_instructions: { text: 'x'.repeat(12000) }, history_mode: 'paginated' }) + say('user', 'filed under tomorrow') + say('assistant', 'found anyway'))
     const got = logsNear('codex', cwd, since).find((l) => l.id === A)?.id
     ok(got === A && JSON.stringify(texts(transcript({ kind: 'codex', sessionId: A, cwd }))) === JSON.stringify(['user: filed under tomorrow', 'assistant: found anyway']), 'Codex\'s background server filed today\'s log under tomorrow\'s date (its own time zone): found, and read', { got, A })
+  }
+
+  // Its own subagents, each a thread with a log of its own that names the one that started it: at work
+  // until that log says its turn is over, or has been quiet for 20 minutes.
+  {
+    const d = new Date()
+    const today = path.join(process.env.CODEX_HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'))
+    fs.mkdirSync(today, { recursive: true })
+    const thread = (id, parent, marks, { more = null, quiet = 0 } = {}) => {
+      const f = path.join(today, `rollout-2026-12-01T13-00-00-${id}.jsonl`)
+      fs.writeFileSync(f, meta(id, parent ? { parent_thread_id: parent, thread_source: 'subagent', source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1 } } }, ...more } : {}) + marks.map((m) => ln('event_msg', { type: m })).join(''))
+      if (quiet) fs.utimesSync(f, new Date(Date.now() - quiet), new Date(Date.now() - quiet))
+      return f
+    }
+    const [me, one, two, under, over, crashed, other, theirs] = Array.from({ length: 8 }, () => crypto.randomUUID())
+    thread(me, null, ['task_started', 'task_complete'])
+    const f1 = thread(one, me, ['task_started'])
+    const f2 = thread(two, me, ['task_started', 'task_complete', 'task_started'])
+    const f3 = thread(under, two, ['task_started'])
+    thread(over, me, ['task_started', 'task_complete'])
+    thread(crashed, me, ['task_started'], { quiet: 25 * 60_000 })
+    thread(other, null, ['task_started'])
+    thread(theirs, other, ['task_started'])
+    const ids = (since) => codexThreads({ sessionId: me, cwd }, since).agents.map((x) => x.id).sort()
+    const all = ids(), before = ids(Date.now() + 1000)
+    for (const f of [f1, f2, f3]) fs.appendFileSync(f, ln('event_msg', { type: 'task_complete' }))
+    ok(JSON.stringify(all) === JSON.stringify([one, two, under].sort()) && !before.length && !ids().length, 'Codex\'s own subagents at work, and theirs: not one that\'s over, crashed, another conversation\'s or from before it was started again; none once each has said it\'s done', { all, before, after: ids() })
   }
 
   // Its turns written some way this version doesn't know: said, not an empty chat.

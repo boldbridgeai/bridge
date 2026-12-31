@@ -64,7 +64,7 @@ function notices(c, text, ts) {
 
 function take(c, text) {
   // Foreground agents end with their tool call's result (background ones get an "Async agent launched" result first).
-  for (let m; (m = RESULT.exec(text));) if (!/^Async agent launched/.test(m[2]) && !c.ends.has(m[1])) c.ends.set(m[1], 'completed')
+  for (let m; (m = RESULT.exec(text));) { if (/^Async agent launched/.test(m[2])) c.away.add(m[1]); else if (!c.ends.has(m[1])) c.ends.set(m[1], 'completed') }
   const anyNote = text.includes('<task-notification>')
   if (!anyNote && !CALLS.test(text)) return
   for (const line of text.split('\n')) {
@@ -97,7 +97,7 @@ function take(c, text) {
   }
 }
 
-const fresh = () => ({ offset: 0, carry: Buffer.alloc(0), ends: new Map(), endAt: new Map(), uses: new Map(), waiting: new Set(), notes: new Map(), events: new Map(), calls: new Map(), plain: [], tasks: new Map(), stops: new Set(), busy: null })
+const fresh = () => ({ offset: 0, carry: Buffer.alloc(0), ends: new Map(), endAt: new Map(), uses: new Map(), waiting: new Set(), notes: new Map(), events: new Map(), calls: new Map(), plain: [], tasks: new Map(), stops: new Set(), away: new Set(), busy: null })
 
 // Brings what's known of a transcript (the session's, or a subagent's) up to date. One read at a
 // time per file.
@@ -200,7 +200,7 @@ async function subagents(mainFile, { ends, endAt, waiting }, now) {
     const recent = await recentSteps(file, st.size)
     const result = status !== 'running' ? [...recent].reverse().find((s) => s.kind === 'text')?.text || null : null
     const b = await brief(file)
-    items.push({ file, item: {
+    items.push({ file, use: meta.toolUseId || null, waits: status === 'running' && waiting.has(key), item: {
       id,
       description: meta.description || 'Subagent',
       type: meta.agentType || 'agent',
@@ -215,7 +215,7 @@ async function subagents(mainFile, { ends, endAt, waiting }, now) {
     } })
     if (items.length >= MAX) break
   }
-  return items // [{ file, item }]
+  return items // [{ file, use (the call that started it), waits (on work of its own), item }]
 }
 
 // --- Shells and monitors ---------------------------------------------------------------------
@@ -254,11 +254,13 @@ export function footerOf(screen) {
   return { shells: n(/(\d+) shells?\b/), monitors: n(/(\d+) monitors?\b/), rows }
 }
 
-// Shells and monitors from one transcript (c, from scan), with what's known of each.
-async function tasksOf(c, now, by) {
+// Shells and monitors from one transcript (c, from scan), with what's known of each. open: only those
+// that nothing says have ended.
+async function tasksOf(c, now, by, open = false) {
   const out = []
   for (const t of c.tasks.values()) {
     const end = c.ends.get(t.id) || c.ends.get(t.use)
+    if (open && (end || c.stops.has(t.id))) continue
     const started = Date.parse(t.ts) || now
     const o = t.kind === 'shell' ? await outputOf(t.out) : null
     const last = Math.max(started, o?.mtimeMs || 0)
@@ -271,7 +273,7 @@ async function tasksOf(c, now, by) {
 
 // All of them: the footer counts what's running now, so the newest that many are, and older ones
 // nothing was heard from have stopped. Without a footer, ones quiet for hours have.
-function settle(all, foot, now) {
+function counted(all, foot, now) {
   all.sort((a, b) => b.started - a.started)
   for (const kind of ['shell', 'monitor']) {
     const count = kind === 'shell' ? foot.shells : foot.monitors
@@ -280,6 +282,9 @@ function settle(all, foot, now) {
     else open.forEach((x) => { if (x.status === 'running' && now - x.last > RECENT_MS) x.status = 'ended' })
   }
   return all
+}
+function settle(all, foot, now) {
+  return counted(all, foot, now)
     .filter((x) => x.status === 'running' || now - x.last < RECENT_MS)
     .slice(0, MAX)
     .map(({ t, o, c, by, status, last }) => ({
@@ -765,7 +770,59 @@ export async function listSubagents(mainFile, screen = '', kind = 'claude') {
 // Kept beside the fleet and brought up to date in the background, so the fleet never waits on the
 // logs: every few seconds while it works or has any running, on a change of state, else now and then.
 const JUST_MS = 3 * 60 * 1000
-const looks = new Map() // paneId -> { key, when, busy, v }
+const looks = new Map() // paneId -> { key, when, busy, v, on (onNow's), saw (the state it was last looked at in) }
+
+// A command that goes on until it's stopped (a server, a watcher, a log being followed), told by the
+// command or by what it has printed, where it's being served. Not one that waits for something: a
+// GitHub run being watched, a log followed up to a line.
+const LASTS = [
+  /\b(?:npm|pnpm|yarn|bun|deno|npx|bunx|make|just|task)\s+(?:(?:run|task|exec|dlx|(?:--filter|--prefix|--cwd|-F|-C)\s+\S+|-\S+)\s+)*(?:(?:[\w-]+:)*(?:dev|develop|start|serve|watch|preview|storybook)|server)(?=$|[\s;&|):])/,
+  /\b(?:vite|next|nuxt|nuxi|astro|remix|expo|wrangler|ng|gatsby|webpack|parcel|rails|hugo|jekyll|mkdocs|ollama|netlify|vercel|cargo)\s+(?:dev|develop|start|serve|server|s|watch|preview)(?=$|[\s;&|)])/,
+  /(?:^|[\s/;&|(])(?:vite(?=\s*(?:$|[;&|)]|-))|(?:nodemon|live-server|http-server|webpack-dev-server|uvicorn|gunicorn|hypercorn|redis-server|mongod|mysqld|ngrok|fswatch|watchexec)(?=$|[\s;&|)]))/,
+  /\bflask\s+(?:\S+\s+)*run\b|\bstreamlit\s+run\b|\bartisan\s+serve\b|\bmanage\.py\s+runserver\b|\bhttp\.server\b|\bphp\s+-S\b|\bjupyter[\s-](?:lab|notebook)\b/,
+  /\s--(?:watch|watchAll|serve|continuous)(?=$|[\s;&|)])|\btsc\b[^;&|]*\s-w\b|(?:^|[;&|(]\s*)watch\s/,
+  /\b(?:tail|journalctl|logs)\b[^;&|]*\s(?:-\w*[fF]|--follow)(?=$|[\s;&|)])|\badb\s+logcat\b|\blog\s+stream\b/,
+  /\bdocker(?:-|\s+)compose\b[^;&|]*\sup\b(?![^;&|]*\s(?:-d|--detach|--abort-on-container-exit)\b)|\bport-forward\b|\bcloudflared\s+tunnel\b|\bssh\b[^;&|]*\s-\w*N\b/,
+]
+const WAITS = /\bgh\s+(?:pr|run)\b|\bgrep\b[^;&|]*\s-\w*(?:q|m\s?\d)|\btimeout\s+(?:-\S+\s+)*\d/
+const SERVED = /\b(?:listening|serving|ready|available|running|started)\s+(?:\w+\s+){0,3}(?:on|at):?\s+(?:port\s+|(?:https?:\/\/)?(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]*\]|\*|::)?(?::|\s+port\s+))\d{2,5}\b|\b(?:local|network)\s*:\s+https?:\/\/\S+:\d{2,5}\b/i
+// (A monitor lasts when it's said to: one with a time limit is something being waited for.)
+export function lasts({ kind = 'shell', command = '', persistent = false }, output = []) {
+  if (kind === 'monitor') return !!persistent
+  return (!WAITS.test(command) && LASTS.some((re) => re.test(command))) || (output || []).some((l) => SERVED.test(l))
+}
+
+// What goes on now that its turn is over, for whether its work is finished (still.js): { at (ms, when
+// its own log was last written), agents: [{ id, at, waits, seen (only on its screen) }], tasks: [{ id,
+// by (the subagent whose it is), lasts }] }. Not what's from before its program was started (since, ms):
+// that ended with the one before it, and nothing says so in its log. Nor a subagent it waited for
+// itself, which can't go on once the turn is over (stopped by you, its log can stay open) unless it's
+// said to be in the background. One started by a subagent has its end in that one's log.
+const NOTHING = { at: 0, agents: [], tasks: [] }
+async function onNow({ c, subs, foot, at, since, now }) {
+  const theirs = await Promise.all(subs.map(async (s) => ({ ...s, name: s.item.id.replace(/^agent-/, ''), c: await scan(s.file).catch(() => null) })))
+  const logs = [c, ...theirs.map((s) => s.c)].filter(Boolean)
+  const over = (s, wrote) => theirs.some(({ c: x }) => [s.name, s.use].some((k) => k && x?.ends.has(k) && !(x.endAt.get(k) && wrote > x.endAt.get(k) + 5000)))
+  const agents = theirs.filter((s) => {
+    const wrote = Date.parse(s.item.updatedAt)
+    return s.item.status === 'running' && wrote >= since && (s.item.background || logs.some((x) => x.away.has(s.use))) && !over(s, wrote)
+  }).map((s) => ({ id: s.name, at: Date.parse(s.item.updatedAt), waits: s.waits }))
+  if (!subs.length) for (const [i] of foot.rows.entries()) agents.push({ id: `screen-${i}`, at: now, seen: true })
+  const open = [...(c ? await tasksOf(c, now, null, true) : []), ...(await Promise.all(theirs.map((s) => (s.c ? tasksOf(s.c, now, s.name, true) : [])))).flat()]
+  const tasks = counted(open, foot, now).filter((x) => x.status === 'running' && x.started >= since)
+    .map((x) => ({ id: x.t.id, by: x.by, lasts: lasts(x.t, x.o?.lines) }))
+  return { at, agents, tasks }
+}
+// Antigravity's: the ones with a log of their own (or drawn on its screen), not those that wait for your
+// OK, which need you. Gemini CLI's work is all in its turn.
+function agyOnNow({ items, tasks }, at, since) {
+  const late = (x) => !since || !(Date.parse(x.updatedAt) < since)
+  return {
+    at,
+    agents: items.filter((i) => i.status === 'running' && !/^(?:swarm:|sub-)/.test(i.id) && !(i.fromScreen && /background task/i.test(i.type)) && late(i)).map((i) => ({ id: i.id, at: Date.parse(i.updatedAt) || 0, ...(i.fromScreen ? { seen: true } : {}) })),
+    tasks: tasks.filter((t) => t.status === 'running' && late(t)).map((t) => ({ id: t.id, by: null, lasts: lasts(t, t.output) })),
+  }
+}
 
 const doingOf = (it) => {
   if (it.fromScreen) return null
@@ -774,19 +831,26 @@ const doingOf = (it) => {
   return (last.kind === 'tool' ? `${last.tool} ${last.hint || ''}` : last.text.split('\n')[0]).trim().slice(0, 140) || null
 }
 
-async function summaryOf(file, screen, kind = 'claude') {
+// stopped: its turn is over, so what goes on is looked at too (since: onNow's). { v, on }
+async function summaryOf(file, screen, kind = 'claude', { stopped = false, since = 0 } = {}) {
   const now = Date.now()
+  const at = stopped && file ? (await fs.promises.stat(file).catch(() => null))?.mtimeMs || 0 : 0
   let items = []
+  let on = NOTHING
   if (kind === 'agy' || kind === 'gemini') {
     const r = await listSubagents(file, screen, kind)
     items = r.items || []
+    if (stopped && kind === 'agy') on = agyOnNow(r, at, since)
   } else {
-    if (file) {
-      const c = await scan(file)
-      items = (await subagents(file, c, now)).map((s) => s.item)
-    }
-    items = withFooter(items, footerOf(await screenOf(screen))).sort(byState)
+    const c = file ? await scan(file) : null
+    const subs = c ? await subagents(file, c, now) : []
+    const foot = footerOf(await screenOf(screen))
+    if (stopped) on = await onNow({ c, subs, foot, at, since, now })
+    items = withFooter(subs.map((s) => s.item), foot).sort(byState)
   }
+  return { v: shownOf(items, now), on }
+}
+function shownOf(items, now) {
   const on = items.filter((i) => i.status === 'running' || i.status === 'waiting')
   const just = items.filter((i) => i.status !== 'running' && i.status !== 'waiting' && !i.fromScreen && now - Date.parse(i.updatedAt) < JUST_MS)
   if (!on.length && !just.length) return null
@@ -797,23 +861,54 @@ async function summaryOf(file, screen, kind = 'claude') {
   }
 }
 
-// a: an agent from the fleet. locate(a): its transcript; read(paneId): its screen. What's known
-// now (null for none), with a fresh look started when it's due.
-export function runningFor(a, { locate, read }) {
-  if (!a.caps?.subagents || (!a.sessionId && a.kind === 'claude')) { looks.delete(a.paneId); return null }
-  if (!a.sessionId && a.status !== 'working' && a.status !== 'blocked') { looks.delete(a.paneId); return null }
-  const key = `${a.kind}|${a.sessionId || ''}|${a.status}`
+const stoppedNow = (a) => a.status === 'done' || a.status === 'idle'
+const stateKey = (a) => `${a.kind}|${a.sessionId || ''}|${stoppedNow(a) ? 'stopped' : a.status}|${a.seq ?? ''}`
+
+// a: an agent from the fleet. locate(a): its transcript; read(paneId): its screen; since(a): when its
+// program was started (ms); keen(a): its finish waits for what goes on, so it's looked at as often as one
+// at work; threads(a, since): Codex's own subagents, once it has stopped (onNow's; none are listed for it).
+// What's known now (null for none), with a fresh look started when it's due.
+export function runningFor(a, { locate, read, threads = null, since = () => 0, keen = () => false }) {
+  const codex = a.kind === 'codex'
+  const known = codex ? threads && a.sessionId && stoppedNow(a) : a.caps?.subagents && (a.sessionId || (a.kind !== 'claude' && (a.status === 'working' || a.status === 'blocked')))
+  if (!known) { looks.delete(a.paneId); return null }
+  const key = stateKey(a)
   let s = looks.get(a.paneId)
-  if (!s) looks.set(a.paneId, (s = { key: null, when: 0, busy: false, v: null }))
-  const due = s.key !== key || Date.now() - s.when > (a.status === 'working' || a.status === 'blocked' || s.v ? 3000 : 30000)
+  if (!s) looks.set(a.paneId, (s = { key: null, when: 0, busy: null, v: null, on: null, saw: null }))
+  const due = s.key !== key || Date.now() - s.when > (a.status === 'working' || a.status === 'blocked' || s.v || keen(a) ? 3000 : 30000)
   if (due && !s.busy) {
-    s.busy = true
     s.key = key
-    ;(async () => { s.v = await summaryOf(a.sessionId ? locate(a) : null, () => read(a.paneId).catch(() => ''), a.kind) })()
-      .catch(() => { /* its logs aren't readable now: as it was */ })
-      .finally(() => { s.busy = false; s.when = Date.now() })
+    s.busy = (async () => {
+      if (codex) { s.on = threads(a, since(a)); return }
+      const r = await summaryOf(a.sessionId ? locate(a) : null, () => read(a.paneId).catch(() => ''), a.kind, { stopped: stoppedNow(a), since: since(a) })
+      s.v = r.v
+      s.on = r.on
+    })()
+      .catch(() => { s.on = null /* its logs aren't readable now: shown as it was */ })
+      .finally(() => { s.busy = null; s.when = Date.now(); s.saw = key })
   }
   return s.v
+}
+// What goes on now that its turn is over (onNow), or null for an agent that can't say. looked: false until
+// it has been looked at since it stopped (it can have started something as its turn ended).
+export function onFor(a) {
+  const s = looks.get(a.paneId)
+  const looked = s?.saw === stateKey(a)
+  return s ? { ...((looked && s.on) || NOTHING), looked } : null
+}
+// Those that have just stopped, looked at before anything is said of them: a few milliseconds, and never
+// more than `ms` (a very long log being read for the first time goes on meanwhile). opts: runningFor's.
+export async function lookedAt(agents, opts, ms = 300) {
+  const until = Date.now() + ms
+  const left = () => agents.filter((a) => { const s = stoppedNow(a) && looks.get(a.paneId); return s && s.busy && s.saw !== stateKey(a) && s.slow !== stateKey(a) })
+  for (let list; (list = left()).length;) {
+    const wait = until - Date.now()
+    if (wait <= 0) { for (const a of list) looks.get(a.paneId).slow = stateKey(a); return }
+    let tm
+    await Promise.race([Promise.all(list.map((a) => looks.get(a.paneId).busy)), new Promise((r) => { tm = setTimeout(r, wait) })])
+    clearTimeout(tm)
+    for (const a of list) runningFor(a, opts) // (the one just over can have been from before it stopped)
+  }
 }
 // Agents that are gone: forget them.
 export function forgetExcept(paneIds) { for (const k of looks.keys()) if (!paneIds.has(k)) looks.delete(k) }

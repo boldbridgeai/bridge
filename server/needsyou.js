@@ -84,6 +84,8 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   }
   const hit = detectLimitOrOffline(said)
   if (hit) return { ...head, type: 'failed', limit: hit.kind === 'limit', ...(hit.kind === 'offline' ? { offline: true } : {}), text: said }
+  // (Its turn is over, but not what it started: not finished yet, still.js.)
+  if (a.still) return null
   return { ...head, type: 'review', text: said || null, pr: a.cloud?.prUrl || null }
 }
 

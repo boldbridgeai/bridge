@@ -11,6 +11,7 @@ import PermissionFix from '../PermissionFix.jsx'
 import { agentName } from '../Rail.jsx'
 import { t } from '../../i18n/index.js'
 import { sentTo } from '../../sendbox.js'
+import { standing } from '../../../shared/standing.js'
 import { where as placeIn } from '../settings/search.js'
 import './dictations.css'
 
@@ -243,7 +244,7 @@ function Row({ r, open, onToggle, onDelete, onChanged, paste, onMsg }) {
                 <div className="dc-menu" role="menu">
                   {agents.map((a) => (
                     <button key={a.paneId} type="button" role="menuitem" data-pane={a.paneId} onClick={() => send(a)}>
-                      {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={a.status} size={7} />} <span>{agentName(a)}</span>
+                      {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={standing(a)} size={7} />} <span>{agentName(a)}</span>
                     </button>
                   ))}
                   {!agents.length && <p className="muted small">{t('No agents yet.')}</p>}
