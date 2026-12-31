@@ -21,6 +21,7 @@ targets:
       - path: BridgeAI
       - path: Shared
       - path: Sharing
+      - path: Push
       - path: ../../relay/web
         type: folder
         buildPhase: resources
@@ -99,12 +100,18 @@ targets:
       properties:
         com.apple.developer.associated-domains:
           - applinks:*.boldbridge.app
+        # Notifications while the app is closed (BridgeAI/PushCenter.swift, Notify/): the App ID needs the
+        # Push Notifications capability, which Xcode adds when it signs. development is for a build run from
+        # Xcode; an upload to the App Store is signed with production in its place.
+        aps-environment: development
         com.apple.security.application-groups:
           - group.dev.bridge-ai.phone
     dependencies:
       - target: Widgets
         embed: true
       - target: Share
+        embed: true
+      - target: Notify
         embed: true
   # The lock screen card and the Dynamic Island (Live Activities).
   Widgets:
@@ -145,6 +152,31 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.bridge-ai.phone.share
         PRODUCT_NAME: Share
         INFOPLIST_FILE: Share/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  # Opens a notification from your computer before it shows (Notify/NotificationService.swift), with the
+  # key the app keeps for it in the App Group's Keychain (Push/PushKeys.swift).
+  Notify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Notify
+      - path: Push
+        excludes: [ComputerLink.swift]
+    entitlements:
+      path: Notify/Notify.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.bridge-ai.phone
+    settings:
+      base:
+        DEVELOPMENT_TEAM: K6QK66LQDM
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: dev.bridge-ai.phone.notify
+        PRODUCT_NAME: Notify
+        INFOPLIST_FILE: Notify/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES

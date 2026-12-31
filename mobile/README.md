@@ -215,7 +215,7 @@ goes after a day.
 - Android: while any agents are working or waiting on you, an ongoing notification from a foreground
   service (`AgentsService.kt`) shows them, with the ones that finished meanwhile; tapping it opens the
   one that needs you. When all are done it says so for 15 minutes, then goes. An agent that starts
-  waiting on you also gets its own alert. The service keeps the app running while the phone is locked,
+  waiting on you also gets its own alert (the computer's notification instead, when those are on). The service keeps the app running while the phone is locked,
   and the page keeps its link to your computer open (`PageView`), so the notification stays current.
 - iPhone: nothing for now. iOS stops the app within seconds of it being left, so its card (a Live
   Activity: `Widgets/`, `Shared/`) could only say how things were then, and a Mac paired with the
@@ -223,16 +223,51 @@ goes after a day.
   down one an earlier version left, and the app takes any down as it opens and as it's left. Keeping it
   current with the phone locked needs Apple's push service: how that would work, and what the card
   shows, is in [LOCK-SCREEN-CARD.md](LOCK-SCREEN-CARD.md).
-- The iPhone app gets no notifications while it's closed. The Home Screen app does (Safari, Share ›
-  Add to Home Screen): "Release notes needs you" with its question, through the computer's Web Push.
+
+## Notifications while the app is closed
+
+"Release notes needs you", with its question and its buttons, turned on in Settings › Notifications in
+the app. The computer decides and seals each one (`server/notify.js`, `server/push.js`), Bridge AI's
+notification service passes it to Apple or Google ([push/README.md](../push/README.md), with what the
+page and the app say to each other), and the phone opens it.
+
+- iPhone: Apple hands it to the app's notification extension (`ios/Notify`), which opens it with the key
+  made for that computer (`ios/Push/PushOpen.swift`; keys in the Keychain, shared by the two through an
+  App Group) and writes what's shown. It has neither the pairings nor the network. A button wakes the
+  app, which sends its token to the computer by itself, over the encrypted link
+  (`ios/Push/ComputerLink.swift`), and says "Answered: Yes", or opens at the agent. One that lets
+  something happen needs the phone unlocked.
+- Android: Google wakes the app with sealed bytes (`BridgeMessages.kt`), which it opens with the key made
+  for that computer (`PushOpen.kt`; keys in `Push.kt`, sealed with a Keystore key, out of backups). A tap or
+  a button opens the app on that computer, and the page gives the answer over the encrypted link. Words sent
+  beside the sealed ones are never shown, and nothing is shown for what no key opens.
+- On Android an agent that needs you alerts once: with these on, the computer's notification takes the place
+  of the app's own alert. The ongoing one stays.
+- The Android build needs a Firebase project's four public values, as gradle properties or environment
+  variables: `BRIDGE_FIREBASE_PROJECT_ID`, `BRIDGE_FIREBASE_APP_ID`, `BRIDGE_FIREBASE_API_KEY` and
+  `BRIDGE_FIREBASE_SENDER_ID` (CI: the repo's variables). Without them, or without Google Play services on
+  the phone, the app says why it can't. There's no `google-services.json`.
+- An Apple Watch paired with the iPhone shows them, with their buttons, when the iPhone is locked: that's
+  watchOS's own doing.
+- `npm test -- ios-push android-push app-push push-service` checks them: the iPhone's own code run on a Mac,
+  Android's files, the page in a browser, and the service with stand-ins for Apple and Google.
+  `./gradlew testDebugUnitTest` opens the sealed messages with Android's code.
+- In the Simulator, Apple's servers aren't reached for an unsigned app. A debug build launched with
+  `-push <address>` makes its addresses with a notification service run on the Mac, and
+  `xcrun simctl push booted dev.bridge-ai.phone <file>.json` delivers what that service would have sent, but
+  the Simulator never hands a made-up push to the extension, so it shows unopened. Launched with
+  `-note <file>`, a debug build shows the sealed bytes in that file as the extension would, eight seconds on.
+  On an Android emulator a debug build shows one with no Firebase, once a computer is paired:
+  `adb shell am broadcast -n dev.bridgeai.phone/.NoteNow --es priv … --es pub … --es auth … --es sealed …`,
+  with values from `test/fixtures/push-vectors.json`.
 
 ## Building
 
 - iPhone: needs Xcode (26 or later: the App Store takes nothing older) and XcodeGen
   (`brew install xcodegen`). `npm run mobile:ios` makes the Xcode project and opens it, signed by the
-  project's team (`DEVELOPMENT_TEAM` in `ios/project.yml`, both targets). To run it on your phone with
-  an account of your own, choose your team under Signing & Capabilities for both targets (BridgeAI and
-  Widgets), and a bundle ID of your own; the project is made again each time, so they're chosen again
+  project's team (`DEVELOPMENT_TEAM` in `ios/project.yml`, every target). To run it on your phone with
+  an account of your own, choose your team under Signing & Capabilities for each target (BridgeAI,
+  Widgets, Share and Notify), and a bundle ID of your own; the project is made again each time, so they're chosen again
   too. For the Simulator with no signing, from `mobile/ios`:
   `xcodegen generate && xcodebuild -project BridgeAI.xcodeproj -scheme BridgeAI -sdk iphonesimulator
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`. CI builds it that
@@ -277,9 +312,7 @@ None of this is in release builds: on iPhone it's behind `#if DEBUG`; on Android
 `app/src/debug` (`TestHosts.kt`, `CloudCheckNow.kt`), and release builds get the
 `app/src/release` `TestHosts.kt`, which allows nothing.
 
-Notifications from your computer aren't in the apps yet: they need Apple's and Google's push
-services. The relay's page added to the Home Screen has them today. Android's Cloud agents
-notifications are made on the phone.
+Android's Cloud agents notifications are made on the phone.
 
 ## The Android APK
 
