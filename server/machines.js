@@ -565,12 +565,20 @@ let seenTimer = null
 const keep = (id, s) => {
   if (s) kept.set(id, s)
   else kept.delete(id)
-  clearTimeout(seenTimer)
-  seenTimer = setTimeout(() => {
-    try { ensureDir(path.dirname(SEEN)); writeFileAtomic(SEEN, JSON.stringify(Object.fromEntries([...kept].filter(([k]) => byId(k))))) } catch { /* next time */ }
-  }, 2000)
+  // (Two seconds from the first word not written yet, not from the last: computers with a lot going on say
+  // something more often than that, and it would never be written.)
+  if (seenTimer) return
+  seenTimer = setTimeout(writeSeen, 2000)
   seenTimer.unref?.()
 }
+function writeSeen() {
+  clearTimeout(seenTimer)
+  seenTimer = null
+  try { ensureDir(path.dirname(SEEN)); writeFileAtomic(SEEN, JSON.stringify(Object.fromEntries([...kept].filter(([k]) => byId(k))))) } catch { /* next time */ }
+}
+// Quit with something not written yet: written now, or a computer that's offline would have nothing to show
+// when this one opens again.
+process.on('exit', () => { if (seenTimer) writeSeen() })
 // The computers that keep one of this computer's devices out as it comes through here (forDevice),
 // as each last said in its summary: those it keeps out (keepOut), or, with a guardrail set there,
 // the only ones it lets in (letIn), so one it hasn't let in yet sees nothing of it either. What this
