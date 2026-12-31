@@ -400,7 +400,7 @@ try {
   const heat = p.locator('.mi-heat')
   ok((await heat.locator('rect.mi-cell').count()) === 7 * 10 && (await heat.locator('rect.mi-cell:not(.l0)').count()) === ins.heat.length, 'when you meet: a square for each weekday and hour from 8 to 6, the hours with meetings shaded', [await heat.locator('rect.mi-cell').count(), ins.heat.length])
   await heat.locator('rect.mi-cell:not(.l0)').first().hover()
-  ok(/^\w+ · \d+ (AM|PM)–\d+ (AM|PM)\s+\d+ (min|h).* in \d+ meetings?$/.test((await heat.locator('.tooltip').innerText().catch(() => '')).trim()), 'and pointing at one, the hour, the time and how many meetings', await heat.locator('.tooltip').innerText().catch(() => ''))
+  ok(/^\w+ · \d+ (AM|PM)–\d+ (AM|PM)\s+[\d.]+ (min|h).* in \d+ meetings?$/.test((await heat.locator('.tooltip').innerText().catch(() => '')).trim()), 'and pointing at one, the hour, the time and how many meetings', await heat.locator('.tooltip').innerText().catch(() => ''))
   // More, closed to start with.
   ok(!(await p.locator('.mi [data-section="weekdays"], .mi [data-section="signals"], .mi .mi-lede').count()), 'the rest is in More, closed to start with')
   await p.locator('.mi .in-more-btn').click()
