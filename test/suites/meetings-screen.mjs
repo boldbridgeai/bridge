@@ -637,12 +637,15 @@ try {
 
     // The card's click that no window answers (the window recording gone): said there and logged.
     await q.close()
+    // (What the page saw of the press, for when it's missed: twice on GitHub's Linux it did nothing.)
+    await card.evaluate(() => { window.__pressed = []; document.addEventListener('click', (e) => window.__pressed.push([Math.round(performance.now()), e.target.closest?.('button')?.className || e.target.nodeName, e.target.isConnected]), true) })
     await card.hover('.float-card .fc-head')
     // (WebKit: the card moves a little as it settles with the window gone; the click is what's tested.)
     // (Moved out from under the pointer, it closes to its bar: pointed at again, as above.)
-    // (Looked for and clicked in one go: it can close again between the two.)
-    await until(async () => { if (!(await chip.isVisible())) await card.hover('.float-card .fc-head').catch(() => {}); return chip.evaluateAll((els) => { els[0]?.click(); return els.length > 0 }) }, 20000)
-    ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Capture there\.$/.test(await cardErr.innerText().catch(() => '')), 12000)), 'a Capture on the card that no window answers: said on the card, not nothing', await cardErr.innerText().catch(() => ''))
+    // (Looked for and clicked in one go, in the page: it can close again between the two, and evaluateAll
+    // is two.)
+    await until(async () => { if (!(await chip.isVisible())) await card.hover('.float-card .fc-head').catch(() => {}); return card.evaluate(() => { const el = document.querySelector('.fc-modes .fc-capture'); el?.click(); return !!el }) }, 20000)
+    ok(!!(await until(async () => /^The window recording this meeting didn't answer\. Open the meeting and click Capture there\.$/.test(await cardErr.innerText().catch(() => '')), 12000)), 'a Capture on the card that no window answers: said on the card, not nothing', await card.evaluate(() => ({ said: document.querySelector('.float-card > .error-text')?.innerText || '', pressed: window.__pressed, now: Math.round(performance.now()), page: document.visibilityState, card: document.querySelector('.float-card')?.className, modes: document.querySelector('.fc-modes')?.outerHTML.replace(/<svg[^]*?<\/svg>/g, '').slice(0, 500) })).catch((e) => e.message))
     ok(!!(await logged(/^Capture for meeting [\w-]+ from the floating card: no answer from the window recording the meeting after [\d.]+ s; said "The window recording this meeting didn't answer\./)), 'and in the log', lines().slice(-3))
     await api(`/meetings/${R.id}/stop`, {})
     await until(async () => (await api(`/meetings/${R.id}`)).status !== 'recording', 10000)

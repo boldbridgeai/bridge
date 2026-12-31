@@ -728,12 +728,16 @@ function busy() {
   if (process.stdin.isTTY) process.stdin.setRawMode(true)
   process.stdout.write('\x1b[?2004h')
   let pasting = false
+  // (A long paste's end can come in two reads: the part of its mark that's here waits for the rest.)
+  let carry = ''
+  const endCut = (t) => { for (let i = Math.max(0, t.length - 5); i < t.length; i++) if ('\x1b[201~'.startsWith(t.slice(i))) return i; return t.length }
   process.stdin.on('data', (d) => {
-    let s = String(d)
+    let s = carry + String(d)
+    carry = ''
     while (s.length) {
       if (pasting) {
         const end = s.indexOf('\x1b[201~')
-        if (end < 0) { box += s; s = '' } else { box += s.slice(0, end); s = s.slice(end + 6); pasting = false }
+        if (end < 0) { const cut = endCut(s); box += s.slice(0, cut); carry = s.slice(cut); s = '' } else { box += s.slice(0, end); s = s.slice(end + 6); pasting = false }
       } else if (s.startsWith('\x1b[200~')) { pasting = true; s = s.slice(6) }
       else if (s.startsWith('\x1b\r')) { box += '\n'; s = s.slice(2) }
       else if (s.startsWith('\x1b[') || s.startsWith('\x1bO')) { const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s); s = s.slice(k ? k[0].length : 2) } // arrows and the like
