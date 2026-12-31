@@ -12189,7 +12189,7 @@ app.post('/api/bots/:id/memory/settle', botsGuard, wrapBot(async (req) => {
     if (!x?.doubt?.every((p) => asked.includes(p))) continue
     try {
       const r = act === 'keep' ? void desk.memory.keep(b.id, id, from) : withUndo(await dropBotMemory(b, id, from))
-      if (r?.kept) kept.push(r)
+      if (r?.kept) kept.unshift(r) // (the last one first: put back in this order, each is where it was)
       done.push(id)
     } catch (e) { failed.push({ id, error: e.message }) }
   }
