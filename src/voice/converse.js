@@ -44,7 +44,7 @@ import { keepSaid, needSetup, liveOk, screenNow, micId } from '../dictation/cont
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink, notThere } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, handAfter, goesWith, SAME_MS, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, handAfter, goesWith, SAME_MS, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, justNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -440,7 +440,7 @@ export function converse(o) {
     // "Stop" while it's speaking: it stops, and that's all.
     const cut = me.over && voice.busy()
     // (A stop to what's only about to go to the Chief of Staff: it doesn't.)
-    const never = due && (no === 'only' || saysStop(words) || onlyNo(words)) ? due : null
+    const never = due && (no === 'only' || justNo(words)) ? due : null
     if (never) { due = null; talked.pop(); toQuick = Math.min(toQuick, talked.length) }
     if (never || no === 'only' || (cut && saysStop(words))) {
       cutOff()

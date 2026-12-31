@@ -119,7 +119,7 @@ export const saysStop = (s) => says(STOP, s)
 
 // Whether what's said a moment after something for the Chief of Staff goes on from it. Not a stop, nor a whole question
 // of its own, after something to do or something it has already (gone): that has an answer of its own, sooner.
-export const goesWith = (first, then, gone = false) => !saysStop(then) && !onlyNo(then)
+export const goesWith = (first, then, gone = false) => !justNo(then)
   && !(howDone(first) !== 'more' && (gone || saysDo(first)) && howDone(then) === 'done' && !saysReply(then) && !saysNod(then))
 
 // While something is about to be sent, anything that sounds like a no stops it, wherever it is in what's said:
@@ -166,3 +166,5 @@ export function onlyNo(s, to = '') {
   const names = new Set(plain(to).split(' '))
   return NO_IN.test(w) ? w.replace(/ /g, '').length <= 12 : w.split(' ').every((x, i, all) => isNo(x, i, all) || WITH_NO.has(x) || names.has(x))
 }
+// Nothing but a no, with one in it ("thanks" and "okay" only go with one).
+export const justNo = (s) => saysNo(s) && onlyNo(s)

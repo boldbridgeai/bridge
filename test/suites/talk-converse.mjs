@@ -43,7 +43,8 @@ await part('words', async () => {
   ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'He said yes to the offer', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
   // Something for the Chief of Staff, and going on from it.
   ok(W.handAfter('Restart the web agent.') > W.quietAfter('Restart the web agent.') + 300 && W.handAfter("What's blocked?") === W.quietAfter("What's blocked?"), 'what may only be the first half waits a moment more before the Chief of Staff has it; a whole question doesn\'t')
-  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?']]
+  const on = [['Restart the web agent.', 'And clear its cache first.'], ['Restart the web agent.', 'Clear its cache first.'], ['The refund test keeps failing.', 'What went wrong?'], ['Tell the payments agent to', 'run the tests?'], ['Restart the web agent.', 'Okay?'], ['Restart the web agent.', 'Please.']]
+  ok(['No.', 'Stop.', 'No, wait.', 'Never mind.'].every(W.justNo) && !['Okay.', 'Thanks.', 'Please.', 'No, the billing agent'].some(W.justNo), 'a no by itself has a no in it: "thanks", "okay" and "please" stop nothing')
   const not = [['Restart the web agent.', 'What\'s blocked?'], ['Restart the web agent.', 'Stop.'], ['Restart the web agent.', 'No.']]
   ok(on.every((x) => W.goesWith(...x)) && !not.some((x) => W.goesWith(...x)) && !W.goesWith('The refund test keeps failing.', "What's blocked?", true), 'what\'s said just after goes on from it; a stop doesn\'t, nor a whole question after something to do', [on.filter((x) => !W.goesWith(...x)), not.filter((x) => W.goesWith(...x))])
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
@@ -94,7 +95,7 @@ await part('hearing', async () => {
     return null
   }
   const room = noise(1, 0.001)
-  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1)]
+  const soft = [room, voice(1.2, 0.0035), noise(0.15, 0.001), voice(1, 0.02)]
   const f1 = from(soft)
   ok(f1 != null && f1 >= 0.4 && f1 <= 1, 'the first words said softly: kept from the first of them, not from where they got louder', f1)
   const f2 = from([room, noise(0.02, 0.6), noise(2, 0.001), voice(1)])
@@ -821,7 +822,7 @@ try {
     c0 = chiefGot().length
     await T.say('stop the refund test [1150] on the staging database')
     await until(() => chiefGot()[c0], 9000, 50); await sleep(1200)
-    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', told(c0))
+    ok(told(c0).join('|') === 'Stop the refund test on the staging database.', 'a second half that by itself is heard as a "yeah": it\'s there, in its own words', [told(c0), (await T.p.evaluate(() => window.__talk.asked)).slice(-6)])
     await T.hush(await T.now()); await sleep(1500)
     c0 = chiefGot().length
     await T.say('have a look at the logs and [1400] tell me what went wrong')
@@ -863,7 +864,7 @@ try {
     // "Thanks": it goes, and the conversation ends.
     c0 = chiefGot().length
     await T.say('restart the docs agent [1080] thanks')
-    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', told(c0))
+    ok(!!(await until(async () => await T.p.evaluate(() => window.__talk.micsOn()) === 0, 7000, 50)) && !!(await until(() => chiefGot().length > c0, 5000, 50)) && told(c0).join('|') === 'Restart the docs agent.', '"thanks" just after: it goes, and the conversation ends', [told(c0), T.voice.asked.slice(-3)])
     // End, pressed.
     c0 = await go()
     const x = await T.say('restart the billing agent')
