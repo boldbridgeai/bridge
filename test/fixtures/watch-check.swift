@@ -23,7 +23,7 @@ struct Check {
             case "follow":
                 var f = Following(started: m["started"] as? Bool ?? false)
                 var now = Date()
-                out = ["said": (m["looks"] as! [[String: Any]]).map { l -> [String] in now += l["after"] as? Double ?? 1; return f.look(told(l), now: now) }, "done": f.done, "answer": f.answer, "problem": f.problem ?? NSNull(), "doing": f.doing ?? NSNull()] as [String: Any]
+                out = ["said": (m["looks"] as! [[String: Any]]).map { l -> [String] in now += l["after"] as? Double ?? 1; return f.look(told(l), now: now) }, "done": f.done, "over": f.over, "answer": f.answer, "problem": f.problem ?? NSNull(), "doing": f.doing ?? NSNull()] as [String: Any]
             case "pack":
                 let d = Wrist.pack(told(m["told"] as! [String: Any]))
                 let t = try! JSONDecoder().decode(WristTold.self, from: d)

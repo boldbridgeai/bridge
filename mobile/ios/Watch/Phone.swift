@@ -22,14 +22,18 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
         let d: Data = try await withCheckedThrowingContinuation { c in
             let once = Once(c)
             WCSession.default.sendMessageData(Wrist.pack(ask, sound), replyHandler: { once.end(.success($0)) }, errorHandler: { once.end(.failure(($0 as? WCError)?.code == .notReachable ? Away() : Quiet())) })
-            // (An iPhone that goes away in the middle of it: nothing is said of that for minutes.)
+            // (An iPhone that goes away in the middle of it: nothing is said of that for minutes, so it's asked
+            // now and then whether it's there.)
             Task {
-                var waited = 0.0, away = 0.0
+                var waited = 0.0, away = 0.0, heard = 0.0
+                var there: There?
                 while !once.over {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                     waited += 0.5
                     away = WCSession.default.isReachable ? 0 : away + 0.5
-                    if waited >= Wrist.patience(ask.what) || away >= Wrist.gone { once.end(.failure(Quiet())) }
+                    if there?.said == true { (there, heard) = (nil, waited) }
+                    if there == nil, waited - heard >= Wrist.asks { there = There(at: waited) }
+                    if waited >= Wrist.patience(ask.what) || away >= Wrist.gone || there.map({ waited - $0.at >= Wrist.wakes }) == true { once.end(.failure(Quiet())) }
                 }
             }
         }
@@ -38,6 +42,18 @@ final class Phone: NSObject, WCSessionDelegate, @unchecked Sendable { // (ready:
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         DispatchQueue.main.async { let all = self.ready; self.ready = []; for c in all { c.resume() } }
+    }
+}
+
+// Whether the iPhone is there, asked once.
+private final class There: @unchecked Sendable {
+    let at: Double
+    private let lock = NSLock()
+    private var yes = false
+    var said: Bool { lock.withLock { yes } }
+    init(at: Double) {
+        self.at = at
+        WCSession.default.sendMessageData(Wrist.pack(WristAsk(what: .there)), replyHandler: { _ in self.lock.withLock { self.yes = true } }, errorHandler: { _ in })
     }
 }
 

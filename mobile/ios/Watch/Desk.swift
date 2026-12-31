@@ -137,7 +137,8 @@ final class Desk: ObservableObject {
                 if let e = t.error { throw Said(e) }
                 missed = 0
             } catch is CancellationError { throw CancellationError() } catch {
-                missed += 1
+                if f.done, sends.isEmpty { return } // (Its answer is here: there's nothing to say went wrong.)
+                missed += error is Phone.Quiet ? 3 : 1 // (it was waited for a while already)
                 if missed > 5 { throw error }
                 try await Task.sleep(nanoseconds: 1_500_000_000)
                 continue
@@ -148,9 +149,9 @@ final class Desk: ObservableObject {
             if f.done, stage == .answering {
                 if let p = f.problem { if f.answer.isEmpty { stage = .failed(p) } else { note = p; stage = .answered } } else { stage = .answered; WKInterfaceDevice.current().play(.success) }
             }
-            // (After its answer, for as long as something waits to be sent.)
-            if f.done, sends.isEmpty { return }
-            try await Task.sleep(nanoseconds: sends.contains { !$0.waits } ? 700_000_000 : 1_000_000_000)
+            // (After its answer, for as long as something waits to be sent, and a minute in case something will.)
+            if f.over, sends.isEmpty { return }
+            try await Task.sleep(nanoseconds: sends.contains { !$0.waits } ? 700_000_000 : f.done && sends.isEmpty ? 2_000_000_000 : 1_000_000_000)
         }
     }
     private struct Said: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }

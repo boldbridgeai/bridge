@@ -41,7 +41,7 @@ ok(/n\.qid != qid/.test(page) && /if !a\.no, !\(await wearer/.test(its) && /what
 // send was stopped, or done, that it hasn't heard so of.
 const phone = code(IOS, 'Watch', 'Phone.swift'), words = code(IOS, 'Wrist', 'WristWords.swift')
 const waits = Object.fromEntries([...words.slice(words.indexOf('func patience')).matchAll(/case ([\w., ]+): return (\d+)/g)].flatMap((m) => m[1].split(',').map((k) => [k.trim().slice(1), +m[2]])))
-ok(/waited >= Wrist\.patience\(ask\.what\) \|\| away >= Wrist\.gone/.test(phone) && waits.hear > 60 && waits.talk > 30 && ['look', 'how', 'send', 'answer'].every((k) => waits[k] > 20 && waits[k] <= 40), 'an iPhone that goes quiet is given a little longer than it gives the computer, then it says so', waits)
+ok(/waited >= Wrist\.patience\(ask\.what\) \|\| away >= Wrist\.gone \|\| there\.map\(\{ waited - \$0\.at >= Wrist\.wakes \}\) == true/.test(phone) && waits.hear > 60 && waits.talk > 30 && ['look', 'how', 'send', 'answer'].every((k) => waits[k] > 20 && waits[k] <= 40), 'an iPhone that goes quiet is given a little longer than it gives the computer, then it says so', waits)
 ok(!/try\? await Phone\.shared\.ask/.test(its) && /catch \{\s*if pressed \{ note = "It may /.test(its) && /if let e = t\.error \{[^\n]*return \}[\s\S]{0,120}if what == "stop" \{ note = "Stopped\./.test(its), 'Stop says nothing was sent only when the computer says so')
 ok(!/speechRecognizer|SFSpeech|DictationTranscriber|presentTextInput/i.test(watch), 'what you say is never turned into words by the watch or a cloud: only on your computer')
 
@@ -81,6 +81,9 @@ try {
     { status: 'working', found: true, answer: 'Two agents are working. Payments is', say: ['Two agents are working.'] }, { status: 'idle', found: true, answer: 'Two agents are working. Payments is done.', say: ['Two agents are working.', 'Payments is done.'] },
     { status: 'idle', found: true, answer: 'Two agents are working. Payments is done.', say: ['Two agents are working.', 'Payments is done.'], left: false }] })
   ok(JSON.stringify(f.said) === '[[],["Two agents are working."],[],["Payments is done."],[]]' && f.done && !f.problem, 'each finished sentence is said once, as it\'s written, and it\'s over once it has stopped working', f)
+  const end = { status: 'idle', found: true, answer: 'Done.', say: ['Done.'] }
+  const [soon, later] = [await tell({ do: 'follow', looks: [end, end, { ...end, after: 40 }] }), await tell({ do: 'follow', looks: [end, end, { ...end, after: 70 }] })]
+  ok(soon.done && !soon.over && later.over, 'and it looks a minute longer, for what the Chief of Staff hands out just after its answer', { soon, later })
   const long = Array.from({ length: 12 }, (_, i) => `${'This is a long sentence about the release '.repeat(2)}${i}.`)
   const l = await tell({ do: 'follow', looks: [{ status: 'idle', found: true, answer: long.join(' '), say: long }, { status: 'idle', found: true, answer: long.join(' '), say: long }] })
   ok(l.said.flat().at(-1) === 'There\'s more on your watch.' && l.said.flat().join('').length < 800 && l.answer.length > 1000, 'a long one is cut off aloud, not on the screen', l.said.flat().length)
@@ -192,6 +195,8 @@ try {
 
   phone.close?.()
   await kit.stop(); kit = null
+  const began = Date.now(), there = await ask({ what: 'there' }), took = Date.now() - began
+  ok(JSON.stringify(there) === '{}' && took < 1000, 'asked whether it\'s there, the iPhone says so at once, with nothing else, though the computer is off', { there, took })
   const off = await ask({ what: 'look' })
   ok(off.code === 'offline' && /^Studio is offline/.test(off.error), 'with the computer off, it says which and why', off)
 } finally {

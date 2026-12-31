@@ -33,6 +33,7 @@ final class WristDesk {
         }
         do {
             switch ask.what {
+            case .there: return WristTold()
             case .look:
                 let needs = try await at("GET", "/api/needs-you")
                 let map = try await at("GET", "/api/agent-map")

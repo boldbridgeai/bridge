@@ -11,6 +11,7 @@ struct WristAsk: Codable, Equatable {
         case how // how its answer's going (turn)
         case send // what it's about to send: Stop, Send now, or that you heard it (id, act)
         case answer // one of the answers to what needs you (id, qid, n)
+        case there // nothing: only that the iPhone answers, while it's busy with one of the others
     }
     var what: What
     var relay: String? // which computer; none: the one the iPhone showed last
@@ -73,9 +74,13 @@ enum Wrist {
         case .talk: return 60
         case .look, .answer: return 40
         case .how, .send: return 32
+        case .there: return wakes
         }
     }
     static let gone = 4.0 // ...and how long once it's out of reach, as it can be for a moment
+    // watchOS can go on saying it's in reach when it isn't: with no answer yet, it's asked this often whether
+    // it's there, and given this long to say so, as iOS may have to open the app first.
+    static let asks = 4.0, wakes = 8.0
 
     static func pack(_ ask: WristAsk, _ sound: Data? = nil) -> Data {
         var d = (try? JSONEncoder().encode(ask)) ?? Data()
@@ -127,7 +132,9 @@ struct Following {
     private(set) var answer = ""
     private(set) var doing: String?
     private(set) var done = false
+    private(set) var over = false // nothing more to look for: a minute after its answer, as it can hand out work just after it
     private(set) var problem: String?
+    private var ended: Date?
     private var said = 0
     private var letters = 0
     private var hushed = false
@@ -139,7 +146,8 @@ struct Following {
 
     // → the sentences to say now.
     mutating func look(_ t: WristTold, now: Date = Date()) -> [String] {
-        guard !done else { return [] }
+        guard !done else { over = problem != nil || now.timeIntervalSince(ended ?? now) > 60; return [] }
+        defer { if done { ended = now } }
         let working = t.status == "working"
         let texts = t.answer ?? ""
         if t.found != true || texts.isEmpty {
