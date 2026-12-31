@@ -853,7 +853,6 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setManualH(h)
   }
   const onGripUp = () => { grip.current = null }
-  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t) }, [note])
 
   // Dictation: what's said goes in this box at its cursor; a file said as "at payments dot ts" becomes
   // a mention of the one file of that name in the agent's folder.
@@ -1162,6 +1161,10 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   }
   const atItems = (view?.rows || []).map((it) => { const away = awayOf(it); return away ? { ...it, away } : it })
   const listEmpty = view?.empty || null
+  // A note goes by itself after a few seconds, but not from under a list that's open: the list stands on
+  // it, so it came down a line as a row was about to be pressed (the press did nothing, or was another row's).
+  const listOpen = slashItems.length > 0 || (!!view && !!(atItems.length || view.jumps.length || view.below.length || mentionScopes.length || listEmpty))
+  useEffect(() => { if (!note || listOpen) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t) }, [note, listOpen])
   // The row chosen, by its key in the list as it was laid out: the first in a new one, and the same
   // one when rows come after it.
   const [chosen, setChosen] = useState(null) // { id, key }
