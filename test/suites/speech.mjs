@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startSpeechModels, checks, until, sleep, OUT, TEST, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, sleep, asPerson, OUT, TEST, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('speech')
 const NO_MAC_SPEECH = path.join(OUT, 'no-such-bridgespeech') // so the Mac's own speech never stands in here
@@ -294,6 +294,21 @@ try {
   r = await post(kit, wav(1))
   log = sherpaLog(kit)
   ok(r.status === 200 && log.filter((l) => l.load).length === 2 && log.filter((l) => l.load)[1].pid !== log.filter((l) => l.load)[0].pid, 'unused for a while, the engine lets go of the model; the next voice note loads it again', log.filter((l) => l.load))
+
+  // A conversation with the Chief of Staff: loaded as it opens, and kept for as long as it's on.
+  const page = asPerson(kit, { cookieOnly: true })
+  const loadsNow = () => sherpaLog(kit).filter((l) => l.load)
+  await sleep(4000)
+  const l0 = loadsNow().length
+  await page('/talk/quick/conv-speech-1', { first: true, page: 'page-speech' })
+  ok(!!(await until(() => loadsNow().length === l0 + 1, 4000, 50)), 'a conversation opens: the model is loaded, with nothing said yet', loadsNow())
+  for (let i = 0; i < 6; i++) { await sleep(1000); await page('/talk?conv=conv-speech-1') }
+  r = await post(kit, wav(1))
+  ok(r.status === 200 && loadsNow().length === l0 + 1, 'nothing said for longer than it waits idle: still loaded, so what\'s said next doesn\'t wait for it', loadsNow().slice(l0))
+  await page('/talk/quick/conv-speech-1', { close: true })
+  await sleep(6000)
+  r = await post(kit, wav(1))
+  ok(r.status === 200 && loadsNow().length === l0 + 2, 'the conversation over: let go when idle, as ever', loadsNow().slice(l0))
 
   // A crash in the engine: started again, and the voice note still comes back.
   fs.writeFileSync(path.join(kit.data, 'models', 'parakeet-v3', 'crash-once'), '')

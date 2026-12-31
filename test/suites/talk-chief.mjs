@@ -136,6 +136,22 @@ await part('the answer as it\'s written', async () => {
   const r = T.reportsOf([{ role: 'user', text: 'Report from your x helper', ts: new Date(5000).toISOString() }, { role: 'user', text: `${T.REPORT_MARK} Report from your research helper`, ts: new Date(9000).toISOString() }, { role: 'assistant', text: 'The research helper finished; the notes are in.' }], 8000)
   ok(r.length === 1 && r[0].texts[0] === 'The research helper finished; the notes are in.', 'reports marked to be said aloud since a time, with the answer to each', r)
 })
+// They'd stopped to think, and the first of it had gone to the Chief of Staff already.
+await part('the rest of it, after the first half', async () => {
+  const half = 'Restart the web agent and tell me when every one of its tests has passed on the staging computer'
+  const all = `${half}, but clear its cache first`
+  const c = T.compose(all, 'x', '', { instead: true })
+  ok(c.startsWith(`${T.MARK} ${all}\n`) && /hadn't finished/.test(c) && /takes that one's place/.test(c) && /instead of doing it twice/.test(c) && !/hadn't finished/.test(T.compose(all, 'x')), 'all of it, said to take the first one\'s place', c)
+  const msgs = [{ role: 'user', text: T.compose(half, 'x') }, { role: 'assistant', text: 'Restarting it.' }]
+  ok(!T.answerOf(msgs, all, { instead: true }).found, 'the answer to the first half isn\'t taken for the answer to all of it')
+  const a = T.answerOf([...msgs, { role: 'user', text: c }, { role: 'assistant', text: 'Its cache first, then.' }], all, { instead: true })
+  ok(a.found && JSON.stringify(a.texts) === '["Its cache first, then."]', 'and its own is', a)
+  const t = T.makeTalk({ you: () => 'Tester' })
+  t.turn('p1', half, { item: 'q1' })
+  ok(!t.halfHeard('p1', () => true), 'a message that waits: what the Chief of Staff sends meanwhile is for the one before it, and goes')
+  t.turn('p1', all, { item: 'q2', instead: true })
+  ok(t.halfHeard('p1', (id) => id === 'q2') && !t.halfHeard('p1', () => false) && !t.halfHeard('p2', () => true) && /^It wasn't sent: Tester hadn't finished/.test(t.notAll()), 'all of it waits, and it\'s at work on the first half: what it would send for that isn\'t sent, till it has the rest', t.notAll())
+})
 await part('what else is listening', async () => {
   const { makeListening } = await import('../../server/listening.js')
   let at = 1000
@@ -461,6 +477,17 @@ try {
     await cS
     await person('/talk', { text: 'tell payments to run the billing test' }) // (said out loud again)
     await until(() => chiefGot().find((x) => x.text.startsWith('(Said out loud) tell payments to run the billing')), 15000, 200)
+    // Said on, with the first of it in its hands: one message where it still waits, else all of it after it.
+    const k = chiefGot().length
+    const h1 = await person('/talk', { text: 'tell payments to run the export test [busy 5]' })
+    await until(() => chiefGot().length === k + 1, 15000, 100)
+    const h2 = await person('/talk', { text: 'tell payments to run the export test on the new branch', joins: h1.turn })
+    const o6 = await bridge('send', pay, 'Run the export test')
+    ok(h2.queued && o6.code !== 0 && /hadn't finished what they were saying/.test(o6.out) && !(await queued(pay)).some((x) => x.startsWith('Run the export test')), 'the rest of it waits for the Chief of Staff, at work on the first half: what it sends for that doesn\'t go, and it\'s told why', [h2, o6.out])
+    const h3 = await person('/talk', { text: 'tell payments to run the export test on the new branch and the old one', joins: h2.turn })
+    await until(() => chiefGot().length > k + 1, 15000, 100); await sleep(2500)
+    const g = chiefGot().slice(k + 1).map((x) => x.text)
+    ok(h3.queued && g.length === 1 && g[0].startsWith('(Said out loud) tell payments to run the export test on the new branch and the old one\n') && /takes that one's place/.test(g[0]), 'said on again: the message that waited has all of it, and goes once', g.map((x) => x.slice(0, 200)))
     // new and delegate too.
     const c4 = bridge('new', '--cwd', path.join(kit.home, 'payments'), '--space', 'Docs', '--name', 'docs writer', 'Write the docs')
     const s4 = await until(async () => (await sends())[0], 6000, 100)
