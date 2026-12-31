@@ -104,6 +104,9 @@ export function remember(cid, result) {
 // Heard as each one's held (index.js: the agents are looked at soon, to deliver it).
 let added = null
 export const onAdd = (fn) => { added = fn }
+// ...and as those of an agent that isn't coming back are let go of: (paneId, them) (notsent.js).
+let letGo = null
+export const onLetGo = (fn) => { letGo = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
 // why: what holds it, as it was found while it was typed in (promptsafe.js).
@@ -247,7 +250,7 @@ const readySince = new Map()
 // its agents reopen, a terminal starting again) before what waits for it is let go. By how long it's been
 // looked for, a few seconds a look at most: a computer that slept meanwhile hasn't looked.
 const missing = new Map() // pane key -> { at: the last look, for: how long }
-const MISSING_MS = 2 * 60 * 1000
+const MISSING_MS = Number(process.env.BRIDGE_TEST_GONE_MS) || 2 * 60 * 1000
 
 // One held here handed over (prompt: index.js). Taken out by its id once it's in, not by putting back
 // what was there before: a message added, changed or taken back while this one was being typed in stays
@@ -315,7 +318,9 @@ export async function deliver(agents, prompt, readScreen) {
       const m = missing.get(k) || { at: Date.now(), for: 0 }
       missing.set(k, { at: Date.now(), for: m.for + Math.min(Math.max(0, Date.now() - m.at), 5000) })
       if (m.for > MISSING_MS) {
-        console.log(`Agent ${paneId} is gone; dropping the ${q[k].length} message(s) queued for it`)
+        console.log(`Agent ${paneId} is gone; letting go of the ${q[k].length} message(s) queued for it`)
+        // (Not written down there, a full disk say: still held here, and tried again the next look.)
+        try { letGo?.(paneId, q[k]) } catch { continue }
         delete q[k]; missing.delete(k); changed = true
       }
       continue

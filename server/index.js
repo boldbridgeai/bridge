@@ -81,6 +81,7 @@ import * as routines from './routines.js'
 import * as cmdHistory from './cmdhistory.js'
 import * as ideas from './ideas.js'
 import * as queue from './queue.js'
+import * as notSent from './notsent.js'
 import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
@@ -1133,6 +1134,7 @@ const settled = makeSettled({
 })
 
 async function fleetView() {
+  const gen = fleetGen
   const f = await rt.fleet()
   seeSpaces(f)
   delete f.panes
@@ -1238,6 +1240,12 @@ async function fleetView() {
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
   f.queue = queue.all()
+  // Messages of yours that never went in, for a box that's here to have them back (notsent.js), and whose
+  // box each agent's would go back in, noted while it's here.
+  if (!f.down && gen === fleetGen) notSent.know(f.agents, f.queue, needsYou.nameOf)
+  for (const a of f.agents) { const n = notSent.countFor(a); if (n) a.notSent = n }
+  const toStart = notSent.count(notSent.START)
+  if (toStart) f.notSent = toStart
   // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
   f.talkSends = talk.sends()
   f.listening = listening.now()
@@ -3373,6 +3381,32 @@ const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPa
 const movedOn = () => Object.assign(new Error('What the agent shows, or your message, has changed. Look again before you send it.'), { status: 409, code: 'changed' })
 const cardFor = async (a) => atQuestion(a) && !!inChat(parseScreen(await askRead(rt, a.paneId, { fresh: true })))
 const maySendAnyway = async (a) => !!a && !a.gone && !a.reopening && !a.cantReopen && a.status !== 'working' && !signedOut.of(a.paneId) && !(await cardFor(a))
+// Held for an agent that was closed before they could go in: kept to go back in a message box (notsent.js),
+// and said, unless you were told as you closed it.
+const toldAsClosed = new Set() // panes
+const toldFor = (panes) => { const held = queue.all(); for (const p of panes) if (held[p]?.length) toldAsClosed.add(p) }
+queue.onLetGo((pane, items) => {
+  const x = notSent.keep(pane, items, (id) => archive.all().find((c) => c.oldPaneId === id))
+  if (toldAsClosed.delete(pane) || !x) return
+  const one = x.n === 1, name = x.name || 'an agent'
+  const where = x.box === notSent.START ? `It can't be opened again, so ${one ? 'the message is' : 'they are'} in the box where you start an agent.`
+    : x.box === 'chief' ? `Start it again: ${one ? 'the message is' : 'they are'} in its message box.` : `Open it again from History: ${one ? 'the message is' : 'they are'} in its message box.`
+  notify.send({ kind: 'not-sent', title: one ? `A message to ${name} wasn't sent` : `${x.n} messages to ${name} weren't sent`, body: `It was closed first. ${where}`, url: '/', tag: `not-sent-${items[0].id}`, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }).catch(() => {})
+})
+// pane: the agent whose message box asks for its own (none: the box a new one is started from). by: the
+// page asking. got: those it has in the box now. (Bridge AI's page alone, here, on a phone or on another of
+// your computers: whereFrom.)
+app.post('/api/not-sent', wrap(async (req) => {
+  if (!whereFrom(req, { page: true })) throw Object.assign(new Error('Those go back in a message box, in Bridge AI itself.'), { status: 403 })
+  if (Array.isArray(req.body?.got)) { notSent.got(req.body.got.map(String)); pushFleet(); return { ok: true } }
+  const pane = req.body?.pane ? String(req.body.pane) : null
+  const a = pane ? (await fleetView()).agents.find((x) => x.paneId === pane) : null
+  if (pane && !a) return { list: [] }
+  const list = notSent.take(a, String(req.body?.by || '').slice(0, 80))
+  // (To a Chief of Staff's box: words in one that aren't known to be yours stay known as that.)
+  if (a?.chief) for (const x of list) for (const w of x.others || []) agentMemory.givenBack(pane, w)
+  return { list: list.map(({ id, text, name, asks }) => ({ id, text, name, ...(asks === false ? { screen: false } : {}) })) }
+}))
 app.get('/api/agents/:pane/queue/anyway', wrap(async (req) => ({ offer: !!personOf(req, { look: true }) && await maySendAnyway(await findAgent(req.params.pane).catch(() => null)) })))
 app.post('/api/agents/:pane/queue/:id/anyway', wrap(async (req) => {
   const { pane, id } = req.params
@@ -3617,6 +3651,7 @@ app.post('/api/tabs/:tab/close', wrap(async (req) => {
   const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   const closed = await archiveWhere(match).catch(() => [])
   await rt.closeTab(req.params.tab)
+  if (req.body?.told === true) toldFor(gone)
   multiSubagent.closed(gone).catch(() => {}) // (its subagents stopped, their copies gone)
   threads.closedTab(req.params.tab, lastFleet?.session)
   pushFleet()
@@ -3693,8 +3728,10 @@ app.post('/api/workspaces', wrap(async (req) => {
 app.post('/api/workspaces/:ws/close', wrap(async (req) => {
   const match = (a) => a.workspaceId === req.params.ws
   const trees = await treesWhere(match)
+  const gone = ((await rt.fleet()).panes || []).filter(match).map((p) => p.paneId)
   const closed = await archiveWhere(match).catch(() => [])
   await rt.closeWorkspace(req.params.ws)
+  if (req.body?.told === true) toldFor(gone)
   pushFleet()
   return { ok: true, closed, ...(await tidyTrees(trees)) }
 }))
@@ -3732,7 +3769,7 @@ const finder = makeFinder({
   fleet: fleetView, closed: () => archive.all(), describe: (cwd) => (cwd ? worktrees.describe(cwd) : null),
   projectOf: needsYou.projectOf, nameOf: needsYou.nameOf, canResume: (kind) => !!adapter(kind).resume, labelOf: (kind) => adapter(kind).label || kind,
   botRuns: () => new Set([...desk.runSessions(), ...delegate.sessionsOf('desk')]), cloud: (q) => cloud.search(q),
-  hidden: archive.hidden, sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
+  hidden: archive.hidden, notSent: (kind, id) => notSent.count(notSent.threadBox(kind, id)), sinceOf: (a) => { const w = a.cloud ? null : rt.whence?.(a.paneId); return w?.submittedAt || w?.startedAt || 0 },
 })
 app.get('/api/find', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store')
@@ -3777,6 +3814,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   // (Closed a moment ago, and open again, Undo say: what was still held for it is its own.)
   const was = archive.all().find((x) => x.sessionId === sessionId)?.oldPaneId
   if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId)
+  if (fresh && out?.paneId) notSent.follow(notSent.threadBox(kind, sessionId), out.paneId)
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -4435,7 +4473,7 @@ async function lookAtFleet() {
       // window had it gone until the next look.)
       else if (queue.changes() !== held) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.notSent, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered, f.notSent])
         lastFleet = f
         sayWaits(f)
         insights.observe(f.agents)
@@ -12251,6 +12289,7 @@ server.on('upgrade', onUpgrade)
 // What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
 // Recently Deleted its 30 days goes. (Here, once every kind of thing kept there is known.)
 trash.recover().then(() => meetings.nameless()).catch((e) => console.log(`Recently Deleted: ${e.message}`))
+meetings.startApart()
 server.listen(cfg.port, cfg.host, () => {
   console.log(`Bridge AI on http://${cfg.host}:${cfg.port} (runtime: ${rt.name}, data: ${process.stdout.isTTY ? DATA : DATA_SAID})`)
   // Started in a terminal (npm start): a link that lets your browser in, once, for ten minutes

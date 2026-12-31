@@ -9,11 +9,12 @@ import { store } from './layout.jsx'
 import { registerBox, noteBoxFocus, getState, finish } from '../dictation/controller.js'
 import { useAttach, useBoxMic, caretIn, beenIn, withFiles, saidInto, promptInto, Attached, BoxNotes, RecBar, RecActs, MicButton, BoxPlus, SavedPrompts } from './Composer.jsx'
 import { cloudOnly } from '../api.js'
+import { fromClosed, putBack } from '../sendbox.js'
 import { t } from '../i18n/index.js'
 
 const ID = 'new'
 const KEY = 'cc-start-draft'
-const draftOf = (d) => ({ text: typeof d?.text === 'string' ? d.text : '', files: Array.isArray(d?.files) ? d.files.filter((f) => typeof f?.path === 'string') : [] })
+const draftOf = (d) => ({ text: typeof d?.text === 'string' ? d.text : '', files: Array.isArray(d?.files) ? d.files.filter((f) => typeof f?.path === 'string') : [], ...(typeof d?.why === 'string' ? { why: d.why } : {}) })
 // What you had in it while New Agent has a message written for you instead (lend): { lent, text, files }.
 const ASIDE = 'cc-start-aside'
 // The draft with yours back: a message written for you goes if you left it as it was, and stays before
@@ -28,14 +29,16 @@ const kept = () => {
   store.drop(ASIDE)
   return both
 }
-// { text, files, uploading, note }: the draft, how many files are on their way, what to say.
+// { text, files, why, uploading, note }: the draft (why: one in it wasn't sent, and why, said for as long as
+// something's in it), how many files are on their way, what to say.
 let now = null
 const subs = new Set()
 const read = () => (now ||= { ...kept(), uploading: 0, note: null })
 const change = (p) => {
   const was = read()
   now = { ...was, ...p }
-  if (now.text !== was.text || now.files !== was.files) { if (now.text || now.files.length) store.set(KEY, { text: now.text, files: now.files }); else store.drop(KEY) }
+  if (!now.text.trim() && !now.files.length) now.why = null
+  if (now.text !== was.text || now.files !== was.files) { if (now.text || now.files.length) store.set(KEY, { text: now.text, files: now.files, ...(now.why ? { why: now.why } : {}) }); else store.drop(KEY) }
   for (const f of subs) f()
 }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -44,11 +47,11 @@ const setNote = (note) => change({ note })
 // New Agent opened with a message written for you (Insights' findings): that one is in the box, and what
 // you had begun yourself is back once it closes, started or not. Returns what puts it back.
 export function lend(text) {
-  const { text: mine, files } = read()
+  const { text: mine, files, why } = read()
   const was = { lent: text, text: mine, files }
   store.set(ASIDE, was)
-  change({ text, files: [], note: null })
-  return () => { const { text: is, files: has } = read(); store.drop(ASIDE); change(joined({ text: is, files: has }, was)) }
+  change({ text, files: [], note: null, why: null })
+  return () => { const { text: is, files: has } = read(); store.drop(ASIDE); change({ ...joined({ text: is, files: has }, was), why }) }
 }
 const setCount = (f) => change({ uploading: f(read().uploading) })
 
@@ -56,6 +59,11 @@ const setCount = (f) => change({ uploading: f(read().uploading) })
 const shown = new Set()
 const seen = (b) => !!b.root()?.getClientRects().length
 const inSheet = (b) => seen(b) && !!b.root().closest('.modal')
+// Held for an agent that was closed and can't be opened again: back in this box when one is on screen
+// (waits: how many your computer has, App.jsx).
+let waits = 0
+const takeBack = () => { if (waits && shown.size) fromClosed(null, (x) => change(putBack(read(), x))) }
+export const notSentWaits = (n) => { waits = n; takeBack() }
 // The one you're at: a sheet's, over Home's.
 const front = () => [...shown].find(inSheet) || [...shown].filter(seen).at(-1)
 registerBox(ID, {
@@ -95,6 +103,7 @@ export function useStartBox({ attach: canAttach = true } = {}) {
     const me = { root: () => root.current, caret: (from, to = from) => { want.current = [from, to]; setDictated(true) } }
     shown.add(me)
     change({}) // (which one is in front: StartNotes)
+    takeBack()
     return () => {
       shown.delete(me)
       change({})
@@ -119,7 +128,7 @@ export function useStartBox({ attach: canAttach = true } = {}) {
     clear: () => change({ text: '', files: [], note: null }),
     ready: !mic.recording && !mic.busy && !(canAttach && s.uploading), said: mic.said || (canAttach ? attach.said : null),
     left: canAttach ? 0 : s.files.length,
-    mic, attach, note: s.note, canAttach, dictated, ta, root, file,
+    mic, attach, note: s.note || s.why || null, canAttach, dictated, ta, root, file,
     saved: (p) => { const x = promptInto(s.text, p.text); change({ text: x.text }); want.current = [x.from, x.to] },
     // The box itself: class names for how it's going, its height, and what's dropped on it or pasted in it.
     look: `${mic.recording ? ' rec' : ''}${attach.dragging && canAttach ? ' drop' : ''}${dictated ? ' dictated' : ''}`,

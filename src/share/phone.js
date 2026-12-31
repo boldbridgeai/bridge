@@ -5,6 +5,7 @@
 import { fits } from '../tools.js'
 import { openTool } from '../components/tools/toolsapi.js'
 import { PHONE_TOOL } from './shared.js'
+import { t } from '../i18n/index.js'
 
 // (Empty in a build without the phone's own tools.)
 const mods = import.meta.glob(['../phonetools/catalog.js', '../phonetools/native.js'])
@@ -55,3 +56,7 @@ export async function scanPaper() {
   const stamp = new Date().toLocaleString('sv').slice(0, 16).replace(' ', ' at ').replace(':', '.')
   return new File([await doc.save()], `Scan ${stamp}.pdf`, { type: 'application/pdf' })
 }
+
+// From the page of the phone's own tools, the way to a computer: the one that's paired ({ name }, as the
+// app gives it: src/phonetools/main.jsx), or to pair one.
+export const toComputer = (paired) => (paired ? t('Open {computer}', { computer: paired.name || t('Your Computer') }) : t('Pair a Computer'))

@@ -150,14 +150,36 @@ export function putBack(d, { text, files = [], why = null }) {
   const all = had ? [...(d.files || []), ...files] : [...files, ...(d.files || [])]
   return { text: back ? back + since : d.text, files: all, back, ...(why || d.why ? { why: why || d.why } : {}) }
 }
+const asBack = (x, why) => ({ text: x.screen === false ? unasked(x.text) : x.text, files: x.files || [], why: why ? t('Not sent: {why}', { why }) : null })
 export function backInBox(x, why = null) {
-  const back = { pane: x.pane, text: x.screen === false ? unasked(x.text) : x.text, files: x.files || [], why: why ? t('Not sent: {why}', { why }) : null, taken: false }
+  const back = { pane: x.pane, ...asBack(x, why), taken: false }
   window.dispatchEvent(new CustomEvent('bridge-not-sent', { detail: back }))
   if (back.taken) return
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(x.pane))) || { text: '', files: [] }
     localStorage.setItem(draftKey(x.pane), JSON.stringify(putBack(d, back)))
   } catch { /* private mode */ }
+}
+// Held for an agent that was closed before they could go in, which your computer kept (server/notsent.js):
+// back in its message box now it's open again (pane), or, for one that can't be, in the box a new agent is
+// started from (into: StartBox.jsx). Your computer hears once they're in it, and lets go of them.
+const me = newCid()
+const putIn = new Set()
+export async function fromClosed(pane, into = null) {
+  for (let i = 0; i < 5; i++) {
+    try {
+      const { list = [] } = await api('/not-sent', { method: 'POST', body: { ...(pane ? { pane } : {}), by: me } })
+      for (const x of list) {
+        if (putIn.has(x.id)) continue
+        putIn.add(x.id)
+        const why = x.name ? t('{name} was closed before it could go in.', { name: x.name }) : t('the agent was closed before it could go in.')
+        if (into) into(asBack(x, why))
+        else backInBox({ pane, text: x.text, screen: x.screen }, why)
+      }
+      if (list.length) await api('/not-sent', { method: 'POST', body: { got: list.map((x) => x.id) } })
+      return
+    } catch (e) { if (!lost(e)) return; await sleep(3000) } // (the connection: asked again, and none put in twice)
+  }
 }
 // What the last page left on its way: sent now (each agent's in order), or, too old to send safely,
 // put back in its message box.

@@ -34,7 +34,7 @@ import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
 import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
-import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
+import { send as sendMessage, useSending, landed, arrived, fromClosed } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
 import { asksAgain, askedIn, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
 import { withoutTold } from '../../shared/chieftold.js'
@@ -1164,6 +1164,8 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // What your computer holds or has sent: shown from there from now on (sendbox.js landed).
   const heldIds = [...queued, ...delivered].map((q) => q.cid).filter(Boolean).join(' ')
   useEffect(() => { if (heldIds) landed(new Set(heldIds.split(' '))) }, [heldIds])
+  // Held for it when it was closed, before they could go in: back in its message box, with why.
+  useEffect(() => { if (agent?.notSent && !steer) fromClosed(agent.paneId) }, [agent?.paneId, agent?.notSent]) // eslint-disable-line react-hooks/exhaustive-deps
   // One of those from the queue made room in its box.
   const giveBackRef = useRef(null)
   const roomMade = delivered.filter((q) => q.cleared).at(-1)
