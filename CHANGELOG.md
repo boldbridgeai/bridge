@@ -4,9 +4,16 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 
 ## 3.31.4
 
+Talk sends all of what you said, an agent with subagents is told as finished once, and a message that couldn't be sent comes back to you.
+
 ### Fixes
 
+- **What you say to Talk**: when you stop to think and go on, the Chief of Staff gets it as one message, also when the first half had already gone. What was heard in parts is heard again as a whole before it's sent, as a dictation is. The start of what you say is kept when you begin softly or talk over an answer. Speech to text stays loaded while a conversation is on.
 - **Finished notifications**: an agent that has subagents or commands running in the background is told as finished once, when the last of them is over and it has replied. Until then the sidebar, Home, the menu bar, the phone and Chief of Staff show it as working. A question is still told at once. A dev server or a watcher left running isn't waited for, and any other command is waited for ten minutes at most.
+- **Messages for an agent that was closed** go back in a message box, with the reason: that agent's own when it's opened again from History, or the box where you start an agent.
+- **Bots, "forget me"**: after `!forget me`, a bot stops using anything it can't show came from somebody else, its own old answers included, and names the other bots that may have some of it. Discord and Teams work the same as Slack.
+- **Saved meeting notes**: two meetings with the same name on one day each keep their own files, and a file you changed isn't written over by another meeting's.
+- **Phone app**: the tab bar's names show in full above Android's own bar, and Tools says to open your computer when one is already paired.
 
 ## 3.31.3
 
