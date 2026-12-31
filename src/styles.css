@@ -3525,7 +3525,11 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .rc-diff .dl { padding: 0 10px; }
 .rc-diff .dl.hunk:first-child { margin-top: 0; }
 .rc-note { padding: 4px 0; }
-.undone-bar .win-btn { width: 22px; height: 22px; }
+.undone-bar .win-btn, .in-box-bar .win-btn { width: 22px; height: 22px; }
+.in-box-bar small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.app.narrow .in-box-bar .win-btn { width: 40px; height: 40px; }
+.app.narrow .in-box-bar span { flex-basis: calc(100% - 30px); }
+.app.narrow .in-box-bar .link-btn { margin-left: auto; }
 .btw-card { margin: 0 10px 6px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--pane-2); font-size: 13px; max-height: 40vh; overflow: auto; }
 .btw-head { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
 .btw-head .win-btn { margin-left: auto; width: 22px; height: 22px; }

@@ -90,15 +90,17 @@ export function asSpoken(fn) {
 // and a line of yours there is 'typed' until its box is known to be empty (index.js clearStray, and each
 // look at the fleet). n: how many characters or keys that was. The panes are kept over a restart too
 // (useStrays: agentmemory.js), as an agent that carries on has its box as it was. stays: a whole message left there
-// (index.js onHanded), which only one sent after it is known to have taken along.
+// (index.js onHanded), which only one sent after it is known to have taken along, or an Enter of yours with no
+// question up (sentOn). (Not kept which of them that was: after a restart, all of them.)
 const strays = new Map() // paneId -> { at, n, stays? }
 let keepStrays = () => {}
-export function useStrays(panes, keep) { for (const p of panes) strays.set(String(p), { at: Date.now(), n: 0 }); keepStrays = keep }
+export function useStrays(panes, keep) { for (const p of panes) strays.set(String(p), { at: Date.now(), n: 0, stays: true }); keepStrays = keep }
 export function stray(paneId, n = 0, stays = false) {
   const pane = String(paneId), was = strays.get(pane)
   strays.set(pane, { at: Date.now(), n: (was?.n || 0) + n, stays: stays || !!was?.stays })
   if (!was) keepStrays([...strays.keys()])
 }
+export function sentOn(paneId) { const rec = strays.get(String(paneId)); if (rec) Object.assign(rec, { stays: false, rested: true }) }
 export const strayed = (paneId) => strays.get(String(paneId)) || null
 export const strayPanes = () => [...strays.keys()]
 // (rec: the note as it was when the box was looked at, so words typed since aren't let go with it.)

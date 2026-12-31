@@ -352,6 +352,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (!AGENTS.some((x) => x.kind === to)) throw new Error('Pick another agent to hand off to')
     if (!caps(a.kind).chat || !a.sessionId) throw new Error(`Bridge AI can't read ${from}'s replies, so it can't write the handover itself. The usual one is built from its screen.`)
     if (busyOf(a)) throw new Error(a.status === 'working' ? `${from} is working. Ask once it's done.` : `${from} is waiting on you. Answer it first.`)
+    if (queue.handedIn(paneId)) throw new Error(`A message is still in ${from}'s box, not sent. Send it there, or dismiss it in its Chat, then ask again.`)
     const text = `${ASK} The user is handing this work over to ${adapter(to).label}, another coding agent, which can't see this conversation. Write the handover it will start from: the goal, what's done and how you checked it, the files you changed, decisions made and why, what's left, and anything to watch out for. Plain text, under 500 words, as your whole reply. Don't change any files or run anything for this.`
     await promptSafe(rt, paneId, text, a)
     const s = { to, at: Date.now(), state: 'asking', text: null, error: null }

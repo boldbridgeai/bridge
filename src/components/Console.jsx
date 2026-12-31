@@ -473,7 +473,7 @@ function LiveActivity({ paneId, local = null }) {
 
 // A message waiting for the agent to be free, in the order they'll go: change it or take it back
 // until it goes. Changing it holds the agent's messages until you're done (two minutes at most).
-function QueuedMsg({ q, agent, actions, next = false }) {
+function QueuedMsg({ q, agent, actions, next = false, behind = false }) {
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const ready = !!q.id && !q.sending && !q.local
@@ -515,7 +515,7 @@ function QueuedMsg({ q, agent, actions, next = false }) {
       <div className="msg-time">
         <Icon name="clock" size={11} />
         {/* failed: typed in, but the agent didn't take it (server/queue.js); it waits for you. */}
-        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : q.quiet ? t('No answer from your computer yet. It\'s kept here until there is one.') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : q.why === MAY_ASK && !isWorking(agent) ? t('Held: {name} may be asking you something. Look in the Terminal tab.', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
+        {q.failed ? <span className="queued-failed" role="alert">{q.failed}</span> : q.sending ? t('Sending…') : q.waiting ? t('Waiting for the connection to your computer…') : q.quiet ? t('No answer from your computer yet. It\'s kept here until there is one.') : agent.signIn?.out && !q.now ? t('Waiting for you to sign in to {name}', { name: agent.signIn.label }) : waitsOnYou(agent) ? t('Waits for your answer to {name}, then it\'s sent', { name }) : behind ? t('Waits for the message in {name}\'s box', { name }) : q.why === MAY_ASK && !isWorking(agent) ? t('Held: {name} may be asking you something. Look in the Terminal tab.', { name }) : q.why && !isWorking(agent) ? t('Held: {reason}', { reason: heldWhy(q.why) }) : agent.chief ? t('Queued, sends when Chief of Staff is free') : t('Queued, sends when the agent is free')}
         {editing
           // The hint before Save, so going from the box to Save moves neither button.
           ? <><EnterHint show={enter.mid} save /><button className="link" disabled={busy} onClick={save}>{t('Save')}</button><button className="link" disabled={busy} onClick={stop}>{t('Cancel')}</button></>
@@ -762,8 +762,10 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const toHold = going.filter((x) => toBeHeld(x) && !known.has(x.cid) && !known.has(x.answer?.id))
   // (One behind another your computer hasn't answered for yet waits for that too.)
   const stuckAt = toHold.find((x) => !x.answer && (x.waiting || x.quiet))
-  const held = [...queued, ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, ...(x.answer ? {} : { waiting: stuckAt?.waiting, quiet: stuckAt?.quiet }) }))]
-  const sentNow = delivered.filter((d) => !d.handed && !past(d.text, d.at) && !inChat(d.text, d.at))
+  // (One left in its box is said above the message box: AgentConsole.)
+  const inBox = queued.some((q) => q.handed)
+  const held = [...queued.filter((q) => !q.handed), ...toHold.map((x) => ({ id: x.cid, cid: x.cid, text: x.text, local: true, ...(x.answer ? {} : { waiting: stuckAt?.waiting, quiet: stuckAt?.quiet }) }))]
+  const sentNow = delivered.filter((d) => !past(d.text, d.at) && !inChat(d.text, d.at))
   // Sent from the phone while your computer was offline: once delivered and in the chat, the
   // message there says so instead.
   const outIn = (o) => o.kind === 'say' && o.state === 'delivered' && inChat(o.text)
@@ -915,7 +917,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
-        {held.map((q, i) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} next={i === held.findIndex((x) => !x.past)} />)}
+        {held.map((q, i) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} next={!inBox && i === held.findIndex((x) => !x.past)} behind={inBox && !q.past} />)}
       </div>
       {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
       {left && (
@@ -1169,6 +1171,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   useEffect(() => { if (heldIds) landed(new Set(heldIds.split(' '))) }, [heldIds])
   // One of those from the queue made room in its box.
   const giveBackRef = useRef(null)
+  const inBox = queued.filter((q) => q.handed)
   const roomMade = delivered.filter((q) => q.cleared).at(-1)
   useEffect(() => { if (roomMade) giveBackRef.current?.(roomMade.cleared) }, [roomMade?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const [flash, setFlash] = useState(null)
@@ -1352,7 +1355,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     if (way !== 'prompt') unmirror()
     try {
       const r = await sent
-      if (way === 'steer') setFlash(r?.handed || (r?.queued && FOR_ANSWER.test(r.reason || '')) ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
+      if (way === 'steer') setFlash(r?.handed || (r?.queued && (inBox.length || FOR_ANSWER.test(r.reason || ''))) ? null : r?.queued ? t('Next in line: it goes the moment {name} is free, without stopping what it\'s doing', { name: agent.kindLabel || agent.kind }) : t('Sent now: {name} takes it in as it works, without stopping', { name: agent.kindLabel || agent.kind }))
       if (way === 'prompt' && r?.queued) unmirror()
       // Something covered the agent's input box; the server holds the message until it's back.
       // It waits on an answer from you: typed in now, your message would have been the answer.
@@ -1395,6 +1398,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
     remove: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Taken back: it won\'t be sent.'), back: t('It\'s waiting to be sent again.') }) } catch (e) { setFlash(e.message) } },
+    dismiss: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Dismissed. Anything still in its box goes with the next message.'), back: t('It\'s back above the message box.') }) } catch (e) { setFlash(e.message) } },
     anyway: async (m, screen) => { try { await api(`/agents/${pid}/queue/${m.id}/anyway`, { method: 'POST', body: { text: m.text, screen } }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
@@ -1413,7 +1417,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
       }
     },
   }
-  const heldCount = queued.length + going.filter((x) => toBeHeld(x) && !queued.some((q) => q.cid === x.cid || q.id === x.answer?.id) && !delivered.some((d) => d.id === x.answer?.id)).length
+  const heldCount = queued.length - inBox.length + going.filter((x) => toBeHeld(x) && !queued.some((q) => q.cid === x.cid || q.id === x.answer?.id) && !delivered.some((d) => d.id === x.answer?.id)).length
   const stop = async () => {
     if (steer) { await steer.stop(); return }
     // (Each agent's own keys for it, server/agents.js stop: Esc, Esc twice, or Ctrl+C.)
@@ -1612,12 +1616,13 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
             )}
             {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
             {(!keysOpen || showBlocked) && flash && <div className="comp-note">{flash}</div>}
-            {/* Left in its box as a question came up (server/promptsafe.js HandedOver), until something's sent there. */}
-            {view === 'chat' && delivered.filter((d) => d.handed).map((d) => (
-              <div key={d.id} className="edit-bar" role="alert">
+            {/* Left in its box as a question came up (server/queue.js handed), until your Enter there sends it, or Dismiss. */}
+            {view === 'chat' && inBox.map((q) => (
+              <div key={q.id} className="edit-bar in-box-bar" role="alert">
                 <Icon name="alert" size={12} />
-                <span>{inItsBox(agent.kindLabel || agent.kind)}</span>
-                <CopyButton text={d.text} className="link-btn" />
+                <span>{inItsBox(agent.kindLabel || agent.kind)}<small title={q.text}>{q.text}</small></span>
+                <CopyButton text={q.text} className="link-btn" />
+                <button className="win-btn" onClick={() => queuedActions.dismiss(q.id)} aria-label={t('Dismiss')} title={t('Dismiss')}><Icon name="x" size={12} /></button>
               </div>
             ))}
             {undone && view === 'chat' && (

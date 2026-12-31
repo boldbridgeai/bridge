@@ -85,7 +85,7 @@ async function listed(x, r) {
 }
 
 // Typed in, and a question came up before its Enter (server/promptsafe.js HandedOver).
-export const inItsBox = (agent) => t('Your message is in {agent}\'s box, not sent. Answer its question, then press Enter there.', { agent })
+export const inItsBox = (agent) => t('This message should be in {agent}\'s box, not sent. If it asks something, answer that, then press Enter there.', { agent })
 // What became of a message to `name`, by your computer's answer (never a guess): it went in, it's
 // held for it until it's free (and where it is in line), or this phone keeps it until your
 // computer is back.

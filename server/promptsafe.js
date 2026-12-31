@@ -4,7 +4,7 @@
 // 1. It goes as soon as its agent is free, unless a live question is seen on its screen before anything is typed.
 //    Seen, never supposed: a box or a reply that isn't recognised is no reason to hold one.
 // 2. It's typed in once. A question that comes up before its Enter ends it there: it's yours, in the agent's box,
-//    and Chat says so (HandedOver). Bridge AI keeps nothing of it, tries no more, and never deletes what's there.
+//    and Chat says so (HandedOver). Nothing else goes in behind it, and Bridge AI never types it again or deletes it.
 // 3. Any agent: where Bridge AI can't tell whether it went in (it stopped just then), its own log says it did, or it
 //    comes back to you (NotSent).
 //
@@ -218,7 +218,7 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
     if (up === 'gone') throw new AgentGone(adapter(agent.kind).label)
     if (up === 'starting') throw new NotAtPrompt('it\'s still starting')
   }
-  return { ...(await typeIn(rt, paneId, text, agent, going)), cleared }
+  return { ...(await typeIn(rt, paneId, text, agent, { ...going, held })), cleared }
 }
 
 // Told of each message once it's typed in and sent, and when its Enter was pressed (entered).
@@ -245,7 +245,7 @@ export class NotTaken extends Error {
 
 // Typed in, and a question came up before its Enter: the words are in the agent's box, and yours from there.
 export class HandedOver extends Error {
-  constructor(name) { super(`Your message is in ${name}'s box, not sent. Answer its question, then press Enter there.`); this.code = 'handed' }
+  constructor(name) { super(`This message should be in ${name}'s box, not sent. If it asks something, answer that, then press Enter there.`); this.code = 'handed' }
 }
 let handed = () => {}
 export const onHanded = (fn) => { handed = fn }
@@ -313,8 +313,8 @@ async function typeAnyway(rt, paneId, text, agent, { before = null } = {}) {
 // box, which Enter would answer. { taken: true } once it's seen in the box and then leaving it. With no
 // reader, it's only seen that no question is up, and no more is said. tell: false: not told of (onTyped).
 // before: told right before it's typed in. said, from: its words as they were written, and whose it is
-// (runtime/origin.js), for where it's handed over (onHanded).
-export async function typeIn(rt, paneId, text, agent, { tell = true, before = null, said = text, from = null } = {}) {
+// (runtime/origin.js), and held: whether it's one of the queue's, for where it's handed over (onHanded).
+export async function typeIn(rt, paneId, text, agent, { tell = true, before = null, said = text, from = null, held = false } = {}) {
   // An agent whose box Bridge AI can read (Claude Code's, Codex's): typed into only while its box
   // shows. Whatever covers it (an approval, a question, its own list) would take the paste, and
   // Enter would answer it ("Yes, proceed"), so it's held instead (NotAtPrompt: the queue sends it
@@ -340,8 +340,9 @@ export async function typeIn(rt, paneId, text, agent, { tell = true, before = nu
         if (s == null && Date.now() < until) return false
         if (s == null) throw new NotSent(name)
         if (!waitsFor(agent?.kind, s, text)) return true
-        handed(paneId, said, agent, from)
-        throw new HandedOver(name)
+        const e = new HandedOver(name)
+        handed(paneId, said, e.message, { from, held })
+        throw e
       }, { anyway: true })
     }
     if (tell) told(paneId, text, agent, entered)

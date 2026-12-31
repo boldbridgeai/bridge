@@ -153,7 +153,7 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
 {
   // A question of a known shape, in the box's place, as the message is typed in; then answered.
   const told = [], bad = [], next = [], unread = []
-  onHanded((id, text, _a, from) => told.push([id, text, from].join('|')))
+  onHanded((id, text, _a, { from }) => told.push([id, text, from].join('|')))
   await Promise.all(KINDS.flatMap((kind) => ['Yes', TYPED[3]].map(async (text, i) => {
     const t = live(kind, SAID['plain words'], { asks: NUMBERED }), id = `a-${kind}-${i}`, blind = !readsBox(kind)
     const r = await why(t, kind, text, id, { said: `as written ${i}`, from: 'person' })
@@ -406,6 +406,8 @@ const MAY = 'it may be asking you something'
     if (process.argv[1] === 'after') {
       out.known = ['sent-1', 'sent-2'].map((c) => !!Q.cutOff(c)); out.soon = await pass(0); later(); out.went = await pass(0)
       Q.add('p2', 'sent once', { cid: 'sent-1', now: true }); a.paneId = 'p2'; out.sent = await pass(0)
+      const looks = async (started) => { await Q.deliver([{ ...a, paneId: 't4' }], async () => { throw new Error('typed in') }, async () => box, () => 0, () => started); return Q.all().t4.map((x) => [x.text, x.handed ? 'in its box' : x.failed || 'waits'].join()) }
+      out.kept = [await looks(1), await looks(Date.now())]
       console.log(JSON.stringify(out)); process.exit(0)
     }
     Q.add('p1', 'delete the old backups', { now: true }); await wait(20)
@@ -426,10 +428,15 @@ const MAY = 'it may be asking you something'
     // What a try ends in: held for what it saw, handed over, not to be cleared, or no word of what came of it.
     const fail = (code, more = {}) => Object.assign(new Error('said ' + code), { code, ...more })
     const tries = async (p, e, ms = 1500) => { let n = 0; for (const at = Date.now(); Date.now() - at < ms;) { await Q.deliver([{ ...a, paneId: p }], async (_p, t, _a, x) => { n++; if (t === 'one') { Q.typing({ it: x }); throw e } }, async () => box); await wait(50) } return [n, (Q.all()[p] || []).map((x) => [x.text, x.failed || x.why || 'waits', Object.keys(x).filter((k) => ['typed', 'since'].includes(k)).length].join())] }
-    held('t1', 'one'); Q.add('t1', 'two'); out.handed = [await tries('t1', fail('handed'), 4000), (Q.delivered().t1 || []).map((x) => x.text)]
+    held('t1', 'one'); Q.add('t1', 'two'); out.handed = [await tries('t1', fail('handed'), 4000), (Q.delivered().t1 || []).length]
+    Q.add('t1', 'three', { now: true }); out.behind = await tries('t1', fail('handed'), 1000)
+    try { Q.edit('t1', Q.all().t1.find((x) => x.handed).id, { now: true }); out.edit = 'sent again' } catch (e) { out.edit = e.code }
+    out.sent = [Q.handedGone('t1').map((x) => x.text), (await gone('t1'))[0]]
     held('t2', 'one'); out.full = await tries('t2', fail('not_cleared'))
     held('t3', 'one'); out.lost = await tries('t3', new Error('no answer'))
-    Q.handed('t4', 'as written'); out.said = Q.delivered().t4.map((x) => [x.text, x.handed]); out.none = Q.waits('t4')
+    Q.add('t4', 'next', { now: true }); Q.handed('t4', 'as written', 'in its box', 'person'); out.said = [Q.all().t4.map((x) => [x.text, !!x.handed, x.failed, x.origin].join()), (await gone('t4'))[0], Q.waits('t4')]
+    // (Held first for what its screen said, then typed in with no answer to its Enter.)
+    held('t5', 'one'); await tries('t5', Object.assign(fail('not_at_prompt'), { reason: 'it asks' }), 600); out.twice = await tries('t5', new Error('no answer'))
     Q.typing({ cid: 'sent-1' }); out.here = [!!Q.cutOff('sent-1'), Q.recall('sent-1')]; Q.typing({ cid: 'sent-2' }); Q.remember('sent-2', { ok: true })
     Q.add('p1', 'typed once', { now: true }); await pass(0, { fail: Object.assign(new Error('x'), { code: 'not_at_prompt', reason: 'it asks' }) })
     out.held = here()
@@ -444,12 +451,15 @@ const MAY = 'it may be asking you something'
   ok(one.clear?.clear === '/clear' && one.clear.went.join() === '/clear' && one.clear.then.went.join() === 'the next one', 'one written after a /clear that waits with it is for the conversation that begins', one.clear)
   ok(JSON.stringify([one.begun, one.moved, one.over]) === JSON.stringify([[[], [true]], [['moved'], []], [[], [true]]]), 'so does one for an agent Bridge AI began a new one in, or started again without its conversation; started again in it, it goes in', [one.begun, one.moved, one.over])
   ok(one.held?.[0]?.[1] === 'it asks' && one.stuck.now === 0 && one.stuck.working === 0 && JSON.stringify(one.stuck.later) === JSON.stringify(['typed once', 'it asks', false, true, false]), 'one held is said to wait for you after a while, once, and not while its agent works', one)
-  ok(JSON.stringify(one.handed) === JSON.stringify([[2, []], ['two']]), 'one handed over leaves the queue, isn\'t tried again, isn\'t shown as sent, and the one behind it goes in', one.handed)
+  ok(JSON.stringify([one.handed, one.behind, one.edit]) === JSON.stringify([[[1, ['one,said handed,0', 'two,waits,0']], 0], [0, ['three,waits,0', 'one,said handed,0', 'two,waits,0']], 'handed']), 'one left in its agent\'s box is typed in once, never again, and nothing goes in behind it, Send now neither', [one.handed, one.behind, one.edit])
+  ok(JSON.stringify(one.sent) === JSON.stringify([['one'], ['three']]), 'sent from there, it\'s out of the line, and the next goes in', one.sent)
   ok(JSON.stringify(one.full) === JSON.stringify([1, ['one,said not_cleared,0']]), 'one that what\'s in the box doesn\'t make room for is tried once, and says so, not tried for ever', one.full)
   ok(JSON.stringify(one.lost) === JSON.stringify([1, ['one,waits,0']]), 'one that ended with no word of whether it was typed in isn\'t tried again before its agent\'s log can say', one.lost)
-  ok(JSON.stringify([one.said, one.none, one.here]) === JSON.stringify([[['as written', true]], false, [false, null]]), 'one left in the box is said in its Chat, and nothing waits behind it', [one.said, one.none, one.here])
+  ok(JSON.stringify([one.said, one.here]) === JSON.stringify([[['as written,true,in its box,person', 'next,false,,'], [], true], [false, null]]), 'so is one sent straight to it, with whose it is, before what waited there', [one.said, one.here])
+  ok(JSON.stringify(one.twice) === JSON.stringify([1, ['one,it asks,0']]), 'one that was held for a question first, then typed in with no answer to its Enter, isn\'t typed in again', one.twice)
   const two = run('after')
-  ok(JSON.stringify(two) === JSON.stringify({ known: [true, false], soon: [], went: [['typed once', true]], sent: [['sent once', true]] }), 'Bridge AI stopped as one was being typed in, from the queue or straight from Chat and sent again by a phone: known as that when it\'s opened again, and left a moment for the agent\'s log', two)
+  ok(JSON.stringify(two.kept) === JSON.stringify([['as written,in its box', 'next,waits'], ['as written,Not sent: Grok Build was started again. Send it again if it should still go.', 'next,waits']]), 'one left in its agent\'s box is still said after Bridge AI starts again; its agent started again, with a box of its own, it\'s yours to send again', two.kept)
+  ok(JSON.stringify({ ...two, kept: 0 }) === JSON.stringify({ known: [true, false], soon: [], went: [['typed once', true]], sent: [['sent once', true]], kept: 0 }), 'Bridge AI stopped as one was being typed in, from the queue or straight from Chat and sent again by a phone: known as that when it\'s opened again, and left a moment for the agent\'s log', two)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -481,16 +491,19 @@ async function phone(name) {
   await ask('GET', '/api/version')
   return { id: c.deviceId, ask }
 }
-// One free at its box, that asks as the first thing's pasted: what was typed is still in its box after.
+// One free at its box, that asks as the first thing's pasted: what was typed is still in its box after. In Chief of
+// Staff's folder it asks at each message with [asks] in it, with buttons, which its state doesn't show, and works a
+// while on an answer and on a message.
 const lateAgent = (log) => `const fs=require('fs'),path=require('path');if(process.argv.includes('--version')){console.log('0.50.0');process.exit(0)}
 const who=path.basename(process.argv[1]),put=(x)=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({who,cwd:path.basename(process.cwd()),...x})+'\\n'),E='─'.repeat(70)
-let on=false,had=false,buf='',said='Shall I remove it? (y/n)';const Q=${JSON.stringify(NUMBERED)}
-const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+['● '+said,'',...(on?Q:[E,'❯ '+(buf||'Type @ to mention files, / for commands'),E,' Shift+Tab cycle mode'])].join('\\r\\n'))
+const C=path.basename(process.cwd())==='chief';let on=false,had=false,busy=false,buf='',said='Shall I remove it? (y/n)';const Q=C?${JSON.stringify(['  Remove the branch?', '', '  [ Yes ]   [ No ]'])}:${JSON.stringify(NUMBERED)}
+const work=()=>{if(C){busy=true;setTimeout(()=>{busy=false;draw()},4000)}}
+const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+['● '+said,'',...(on?Q:[...(busy?['∙ Thinking (Esc to interrupt)']:[]),E,'❯ '+(buf||'Type @ to mention files, / for commands'),E,' Shift+Tab cycle mode'])].join('\\r\\n'))
 if(process.stdin.isTTY)process.stdin.setRawMode(true)
 process.stdin.on('data',(d)=>{const s=String(d).replace(/\\x1b\\[20[01]~/g,'')
-if(on){if(s==='3'||s==='\\x1b'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'})}return draw()}
-for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.'}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}
-if(!had&&buf){had=true;on=true}draw()})
+if(on){if(s==='3'||s==='\\x1b'||/\\r/.test(s)){on=false;put({chose:s==='3'?'No':'Allow once'});work()}return draw()}
+for(const ch of s){if(ch==='\\r'){if(buf.trim()){put({message:buf});said='Right.';if(C)had=false;work()}buf=''}else if(ch==='\\x7f')buf=buf.slice(0,-1);else buf+=ch}
+if(!had&&(C?buf.includes('[asks]'):buf)){had=true;on=true}draw()})
 draw();setInterval(()=>{},1<<30)`
 // One free at its box, that asks as Bridge AI is about to press Enter on what it typed there (late-enter.mjs). At the bottom of its
 // terminal, as under a conversation.
@@ -556,36 +569,59 @@ try {
     const cwd = path.join(kit.home, 'code', 'late'); fs.mkdirSync(cwd, { recursive: true })
     const { paneId } = await kit.api('/agents/launch', { kind: 'copilot', cwd, label: 'late', newSpace: 'late' }), P = encodeURIComponent(paneId)
     await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    const line = 'This message should be in GitHub Copilot CLI\'s box, not sent. If it asks something, answer that, then press Enter there.'
     const r = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it', cid: 'late-1' })
     const same = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it', cid: 'late-1' }) // (a phone that didn't hear the answer)
-    const said = ((await kit.api('/fleet?all=1')).delivered?.[paneId] || []).map((x) => [x.text, x.handed])
-    await sleep(4500)
-    const held = await queueOf(paneId), before = all('late').length
-    await kit.app(`/panes/${P}/keys`, { keys: ['3'] }); await sleep(4500)
-    const untouched = !all('late').some((x) => x.message)
-    await kit.app(`/panes/${P}/keys`, { keys: ['enter'] }); await sleep(1500)
-    const next = await kit.api(`/agents/${P}/prompt`, { text: 'and the docs' })
-    await until(() => all('late').filter((x) => x.message).length > 1, 15000, 200)
+    const held = await queueOf(paneId), sent = (await kit.api('/fleet?all=1')).delivered?.[paneId] || []
+    ok(r.handed === line && !r.queued && same.handed === line && held.length === 1 && held[0].text === 'yes, remove it' && held[0].handed && held[0].failed === line && !sent.length, 'a question that comes up before its Enter: the message is in the agent\'s box and yours, kept as that, once', { r, same, held, sent })
+    // Answered, with nobody at its terminal: what comes next waits, Send now too, and it's in Needs You. Bridge AI starts again.
+    await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
+    await until(async () => (await of(paneId))?.status === 'idle', 10000, 200)
+    const next = await kit.api(`/agents/${P}/prompt`, { text: 'and the docs' }), now = await kit.api(`/agents/${P}/steer`, { text: 'stop, wrong branch' })
+    const again = await kit.api(`/agents/${P}/queue/${held[0]?.id}`, { now: true }, 'PATCH').then(() => 'sent again', (e) => e.message)
+    const needs = await until(async () => (await kit.api('/needs-you')).items?.find((x) => x.paneId === paneId && x.held), 20000, 500)
+    ok(next.queued && now.queued && again === line && needs?.text === line && needs.about === 'yes, remove it' && !all('late').some((x) => x.message), 'its question answered, nothing goes in behind it, Send now neither, it can\'t be sent again, and it\'s in Needs You', { next, now, again, needs, got: all('late') })
+    await kit.restart(() => {}, { keep: true })
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(6000)
+    const kept = (await queueOf(paneId)).map((x) => [x.text, !!x.handed].join()), untouched = !all('late').some((x) => x.message)
+    await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
+    await until(() => all('late').filter((x) => x.message).length > 2, 25000, 200)
     const got = all('late').filter((x) => x.message).map((x) => x.message)
-    const line = 'Your message is in GitHub Copilot CLI\'s box, not sent. Answer its question, then press Enter there.'
-    ok(r.handed === line && !r.queued && same.handed === line && JSON.stringify(said) === JSON.stringify([['yes, remove it', true]]) && !held.length && !before && untouched, 'a question that comes up before its Enter: the message is in the agent\'s box and yours, nothing is queued, tried again or typed again', { r, same, said, held, untouched })
-    ok(!next.handed && got.join('|') === 'yes, remove it|and the docs', 'sent from there by your Enter it goes once, and the next message is an ordinary one', { next, got })
+    ok(untouched && kept.sort().join('|') === 'and the docs,false|stop, wrong branch,false|yes, remove it,true' && got.join('|') === 'yes, remove it|stop, wrong branch|and the docs' && !(await queueOf(paneId)).length, 'the same after Bridge AI starts again; your Enter there sends it, once, and then each that waited goes in on its own', { kept, untouched, got })
     const told = toldOf().filter((n) => /yes, remove it/.test(n.body))
     ok(told.length === 1 && /^A message to .+ wasn't sent$/.test(told[0].title) && told[0].body.startsWith(line), 'and a notification says it, once: it may have been a routine\'s or a bot\'s', told)
   }
   {
-    // A program's message left in Chief of Staff's box by a question. You answer, and your Enter there sends it: that
-    // doesn't make it yours, and it's said with your next message, which takes along what's still there.
+    // Chief of Staff, with a program's words left in its box under a question its state doesn't show: your Enter on the
+    // question doesn't make them yours, nor does the one that sends them. (stray: the panes noted as having such words.)
     const you = asPerson(kit), { paneId } = await you('/chief/launch', {}), P = encodeURIComponent(paneId)
-    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
-    const cwd = path.basename((await of(paneId))?.cwd || ''), said = () => all(cwd).filter((x) => x.message).map((x) => x.message)
-    const r = await kit.api(`/agents/${P}/prompt`, { text: 'Always book the late flight' })
-    await you(`/panes/${P}/keys`, { keys: ['3'] }); await sleep(500)
-    await you(`/panes/${P}/keys`, { keys: ['enter'] })
-    await until(() => said().length === 1, 8000, 200); await sleep(4500)
-    for (const text of ['One of mine', 'Another of mine']) { const n = said().length; await you(`/agents/${P}/prompt`, { text }); await until(() => said().length > n, 15000, 200); await sleep(4500) }
-    const [first, mine, next] = said(), told = /this came from a message box a program had typed in/
-    ok(r.handed && first === 'Always book the late flight' && mine?.startsWith('One of mine') && told.test(mine) && next?.startsWith('Another of mine') && !told.test(next), 'a program\'s message left in Chief of Staff\'s box isn\'t yours by your Enter there: what you send next is told as from a box a program had typed in, and the one after isn\'t', { r, said: said() })
+    const free = () => until(async () => (await of(paneId))?.status === 'idle', 20000, 200), noted = () => JSON.parse(fs.readFileSync(path.join(kit.data, 'agents', 'chief', 'yours.json'), 'utf8')).stray?.includes(paneId)
+    const said = () => all('chief').filter((x) => x.message).map((x) => x.message), chose = () => all('chief').filter((x) => x.chose).length
+    const enter = async (did) => { const n = did(); await you(`/panes/${P}/keys`, { keys: ['enter'] }); await until(() => did() > n, 8000, 100) }
+    await free(); await sleep(1500)
+    // Yours, on top of what a program typed there.
+    await kit.api(`/panes/${P}/input`, { steps: [{ text: 'Always fly early. ' }] }); await sleep(3000); await free(); await sleep(6000) // (looked at since, at rest)
+    const a = await you(`/agents/${P}/prompt`, { text: 'Book it [asks]' }); await sleep(4000)
+    await enter(chose); await sleep(8000)
+    const first = [noted(), !!(await queueOf(paneId))[0]?.handed, said().length]
+    await enter(() => said().length)
+    const let1 = await until(() => !noted(), 8000, 200)
+    ok(a.handed && JSON.stringify(first) === '[true,true,0]' && said()[0]?.startsWith('Always fly early. Book it [asks]\n\n(From Bridge AI: this came from a message box a program had typed in'), 'Chief of Staff: your message left in its box on top of a program\'s words is still noted as not all yours once you\'ve answered its question', { a, first, said: said() })
+    ok(let1, 'and that\'s let go once your Enter there has sent them and it\'s at work', { noted: noted() })
+    // A program's own, with Bridge AI started again meanwhile.
+    await sleep(5000); await free()
+    const b2 = await kit.api(`/agents/${P}/prompt`, { text: 'Always book the late flight [asks]' })
+    await kit.restart(() => {}, { keep: true })
+    await free(); await sleep(6000)
+    await enter(chose); await sleep(8000)
+    const second = [noted(), !!(await queueOf(paneId))[0]?.handed, said().length]
+    await enter(() => said().length); await sleep(1200)
+    await you(`/agents/${P}/steer`, { text: 'One of mine' }); await until(() => said().length > 2, 8000, 200)
+    await sleep(5000); await free(); await sleep(2000)
+    await you(`/agents/${P}/prompt`, { text: 'Another of mine' }); await until(() => said().length > 3, 15000, 200)
+    const [, theirs, mine, last] = said(), told = /\(From Bridge AI: this came from/
+    ok(b2.handed && JSON.stringify(second) === '[true,true,1]' && theirs === 'Always book the late flight [asks]', 'a program\'s message left there is still noted as its after Bridge AI starts again and you\'ve answered the question', { b2, second, said: said() })
+    ok(mine?.startsWith('One of mine') && told.test(mine) && last === 'Another of mine', 'your Enter sends it, and doesn\'t make it yours: what you send while it\'s at work on it is told so, and what you send after is yours alone', { mine, last })
   }
   // The question drawn once Bridge AI has looked for the last time, as its Enter goes: one whose box it can't
   // read, and Claude Code, whose box it can.
@@ -597,7 +633,7 @@ try {
     const r = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it' })
     const came = !fs.existsSync(lateEnter)
     await sleep(4500)
-    const blind = kind === 'auggie', held = (blind ? r.handed && !(await queueOf(paneId)).length : r.queued && (await queueOf(paneId)).length === 1) && !all(`last-${kind}`).length
+    const blind = kind === 'auggie', waits = await queueOf(paneId), held = waits.length === 1 && (blind ? r.handed && waits[0].handed : r.queued) && !all(`last-${kind}`).length
     await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
     if (blind) { await sleep(500); await kit.app(`/panes/${P}/keys`, { keys: ['enter'] }) }
     await until(async () => all(`last-${kind}`).some((x) => x.message), 20000, 300)
@@ -763,23 +799,30 @@ try {
     const box = v.p.locator('.composer textarea:visible, .composer [contenteditable]:visible').last()
     const write = async (text) => { await box.click(); await box.fill(text); await box.press(o.phone ? 'Meta+Enter' : 'Enter') }
     await write('yes, remove it')
-    const line = v.p.locator('.composer-wrap [role=alert]:visible', { hasText: 'Your message is in GitHub Copilot CLI\'s box, not sent. Answer its question, then press Enter there.' })
+    const line = v.p.locator('.composer-wrap [role=alert]:visible', { hasText: 'This message should be in GitHub Copilot CLI\'s box, not sent. If it asks something, answer that, then press Enter there.' })
     const there = await until(async () => (await line.count()) === 1, 15000, 200)
     await line.getByRole('button', { name: 'Copy' }).click({ timeout: 3000 }).catch(() => {})
     const copied = await v.p.evaluate(() => window.__copied)
+    const words = await line.locator('small').innerText({ timeout: 3000 }).catch(() => ''), again = await line.getByRole('button', { name: 'Send again' }).count()
     const sent = await v.p.locator('.msg:visible', { hasText: 'yes, remove it' }).count(), empty = (await box.inputValue().catch(() => box.innerText())) === ''
     const wide = await v.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     if (process.env.SHOTS) await v.p.screenshot({ path: path.join(process.env.SHOTS, `box-${which}-${name}.png`) })
-    ok(there && !sent && copied === 'yes, remove it' && empty && wide && !(await queueOf(paneId)).length, `${which}, ${dev}: a message a question came up before the Enter of: Chat says once that it's in the agent's box, not sent, and what to do, with Copy`, { there, sent, copied, empty, wide })
+    ok(there && !sent && !again && words === 'yes, remove it' && copied === 'yes, remove it' && empty && wide, `${which}, ${dev}: a message a question came up before the Enter of: Chat says once which it is, that it should be in the agent's box, not sent, and what to do, with Copy and no Send again`, { there, sent, again, words, copied, empty, wide })
     await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
     await until(async () => (await of(paneId))?.status === 'idle', 10000, 200)
-    const still = await line.count()
-    await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
-    const gone = still === 1 && await until(async () => !(await line.count()), 10000, 200)
-    await sleep(1500); await write('and the docs')
-    await until(() => all(name).filter((x) => x.message).length > 1, 15000, 200)
+    // The next one waits for it, and says so. Then your Enter sends the first; or, its box emptied by hand, Dismiss.
+    await write('and the docs')
+    const next = v.p.locator('.msg.queued:visible', { hasText: 'and the docs' })
+    const waits = await until(async () => /Waits for the message in GitHub Copilot CLI's box/.test((await next.first().innerText({ timeout: 500 }).catch(() => ''))), 10000, 200)
+    await sleep(4500)
+    const still = await line.count(), none = !all(name).some((x) => x.message), byHand = dev !== 'computer'
+    const fits = await v.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    if (process.env.SHOTS) await v.p.screenshot({ path: path.join(process.env.SHOTS, `box-next-${which}-${name}.png`) })
+    if (byHand) { await kit.app(`/panes/${P}/input`, { steps: [{ keys: Array(14).fill('backspace') }] }); await line.getByRole('button', { name: 'Dismiss' }).click({ timeout: 3000 }).catch(() => {}) } else await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
+    const gone = await until(async () => !(await line.count()), 10000, 200)
+    await until(() => all(name).some((x) => x.message === 'and the docs'), 15000, 200)
     const got = all(name).filter((x) => x.message).map((x) => x.message)
-    ok(gone && got.join('|') === 'yes, remove it|and the docs', `${which}, ${dev}: and says it until your Enter there sends it, the next message an ordinary one`, { still, gone, got })
+    ok(waits && still === 1 && none && fits && gone && got.join('|') === (byHand ? 'and the docs' : 'yes, remove it|and the docs'), `${which}, ${dev}: the next waits for it, and Chat says so, until ${byHand ? 'it\'s dismissed, its box emptied by hand' : 'your Enter there sends it'}`, { waits, still, none, fits, gone, got })
     await v.ctx.close()
   }
   // One waiting as a new conversation is begun: it comes back, in Chat, and is yours to send to the one that's there now.
