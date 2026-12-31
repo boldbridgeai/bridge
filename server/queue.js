@@ -13,7 +13,7 @@ import { boxUp, readsBox, waitsFor, WAITS } from './promptsafe.js'
 import { boxFree, footOf } from './asking.js'
 import { promptUp } from '../src/components/questionParse.js'
 import { hasScreen } from '../shared/remote.js'
-import { startsNew } from '../shared/newchat.js'
+import { mayStartNew } from '../shared/newchat.js'
 import { NOTE_DAYS } from '../relay/web/link.js'
 
 const FILE = cacheFile('queue.json')
@@ -155,17 +155,23 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   return item
 }
 
+// A new conversation begun in an agent's terminal, where its runtime doesn't say so (deliver's began), by pane: when.
+const begun = new Map()
+export const begins = (paneId, at = Date.now()) => { begun.set(paneKey(paneId), at) }
+
 // Its agent goes on in another pane (started again on another model or account, or after it had stopped,
 // opened again a moment after it was closed, or moved to another space in herdr):
 // what's held for it goes with it, before anything sent there since, and what went in lately.
-export function follow(from, to) {
+// over: but not its conversation: it begins a new one there.
+export function follow(from, to, { over = false } = {}) {
   ours()
   const a = paneKey(from), b = paneKey(to)
   if (a === b) return
   if (sent.has(a)) { sent.set(b, [...sent.get(a), ...(sent.get(b) || [])]); sent.delete(a) }
   readySince.delete(a); missing.delete(a)
   if (!q[a]) return
-  for (const x of q[a]) if (!x.past) x.from = new Date().toISOString() // (that's where its conversation went)
+  if (over) begins(to)
+  else for (const x of q[a]) if (!x.past) x.from = new Date().toISOString() // (that's where its conversation went)
   q[b] = [...q[a], ...(q[b] || [])]
   delete q[a]
   save()
@@ -295,7 +301,7 @@ async function go(k, next, a, prompt) {
     // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
     const r = await prompt(paneOfKey(k), next.text, a, next)
     // (A new conversation begun from this line: what was written after it is for that one.)
-    if (startsNew(a.kind, next.text)) for (const x of q[k] || []) if (x !== next && x.at >= next.at) x.from = new Date(Date.now() + 30_000).toISOString()
+    if (mayStartNew(a.kind, next.text)) for (const x of q[k] || []) if (x !== next && x.at >= next.at) x.from = new Date(Date.now() + 30_000).toISOString()
     out(k, next, r)
     a.status = 'working'
     delete a.takes
@@ -390,13 +396,13 @@ export async function deliver(agents, prompt, readScreen, began = () => 0) {
       if (m.for > MISSING_MS) {
         console.log(`Agent ${paneId} is gone; dropping the ${q[k].length} message(s) queued for it`)
         try { lost?.(q[k].filter((x) => !x.pick).map((x) => x.text)) } catch { /* only told */ }
-        delete q[k]; missing.delete(k); changed = true
+        delete q[k]; missing.delete(k); begun.delete(k); changed = true
       }
       continue
     }
     missing.delete(k)
     const a = agents.find((x) => x.paneId === paneId)
-    const since = began(paneId) || 0
+    const since = Math.max(began(paneId) || 0, begun.get(k) || 0)
     for (const x of q[k]) {
       if (x.past || x.sending || x.pick || since <= Date.parse(x.from || x.at)) continue
       Object.assign(x, { past: true, failed: `Not sent: ${adapter(a.kind).label} has begun a new conversation since you wrote this. Send it again if it's for this one too.`, since: new Date().toISOString() })

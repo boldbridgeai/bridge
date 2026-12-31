@@ -6,7 +6,8 @@
 //     order, the split and the one in view, what was being written, and it says it's reopening; a
 //     message sent meanwhile goes in once, when it's back; one closed meanwhile goes, and stays gone;
 //   any held up don't hold up the rest for long; the terminal host gone while it runs is the same;
-//   a message held for one whose program ends as it starts is never typed into the shell left there;
+//   a message held for one whose program ends as it starts is never typed into the shell left there, and one
+//     written for a conversation it can't go on with comes back;
 //   one that can't be reopened keeps its tab, says why, is kept at the next start, and opens with Try
 //     Again once it can, or goes with Close; it's in Needs You, with Try Again there too, on the phone
 //     as well, once however many starts it's tried in;
@@ -285,6 +286,17 @@ try {
   await send(X, 'to a good one', 'steer')
   slow({})
   ok(await until(() => /to a good one/.test(noted('mine-got.log').slice(gotNu)), 20000, 200), 'and once it runs, a message held for it goes in')
+  // It can't go on with a conversation, so it's back in a new one: what was written for the one before is yours to send.
+  await sleep(1000) // (what was said to it is written down within half a second: termchat.js)
+  slow({ nu: 120000 })
+  await kit.restart()
+  await send(X, 'for the one before', 'steer')
+  slow({})
+  const came = await until(async () => ((await fleet()).queue[X] || []).find((q) => q.failed), 25000, 200)
+  await sleep(1500)
+  const early = /for the one before/.test(noted('mine-got.log'))
+  if (came) await kit.api(`/agents/${enc(X)}/queue/${came.id}`, { now: true }, 'PATCH')
+  ok(came?.text === 'for the one before' && came.failed === 'Not sent: Mine has begun a new conversation since you wrote this. Send it again if it\'s for this one too.' && !early && await until(() => /for the one before/.test(noted('mine-got.log')), 20000, 200), 'reopened without the conversation it had, what was written for that one comes back, and goes in once you say so', { came, early })
   ok(!errors.length, 'no errors in the page', errors)
 } catch (e) { ok(false, 'the suite ran to its end', e.stack); console.log(kit.log().slice(-1500)) }
 await b.close()

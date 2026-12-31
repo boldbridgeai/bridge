@@ -1082,8 +1082,9 @@ export async function leave(paneId, at) {
   save()
 }
 // What tells its conversation from another's: when it started, the one it left and when, when Enter
-// was last pressed in it, and whether its session is one Bridge AI gave it as it started.
-export const whence = (paneId) => { const p = panes.get(paneId); return p ? { startedAt: p.startedAt, left: p.left || null, submittedAt: p.submittedAt || 0, given: !!p.given } : waitingOf(paneId) ? { unknown: true, left: waitingOf(paneId).left || null, given: true } : null }
+// was last pressed in it, whether its session is one Bridge AI gave it as it started, and whether it was
+// reopened with nothing of the conversation it had (blank).
+export const whence = (paneId) => { const p = panes.get(paneId); return p ? { startedAt: p.startedAt, left: p.left || null, submittedAt: p.submittedAt || 0, given: !!p.given, blank: !!p.launchOpts?.resume && !p.reopened && !p.launchOpts.opening } : waitingOf(paneId) ? { unknown: true, left: waitingOf(paneId).left || null, given: true } : null }
 // When its last turn ended in an error, by its own word (OSC 7501), and nothing since: ms, or 0.
 export const failedAt = (paneId) => panes.get(paneId)?.failedAt || 0
 // It switched model (from the message box): reopen it on that one after a restart (null: its default).

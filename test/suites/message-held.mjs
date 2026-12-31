@@ -182,13 +182,13 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
     if (gone !== 'not_sent' || has !== 'sent' || did !== 'typed' || not !== (blind ? 'not_sent' : 'sent') || then !== (blind ? 'typed' : 'typed,typed,Enter') || again !== 'sent' || !once(t, text)) none.push([kind, gone, has, did, not, then, again, t.got])
   }))
   {
-    // Changed after it was typed in, where the box can be read: the old words make room, and aren't given back as a draft.
+    // Changed after it was typed in, where the box can be read: the old words make room, and are given back, as any draft is.
     const t = live('claude', SAID['plain words'], { asks: NUMBERED }), id = 'm-changed', ask = (text, o) => promptSafe(t.rt, id, text, { paneId: id, kind: 'claude', status: 'idle' }, o)
     await ask('look at the test').catch(() => {}); t.asks = null
     const r = await ask('look at the failing test')
     t.typed = 'my own words'
     const own = await ask('and the lint')
-    ok(r.cleared === null && own.cleared === 'my own words' && t.got.join('|') === 'look at the failing test|and the lint', 'one you change after it was typed in: the old words aren\'t given back as if they were yours; a draft of yours is, as before', { r, own, got: t.got })
+    ok(r.cleared === 'look at the test' && own.cleared === 'my own words' && t.got.join('|') === 'look at the failing test|and the lint', 'one you change after it was typed in, where the box can be read: the old words make room for it, and are given back, never lost', { r, own, got: t.got })
   }
   ok(!more.length, 'with more in the box than its words by then, nothing is typed, pressed or taken out: it comes back to you', more.slice(0, 6))
   ok(!both.length, 'and another message isn\'t typed in beside words that are seen to be there', both.slice(0, 6))
@@ -455,6 +455,12 @@ const MAY = 'it may be asking you something'
     Q.add('p1', '/clear', { now: true }); await wait(5); const next = Q.add('p1', 'the next one'); Q.edit('p1', next.id, {})
     const clear = Q.all().p1[0].text; out.clear = { clear, went: (await pass(0)).map((x) => x[0]) }
     out.clear.then = { state: here(), went: (Q.edit('p1', next.id, { now: true }), (await pass(Date.now())).map((x) => x[0])) }
+    // (Where nothing but Bridge AI knows it: begun there, and started again in another pane, in its conversation and not.)
+    const held = (p, t) => (Q.add(p, t), Q.edit(p, Q.all()[p].at(-1).id, { now: true }))
+    const gone = async (p) => { const g = []; for (const at = Date.now(); Date.now() - at < 700;) { await Q.deliver([{ ...a, paneId: p }], async (_p, t) => { g.push(t) }, async () => box); await wait(100) } return [g, (Q.all()[p] || []).map((x) => !!x.past)] }
+    held('p3', 'before'); await wait(5); Q.begins('p3'); out.begun = await gone('p3')
+    held('p4', 'moved'); await wait(5); Q.follow('p4', 'p5'); out.moved = await gone('p5')
+    held('p6', 'moved'); await wait(5); Q.follow('p6', 'p7', { over: true }); out.over = await gone('p7')
     Q.add('p1', 'typed once', { now: true }); await pass(0, { fail: Object.assign(new Error('x'), { code: 'not_at_prompt', reason: 'it asks', typed: 'typed once' }) })
     out.held = here(); out.shown = Object.keys(Q.all().p1[0]).filter((k) => ['typed', 'tried', 'since'].includes(k))
     out.stuck = { now: Q.stuck([a]).length, working: Q.stuck([{ ...a, status: 'working' }]).length }
@@ -465,6 +471,7 @@ const MAY = 'it may be asking you something'
   ok(one.other?.went.map((x) => x[0]).join() === 'hello' && one.other.left.length === 1 && one.other.left[0][0] === 'delete the old backups' && one.other.left[0][1] === 'back' && one.other.waits === false, 'one written for a conversation that\'s over by the time its agent is free comes back to you, and holds up nothing', one)
   ok(one.again?.went.map((x) => x[0]).join() === 'delete the old backups' && !one.again.left.length, 'and goes to the new one once you say so', one.again)
   ok(one.clear?.clear === '/clear' && one.clear.went.join() === '/clear' && one.clear.then.went.join() === 'the next one', 'one written after a /clear that waits with it is for the conversation that begins', one.clear)
+  ok(JSON.stringify([one.begun, one.moved, one.over]) === JSON.stringify([[[], [true]], [['moved'], []], [[], [true]]]), 'so does one for an agent Bridge AI began a new one in, or started again without its conversation; started again in it, it goes in', [one.begun, one.moved, one.over])
   ok(one.held?.[0]?.[1] === 'it asks' && !one.shown.length && one.stuck.now === 0 && one.stuck.working === 0 && JSON.stringify(one.stuck.later) === JSON.stringify(['typed once', 'it asks', false, true, false]), 'one held is said to wait for you after a while, once, and not while its agent works', one)
   const two = run('after')
   ok(JSON.stringify(two.typed) === JSON.stringify([['typed once', 'typed once']]), 'that it was typed in is still known after Bridge AI is started again', two)
@@ -531,6 +538,7 @@ const TRUST = ['  Do you trust the files in this folder?', '', '  ● 1. Trust f
 kit.program('gemini', askingAgent(log))
 kit.program('goose', askingAgent(log, ['◆  Goose would like to call the above tool, do you allow?', '│  ● Allow (Allow the tool call once)', '│  ○ Always Allow', '│  ○ Deny', '└']))
 kit.program('amp', askingAgent(log, TRUST))
+kit.program('grok', askingAgent(log, ['  ' + CMD, ...CHINESE]))
 kit.program('kimi', askingAgent(log, ['  ' + CMD, ...CHINESE]))
 kit.program('copilot', lateAgent(log))
 for (const p of ['auggie', 'claude']) kit.program(p, lastMoment(log, `${lateEnter}.now`))
@@ -776,6 +784,35 @@ try {
     await until(async () => all(name).some((x) => x.message), 20000, 300)
     const got = all(name)
     ok(got.find((x) => x.chose)?.chose === 'No' && got.filter((x) => x.message).length === 1 && got.find((x) => x.message).message === 'yes, remove it' && !(await queueOf(paneId)).length, `${which}, ${dev}: answered there, it goes in, once`, got)
+    await v.ctx.close()
+  }
+  // One waiting as a new conversation is begun: it comes back, in Chat, and is yours to send to the one that's there now.
+  for (const [dev, o, size] of [['computer', {}, { width: 1280, height: 860 }], ['small phone, dark', { phone: true, mode: 'dark' }, { width: 320, height: 640 }]]) {
+    const name = `past-${dev.replace(/\W+/g, '-')}`, cwd = path.join(kit.home, 'code', name); fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await kit.api('/agents/launch', { kind: 'grok', cwd, label: name, newSpace: name }), P = encodeURIComponent(paneId)
+    await until(async () => (await of(paneId))?.status === 'idle', 20000, 200); await sleep(1500)
+    const first = await kit.api(`/agents/${P}/prompt`, { text: 'Delete the old backups' })
+    const fresh = await kit.api(`/agents/${P}/steer`, { text: '/new' })
+    const v = await page(b, kit.url, { ...o, window: kit.windowSecret, before: noServiceWorker })
+    await v.p.setViewportSize(size)
+    await sleep(1000)
+    await v.p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x, view: 'chat' } })), paneId)
+    const line = v.p.locator('.msg.queued:visible', { hasText: 'Delete the old backups' })
+    await line.first().waitFor({ timeout: 15000 })
+    await kit.api(`/panes/${P}/keys`, { keys: ['3'] })
+    const back = v.p.locator('.queued-failed:visible')
+    const says = await until(async () => ((await back.count()) ? (await back.first().innerText()).replace(/\s+/g, ' ') : null), 25000, 200)
+    await kit.api(`/agents/${P}/prompt`, { text: 'Hello' })
+    await until(() => all(name).some((x) => x.message === 'Hello'), 15000, 200)
+    await sleep(2500)
+    const wide = await v.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    if (process.env.SHOTS) await v.p.screenshot({ path: path.join(process.env.SHOTS, `past-${which}-${name}.png`) })
+    const got = all(name).filter((x) => x.message).map((x) => x.message)
+    ok(first.queued && fresh.queued && got.join('|') === '/new|Hello' && says === 'Not sent: Grok CLI has begun a new conversation since you wrote this. Send it again if it\'s for this one too.' && wide, `${which}, ${dev}: a message waiting as a new conversation begins comes back in Chat, saying why, and holds up nothing after it`, { first, fresh, got, says, wide, queue: await queueOf(paneId) })
+    await line.locator('button', { hasText: 'Send again' }).first().click({ timeout: 5000 }).catch(() => {})
+    const went = await until(() => all(name).filter((x) => x.message === 'Delete the old backups').length === 1, 15000, 200)
+    await sleep(1500)
+    ok(went && all(name).filter((x) => x.message).length === 3 && !(await queueOf(paneId)).length, `${which}, ${dev}: and Send again sends it, once`, { got: all(name), queue: await queueOf(paneId) })
     await v.ctx.close()
   }
   for (const [dev, o, size] of [['computer', {}, { width: 1280, height: 860 }], ['phone', { phone: true }, { width: 390, height: 844 }]]) {

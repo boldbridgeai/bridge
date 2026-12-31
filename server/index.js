@@ -19,7 +19,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
 import { makeChatLag } from './chatlag.js'
-import { startsNew, isCommand } from '../shared/newchat.js'
+import { startsNew, mayStartNew, isCommand } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
 import { carryClaude } from './movefolder.js'
@@ -1551,7 +1551,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   // (Claude Code's /new and /reset aren't in every version: its log of the new one says it was taken.)
   if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
     rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
-  }
+  } else if (!mid && mayStartNew(agent.kind, text) && !(agent.kind === 'claude' && rt.leave)) queue.begins(paneId, entered) // (for what waits to go to it)
   if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId, text)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
   if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
@@ -3772,7 +3772,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   // (Closed a moment ago, and open again, Undo say: what was still held for it is its own.)
   const was = archive.all().find((x) => x.sessionId === sessionId)?.oldPaneId
-  if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId)
+  if (was && out?.paneId && !(await rt.fleet()).agents.some((a) => a.paneId === was)) queue.follow(was, out.paneId, { over: fresh && saidTo(was) })
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -3818,6 +3818,7 @@ async function restartAgent(a, o = {}) {
   await o.first?.()
   const name = a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || adapter(a.kind).label
   const place = (f.tabs || []).filter((t) => t.workspaceId === a.workspaceId).findIndex((t) => t.tabId === a.tabId)
+  const said = saidTo(a.paneId)
   const named = namedTabs.has(String(a.tabId))
   const env = rt.envOf?.(a.paneId) || null
   const access = 'access' in o ? o.access : rt.accessOf?.(a.paneId) || null
@@ -3843,7 +3844,7 @@ async function restartAgent(a, o = {}) {
       multiSubagent.movePane(a.paneId, out.paneId)
       replaced.set(a.paneId, { to: out.paneId, at: Date.now() })
       pruneReplaced()
-      queue.follow(a.paneId, out.paneId) // (what's held for it)
+      queue.follow(a.paneId, out.paneId, { over: !!o.fresh && said }) // (what's held for it)
     }
   } finally {
     restarting.delete(a.paneId)
@@ -4413,6 +4414,14 @@ function wakeFleet() {
 rt.onActivity?.(wakeFleet)
 queue.onAdd(wakeFleet)
 queue.onLost((texts) => notify.closedWith(texts, cfg))
+// Whether anything was said to an agent, as far as Bridge AI knows.
+const saidTo = (paneId) => termChat.sentTo(paneId).length > 0 || (rt.submittedAt?.(paneId) || 0) > 0
+// When the conversation in an agent's terminal took over from another there: begun in it, or as it was
+// reopened with nothing of the one it had (ms; 0: it's the first).
+const conversationSince = (paneId) => {
+  const w = rt.whence?.(paneId)
+  return Math.max(w?.left?.at || 0, w?.blank && termChat.sentTo(paneId).some((n) => n.in < w.startedAt) ? w.startedAt : 0)
+}
 // (By itself, whatever set it going: what it delivers is whose it was held as, never the person's whose
 // request woke it.)
 const pollFleet = () => origin.asBridge(lookAtFleet)
@@ -4427,7 +4436,7 @@ async function lookAtFleet() {
       const same = () => gen === fleetGen
       const held = queue.changes()
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40), (id) => rt.whence?.(id)?.left?.at)) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? putIn(id, text, a, item) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40), conversationSince)) f = await fleetView()
       // (One queued as its agents' screens were read isn't in what was read before that: shown that, every
       // window had it gone until the next look.)
       else if (queue.changes() !== held) f = await fleetView()

@@ -235,7 +235,6 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
     } catch (e) { if (e.code === 'not_at_prompt') throw e /* else couldn't read the screen: typeIn looks again */ }
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
   }
-  if (cleared && ours(cleared, leftThere.get(paneId), true)) cleared = null
   // held: it waited for the agent, which may have ended as it started since. One whose box can't be
   // read is typed into blind, so its program is looked at right before. (Always, for one whose screen
   // says when its box is up: agents.js drawn.)
@@ -277,9 +276,9 @@ export class NotSent extends Error {
   }
 }
 
-// What a try left in a box, by terminal. In one that can't be read, while it's seen to be there, a message that
-// isn't it (that one taken back since, or changed) waits, or they'd go as one; in one that can, it makes room as
-// any draft does, and isn't given back as if it were one.
+// What a try left in a box that can't be read, by terminal: while it's seen to be there, a message that isn't it
+// (that one taken back since, or changed) waits, or they'd go as one. (In one that can, it makes room as any draft
+// does, and is given back.)
 const leftThere = new Map()
 
 // Why a message to one whose box can't be read waits, by its screen; null: it goes. One reader for the queue's look
@@ -422,7 +421,7 @@ export async function typeIn(rt, paneId, text, agent, { tell = true, there = fal
   let entered = at // (before its Enter, never after: its log can have it at once)
   // (herdr presses Enter itself, and turns down an agent that waits, but for one with shown: herdr.js prompt.)
   const r = there ? null : await rt.prompt(paneId, text, { ...how, enter: !how.shown && !!rt.pressesEnter?.(paneId) }).catch((e) => { throw refused(e, text) })
-  try { const out = await sendIt(); leftThere.delete(paneId); return out } catch (e) { leftThere.set(paneId, text); throw leftIn(e, text) }
+  try { return await sendIt() } catch (e) { throw leftIn(e, text) }
   async function sendIt() {
     let seen = null
     if (!r?.entered) {
