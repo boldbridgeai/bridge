@@ -496,7 +496,7 @@ async function phone(name) {
 // while on an answer and on a message.
 const lateAgent = (log) => `const fs=require('fs'),path=require('path');if(process.argv.includes('--version')){console.log('0.50.0');process.exit(0)}
 const who=path.basename(process.argv[1]),put=(x)=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({who,cwd:path.basename(process.cwd()),...x})+'\\n'),E='─'.repeat(70)
-const C=path.basename(process.cwd())==='chief';let on=false,had=false,busy=false,buf='',said='Shall I remove it? (y/n)';const Q=C?${JSON.stringify(['  Remove the branch?', '', '  [ Yes ]   [ No ]'])}:${JSON.stringify(NUMBERED)}
+const C=path.basename(process.cwd())==='chief';let on=false,had=false,busy=false,buf='',said=C?'Ready.':'Shall I remove it? (y/n)';const Q=C?${JSON.stringify(['  Remove the branch?', '', '  [ Yes ]   [ No ]'])}:${JSON.stringify(NUMBERED)}
 const work=()=>{if(C){busy=true;setTimeout(()=>{busy=false;draw()},4000)}}
 const draw=()=>process.stdout.write('\\x1b[2J\\x1b[H'+['● '+said,'',...(on?Q:[...(busy?['∙ Thinking (Esc to interrupt)']:[]),E,'❯ '+(buf||'Type @ to mention files, / for commands'),E,' Shift+Tab cycle mode'])].join('\\r\\n'))
 if(process.stdin.isTTY)process.stdin.setRawMode(true)
@@ -574,9 +574,14 @@ try {
     const same = await kit.api(`/agents/${P}/prompt`, { text: 'yes, remove it', cid: 'late-1' }) // (a phone that didn't hear the answer)
     const held = await queueOf(paneId), sent = (await kit.api('/fleet?all=1')).delivered?.[paneId] || []
     ok(r.handed === line && !r.queued && same.handed === line && held.length === 1 && held[0].text === 'yes, remove it' && held[0].handed && held[0].failed === line && !sent.length, 'a question that comes up before its Enter: the message is in the agent\'s box and yours, kept as that, once', { r, same, held, sent })
-    // Answered, with nobody at its terminal: what comes next waits, Send now too, and it's in Needs You. Bridge AI starts again.
-    await kit.app(`/panes/${P}/keys`, { keys: ['3'] })
+    // Answered with Enter, on a busy computer (its screen comes late): that didn't send it. What comes next waits,
+    // Send now too, and it's in Needs You. Bridge AI starts again.
+    fs.writeFileSync(`${lateEnter}.read`, '')
+    await kit.app(`/panes/${P}/keys`, { keys: ['enter'] })
+    await sleep(1500); fs.rmSync(`${lateEnter}.read`)
     await until(async () => (await of(paneId))?.status === 'idle', 10000, 200)
+    const chose = all('late').map((x) => x.chose || x.message), said = (await queueOf(paneId)).filter((x) => x.handed).length
+    ok(chose.join() === 'Allow once' && said === 1, 'your Enter on its question answers that, and the message is still said to be in its box', { chose, said })
     const next = await kit.api(`/agents/${P}/prompt`, { text: 'and the docs' }), now = await kit.api(`/agents/${P}/steer`, { text: 'stop, wrong branch' })
     const again = await kit.api(`/agents/${P}/queue/${held[0]?.id}`, { now: true }, 'PATCH').then(() => 'sent again', (e) => e.message)
     const needs = await until(async () => (await kit.api('/needs-you')).items?.find((x) => x.paneId === paneId && x.held), 20000, 500)

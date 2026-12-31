@@ -2662,15 +2662,18 @@ async function chiefPane(pane) {
 // from then on, as one sent from Chat is (sent: the steps as you made them, drafts.js yourLines).
 const MINE = new Set(['person', 'page'])
 async function typesIn(who, pane, steps, type, sent = steps) {
-  // (An Enter there that answers nothing sends what was left in its box: onHanded. Its screen as it was before that.)
+  // (An Enter there that answers nothing sends what was left in its box: onHanded. Its screen is read before it's
+  // typed: once a question is answered, there's none to see.)
   const left = origin.entered(steps) ? queue.handedIn(pane) : null
-  if (left) rt.read(pane, 60).then(async (s) => {
-    const a = await agentAt(pane)
-    if (!a || waitsFor(a.kind, s, left)) return
-    if (MINE.has(who)) origin.sentOn(pane)
-    for (const x of queue.handedGone(pane)) screenUse.forget(x.id)
-    pushFleet()
-  }).catch(() => { /* still said */ })
+  const sends = !!left && await rt.read(pane, 60).then(async (s) => { const a = await agentAt(pane); return !!a && !waitsFor(a.kind, s, left) }).catch(() => false)
+  const r = await typesAs(who, pane, steps, type, sent)
+  if (!sends) return r
+  if (MINE.has(who)) origin.sentOn(pane)
+  for (const x of queue.handedGone(pane)) screenUse.forget(x.id)
+  pushFleet()
+  return r
+}
+async function typesAs(who, pane, steps, type, sent) {
   if (!MINE.has(who)) {
     if (!(await chiefPane(pane))) return type('bridge')
     return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type('bridge') })
