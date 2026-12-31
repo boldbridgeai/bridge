@@ -20,7 +20,8 @@
 //   Whatever you keep of what was noted in one of its answers that had some of theirs, it isn't given again.
 //   A post of its own that's no answer, its hello, holds nothing up; a card that asks you about something does,
 //   and is never taken for a part of the answer before it. On an app the bots share, neither is given as
-//   something a person said, nor is what another bot posted, but where a shortcut was used on it.
+//   something a person said, nor is what another bot posted, but where a shortcut was used on it. What it told
+//   somebody it remembers about them goes by the notes it told.
 //   An answer that starts just as it's over is left out like the rest. One you haven't sent says that it may
 //   repeat them, and isn't sent the first time. Who was forgotten still is once that month of the record goes.
 //   Stopped just as it was over, before they were told: they're told as Bridge AI starts again.
@@ -715,13 +716,13 @@ try {
       askOwner: async (owner, x) => put(`D${owner.id}`, x.kind === 'memory' ? `${x.bot} would like to remember: ${x.text}` : `${x.who} asked ${x.where}: ${x.question}`),
       context: async ({ channel: c, thread, ts }) => ({ kind: thread ? 'thread' : c.startsWith('D') ? 'dm' : 'channel', messages: there.filter((x) => x.channel === c && (thread ? x.thread === thread || x.ts === thread : !x.thread) && x.ts !== ts).map(({ channel: _, thread: __, ...x }) => x), pins: [] }) })
     const own = plat === 'slack' ? '' : `${plat}:`
-    const say = async (id, who, text, { dm = false, thread = null, channel: c = dm ? `D${who.id}` : 'C77', ...more } = {}) => {
+    const say = async (id, who, text, { dm = false, thread = null, channel: c = dm ? `D${who.id}` : 'C77', mention = true, ...more } = {}) => {
       await sleep(3)
       const { ts } = put(c, text, { person: who, thread })
       const had = there.length
-      d.hear(id, { ts, channel: own + c, thread, mention: true, dm, typed: true, from: { ...who, id: own + who.id }, text, place: { id: own + c, kind: dm ? 'dm' : 'channel', name: dm ? null : 'launch', private: true, platform: plat }, at: new Date().toISOString(), reply: { channel: c, thread, platform: plat }, platform: plat, ...more })
-      const its = () => there.slice(had).filter((x) => x.you && x.channel === c)
-      await until(() => its().length, 8000, 20)
+      d.hear(id, { ts, channel: own + c, thread, mention, dm, typed: true, from: { ...who, id: own + who.id }, text, place: { id: own + c, kind: dm ? 'dm' : 'channel', name: dm ? null : 'launch', private: true, platform: plat }, at: new Date().toISOString(), reply: { channel: c, thread, platform: plat }, platform: plat, ...more })
+      const its = () => there.slice(had).filter((x) => x.you && [c, `D${who.id}`].includes(x.channel))
+      if (mention) await until(() => its().length, 8000, 20)
       await sleep(150)
       return its().map((x) => x.text).join('\n')
     }
@@ -749,6 +750,38 @@ try {
       r[who.name] = [!!card, briefs.length === 1 && briefs[0].includes('Where are the forms?'), briefs[0]?.includes('surgery'), kept(id).length, /^Done: /.test(one)]
     }
     ok(r.Dana.join() === 'true,true,false,0,true' && r.Sam.join() === 'true,true,true,1,true', 'the same in your direct messages there, where it asks you in words: one with Dana\'s words isn\'t given, one with Sam\'s is', r)
+  })
+  await part('What it told somebody it remembers', async () => {
+    const r = {}
+    // (On Discord, asked in a channel, it's told in their direct messages. A version before didn't record which
+    // notes it told.)
+    for (const k of ['Slack', 'deleted by you', 'told by a version before', 'nothing of Dana\'s']) {
+      const plat = k === 'Discord' ? 'discord' : 'slack'
+      const id = bot(`Desk knows, ${k}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
+      const { there, put, connector, say } = through(plat)
+      const [dana, sam, eve] = [DANA, SAM, EVE].map((x, i) => (plat === 'discord' ? { id: `900${i + 1}`, name: x.name } : x))
+      d.add(id, combine({ id }, { [plat]: connector }))
+      says = () => 'In Sales.'
+      await say(id, sam, 'Where are the forms?', { dm: true }) // (clean, and posted there just before)
+      await say(id, sam, 'Who covers on 12 June?')
+      const thread = there.find((x) => x.text === 'Who covers on 12 June?').ts
+      await say(id, k === 'nothing of Dana\'s' ? eve : dana, 'I have Larkspur surgery then', { thread, mention: false })
+      says = (b) => (b.includes('surgery') ? 'You do.\nREMEMBER about yourself: You cover for the Larkspur surgery' : 'Fine.')
+      await say(id, sam, 'So who?', { thread })
+      const note = kept(id)[0]
+      if (k === 'told by a version before') {
+        const text = `Here's what I remember about you:\n• ${note.text}`
+        d.record(id, 'sent', { ...at(id, 1, `D${sam.id}`), kind: 'command', how: 'told', text, channel: `D${sam.id}`, posted: put(`D${sam.id}`, text).ts })
+      } else await say(id, sam, '!what do you know about me', { dm: plat === 'slack' })
+      const told = there.at(-1).channel === `D${sam.id}` && there.at(-1).text.includes(note.text)
+      const one = await say(id, dana, '!forget me')
+      if (k === 'deleted by you') d.memory.remove(id, note.id, { by: 'Tester' })
+      briefs.length = 0
+      says = (b) => (b.includes('surgery') ? 'It waits.\nREMEMBER about yourself: Somebody covers for a surgery' : 'Fine.')
+      await say(id, sam, 'What was that?', { dm: true })
+      r[k] = [told, /^Done/.test(one), briefs.length === 1 && briefs[0].includes('Where are the forms?'), briefs[0]?.includes('surgery'), kept(id).some((x) => /Somebody covers/.test(x.text))].join()
+    }
+    ok(Object.entries(r).every(([k, x]) => x === (k === 'nothing of Dana\'s' ? 'true,true,true,true,true' : 'true,false,true,false,false')), 'to Sam, about Sam, with a note from Dana\'s words in it: once Dana is forgotten it\'s given to no agent, whether you delete that note or not; one with nothing of Dana\'s is', r)
   })
   await part('On an app the bots share', async () => {
     const [id, files] = ['Desk shared', 'Files shared'].map((x) => bot(x, { memory: 'approve', auto: true, answerers: ['model:test:one'] }))

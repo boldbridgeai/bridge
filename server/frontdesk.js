@@ -170,7 +170,7 @@ import { makeRuns } from './botruns.js'
 import * as counts from './counts.js'
 // (isPublic: a channel everyone there can read, by its platform's registry: a Discord or Teams
 // channel is public to its server or team unless it says it's private.)
-import { platformOf, PLATFORMS, CAPS, laterTs, isPublic, orderIn, commandIn } from './connector.js'
+import { platformOf, PLATFORMS, CAPS, laterTs, isPublic, orderIn, commandIn, idOf } from './connector.js'
 import * as botfiles from './botfiles.js'
 import * as botattach from './botattach.js'
 import * as botsessions from './botsessions.js'
@@ -1412,15 +1412,16 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
     if (cmd === 'what do you know about me') {
       const items = b.memory.ofPerson(q.from?.id)
+      const notes = items.length ? { notes: items.map((x) => x.id) } : {} // (for whoever else they turn out to be about: postsOf)
       // (And whether it keeps an account of your earlier conversations, to pick up where you left off.)
       const ours = b.people.of(q.from?.id)?.kept.length || 0
       const also = ours ? `I also keep a short account of our last ${ours === 1 ? 'conversation' : `${ours} conversations`}, so I can pick up where we left off.` : ''
       const text = items.length ? `Here's what I remember about you:\n${items.map((x) => `• ${x.text}`).join('\n')}${also ? `\n${also}` : ''}\nSay !forget me and I'll forget it.` : ours ? `${also} Say !forget me and I'll forget it.` : 'I don\'t remember anything about you.'
-      // (In a channel, only they see it.)
+      // (In a channel, only they see it: on Discord, in their direct messages with it, where it's read back.)
       if (q.place?.kind !== 'dm' && chan(b, q).whisper) {
-        try { await chan(b, q).whisper(q.reply, q.from?.id, text); record(id, 'sent', at(q, { kind: 'command', how: 'told', privately: true, text })); return } catch { /* then in the thread */ }
+        try { const r = await chan(b, q).whisper(q.reply, q.from?.id, text); record(id, 'sent', at(q, { kind: 'command', how: 'told', privately: true, text, ...notes, ...(r?.ts && r.channel ? { channel: idOf(platOf(q), r.channel), posted: r.ts } : {}) })); return } catch { /* then in the thread */ }
       }
-      return say(text)
+      return queue(id, q, 'command', text, notes)
     }
     if (cmd === 'forget me') {
       // (Only as they said it themselves: neither a test's, asked here as them, nor what an app posted as them.)
@@ -3404,7 +3405,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         const r = await chan(b, q).post(q.reply, out.text, { files: out.files, stream, ...(buttons ? { buttons } : {}) })
         data.outbox = data.outbox.filter((x) => x !== o)
         save()
-        record(o.bot, 'sent', at(q, { kind: o.kind, how: o.kind !== 'answer' ? 'told' : q.auto ? 'auto' : 'approved', by: o.kind === 'answer' && !q.auto ? o.by || you() : null, ...(o.via ? { via: o.via } : {}), text: out.text, posted: r?.ts || null, ...(r?.streamed ? { streamed: true } : stream ? { streamed: false, streamError: r?.streamError || null } : {}), ...(out.files.length ? { files: out.files.map((f) => f.name) } : {}) }))
+        record(o.bot, 'sent', at(q, { kind: o.kind, how: o.kind !== 'answer' ? 'told' : q.auto ? 'auto' : 'approved', by: o.kind === 'answer' && !q.auto ? o.by || you() : null, ...(o.via ? { via: o.via } : {}), text: out.text, ...(o.notes ? { notes: o.notes } : {}), posted: r?.ts || null, ...(r?.streamed ? { streamed: true } : stream ? { streamed: false, streamError: r?.streamError || null } : {}), ...(out.files.length ? { files: out.files.map((f) => f.name) } : {}) }))
         // (Its buttons, to settle once what they're about is decided or undone.)
         if (buttons && o.change && r?.ts) record(o.bot, 'approval.asked', at(q, { write: o.change, inThread: true, ...(o.undo ? { undo: true } : {}), via: 'slack', channel: r.channel || q.reply?.channel || q.channel, ts: r.ts, text: clip(out.text, 3000) }))
         if (buttons && o.push && r?.ts) record(o.bot, 'approval.asked', at(q, { push: o.push, inThread: true, via: 'slack', channel: r.channel || q.reply?.channel || q.channel, ts: r.ts }))

@@ -36,29 +36,32 @@ export const squash = (s) => String(s || '').normalize('NFKC').replace(/[^\p{L}\
 export const noteStart = (name) => `(${name} handed this to you: `
 export const withoutNote = (text, name) => { const s = String(text || ''); const i = name ? s.lastIndexOf(noteStart(name)) : -1; return i < 0 ? s : s.slice(0, i).trimEnd() }
 
-// Which of its posts in a channel (l: [ts, question], as they went) one is, by its question: a part of a long
-// one, which the record doesn't have, goes by the one before it. (None: it isn't in the record.)
+// Which of its posts in a channel (l: [ts, what it goes by], as they went) one is: a part of a long one, which
+// the record doesn't have, goes by the one before it. (None: it isn't in the record.)
 function postAt(l, ts) {
   let [a, b] = [0, l?.length || 0]
   while (a < b) { const i = (a + b) >> 1; if (laterTs(l[i][0], ts)) b = i; else a = i + 1 }
   return l?.[a - 1]?.[1] || null
 }
-// What a bot has posted, as its record is read through (take): its answers, and its cards asking you about
-// something, which may repeat that and are never a part of the answer before them. of(channel, ts): { q },
-// the question it answered or asks you about, { note }, what it remembered that it asks you about, or null.
+// What a bot has posted, as its record is read through (take): its answers and replies, and its cards asking
+// you about something, which may repeat that and are never a part of the answer before them. of(channel, ts):
+// what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered that it
+// asks you about, or that it told someone it remembers about them ('?': which, a version before didn't say).
 // (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
 export function postsOf() {
-  const answers = new Map() // by channel: [ts, question], in order
+  const answers = new Map() // by channel: [ts, what it goes by], in order
   const each = new Map() // by channel and ts
   return {
     take(e) {
-      if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, e.memory ? { note: e.memory } : { q: e.q })
+      if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, e.memory ? { notes: [e.memory] } : { q: e.q })
       if (e.type !== 'sent' || !e.posted) return
-      each.set(`${e.channel}:${e.posted}`, { q: e.q })
+      const notes = e.notes || (e.kind === 'command' && /^Here's what I remember about you:/.test(e.text) ? ['?'] : null)
+      const x = { q: e.q, ...(notes ? { notes } : {}) }
+      each.set(`${e.channel}:${e.posted}`, x)
       answers.set(e.channel, answers.get(e.channel) || [])
-      answers.get(e.channel).push([e.posted, e.q])
+      answers.get(e.channel).push([e.posted, x])
     },
-    of(channel, ts) { const q = postAt(answers.get(channel), ts); return each.get(`${channel}:${ts}`) || (q ? { q } : null) },
+    of: (channel, ts) => each.get(`${channel}:${ts}`) || postAt(answers.get(channel), ts),
   }
 }
 
@@ -118,14 +121,14 @@ export function makeWhose({ bots, gone, nameOf }) {
     const byNote = (q, x, when) => { const l = levelOfNote(x, when); up(q, l); if (l === UNTOLD) untold.add(q); if (l === SURE) { out.read.add(q); out.given.add(q) } }
     // An answer given another, by its question; and one of its own posts (as: the name it went under, where
     // the bots share a connection: another bot's isn't given to it). A card asking you about something is
-    // that something's. One the record doesn't have, and that's no older than it, says nothing anybody said:
+    // that something's, and what it told someone it remembers is those notes' too. One the record doesn't have, and that's no older than it, says nothing anybody said:
     // its hello, or what it says to your "approve 1".
     const byAnswer = (q, x) => { up(q, level(x)); if (!askers.has(x) || untold.has(x)) untold.add(q) }
     const byPost = (q, channel, { ts, as = null }, when) => {
       const x = own.of(channel, ts)
-      if (x?.note) byNote(q, x.note, when)
-      else if (x) byAnswer(q, x.q)
-      else if ((!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
+      if (x?.q) byAnswer(q, x.q)
+      for (const n of x?.notes || []) byNote(q, n, when)
+      if (!x && (!as || as === nameOf(id)) && !(timeOfTs(ts) > first)) untold.add(q)
     }
     const before = (e) => e.at <= f.at || (e.type !== 'received' && !!e.q && String(st.questions.get(e.q)?.heardAt) <= f.at)
 
