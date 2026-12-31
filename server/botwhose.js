@@ -48,13 +48,13 @@ function postAt(l, ts) {
 // text): what it goes by, or null: q, the question it answered or asks you about; notes, what it remembered
 // that it asks you about, or that it told someone it remembers about them ('?': which, a version before didn't
 // say; nor, on Discord, which post it was, where it told them privately: known by how it starts). A card's, or
-// one with notes, says it word for word. at: only what's in the record by its id, for one that isn't known to
-// be this bot's.
+// one with notes, says it word for word. at: only that very post, for one that isn't known to be this bot's.
 // (A card's channel is as its platform gave it: the desk's own id for it is idOf's.)
 const TOLD = /^Here's what I remember about you:/
 export function postsOf() {
   const answers = new Map() // by channel: [ts, what it goes by], in order
   const each = new Map() // by channel and ts
+  const at = (channel, ts, text = '') => each.get(`${channel}:${ts}`) || (TOLD.test(text) ? { notes: ['?'] } : null)
   return {
     take(e) {
       if (e.type === 'approval.asked' && e.ts) each.set(`${idOf(e.via, e.channel)}:${e.ts}`, { card: true, ...(e.memory ? { notes: [e.memory] } : { q: e.q }) })
@@ -65,8 +65,8 @@ export function postsOf() {
       answers.set(e.channel, answers.get(e.channel) || [])
       answers.get(e.channel).push([e.posted, x])
     },
-    of: (channel, ts, text = '') => each.get(`${channel}:${ts}`) || (TOLD.test(text) ? { notes: ['?'] } : postAt(answers.get(channel), ts)),
-    at: (channel, ts) => each.get(`${channel}:${ts}`) || null,
+    of: (channel, ts, text) => at(channel, ts, text) || postAt(answers.get(channel), ts),
+    at,
   }
 }
 
@@ -191,16 +191,17 @@ export function makeWhose({ bots, gone, nameOf }) {
         c.heard = Math.max(c.heard, l)
       }
       for (const [k, i, m] of ['messages', 'pins'].flatMap((k) => (e[k] || []).map((m, i) => [k, i, m]))) {
-        // (Its own: one on a shared app that isn't known to be is, where the record has it.)
-        const x = !m ? null : m.you ? own.of(e.channel, m.ts, m.text) : own.at(e.channel, m.ts)
+        // (app: a card, or another bot's, on a shared app; or from a version before, that took it for something
+        // a person said, with only as, or on Teams an app's id.)
+        const app = !!m && !m.you && (m.shared || m.as !== undefined || /^28:/.test(m.person?.id))
+        const x = !m ? null : m.you ? own.of(e.channel, m.ts, m.text) : own.at(e.channel, m.ts, app ? m.text : '')
         if (x?.card || x?.notes) quoted.set(e.prev, [...(quoted.get(e.prev) || []), [`${k}.${i}.text`, x]])
         if (m?.you) byPost(e.q, e.channel, m, e.at, x)
         else if (isThem(m?.person?.id, pid)) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
-          // (A card, or another bot's, on a shared app: shared, given only when it's what's asked about; or
-          // from a version before, that took it for something a person said, with only as. What another bot's
-          // goes by isn't in this record.)
+          // (Of these, a shared one is given only when it's what's asked about. What another bot's goes by isn't
+          // in this record.)
           if (!x) other(m.text)
-          if (m.shared ? m.subject : m.as !== undefined) { if (x) byWhat(e.q, x, e.at); else if (m.subject) up(e.q, MAY); else untold.add(e.q) }
+          if (m.shared ? m.subject : app) { if (x) byWhat(e.q, x, e.at); else if (m.subject) up(e.q, MAY); else untold.add(e.q) }
         }
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)

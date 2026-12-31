@@ -864,42 +864,46 @@ try {
     ok(about && was.length === 1 && was[0][0] === 'kept' && waits(two) && aside(kept(id)[0], DANA) && !(await asked('Foxglove', id, SAM, 'And this?', { thread: post, via: 'shortcut', about: post, channel: 'C88' })), 'the one a shortcut was used on is given; what\'s noted from it is set aside for whoever asks to be forgotten, and it isn\'t given after', [about, was, two, texts(id)])
   })
   await part('On a shared app, in a version before', async () => {
-    // (Which gave it a card, or another bot's post, as something a person said: as there, without shared.)
+    // (Which gave it a card, or another bot's post, as something a person said: as there, without shared; on
+    // Teams, without as either, with the app's id.)
+    conns.create({ platform: 'teams', name: 'Acme Helper', shared: true })
     const r = {}
     let n_ = 0
-    for (const k of ['a card with Dana\'s words', 'a card with Sam\'s', 'another bot\'s post']) {
+    for (const [plat, k] of ['slack', 'teams'].flatMap((p) => ['a card with Dana\'s words', 'a card with Sam\'s', 'another bot\'s post'].map((x) => [p, x]))) {
       const id = bot(`Desk before ${++n_}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
-      const { put, connector, say } = through('slack')
+      const { put, connector, say } = through(plat)
       const hubs = makeHubs({ bots: () => store.live(), desk: new Proxy({}, { get: (_, x) => (...a) => d[x]?.(...a) }), make: connector })
-      const view = hubs.view(id, 'slack')
-      const read = async (a) => { const c = await view.context(a); return { ...c, messages: c.messages.map(({ shared: _, ...m }) => m) } }
-      d.add(id, combine({ id }, { slack: () => new Proxy(view, { get: (v, x) => (x === 'context' ? read : v[x]) }) }))
+      const view = hubs.view(id, plat)
+      const read = async (a) => { const c = await view.context(a); return { ...c, messages: c.messages.map(({ shared: _, as, ...m }) => (plat === 'slack' ? { ...m, ...(as === undefined ? {} : { as }) } : { ...m, person: m.person.id === 'U0APP' ? { ...m.person, id: '28:app' } : m.person })) } }
+      d.add(id, combine({ id }, { [plat]: () => new Proxy(view, { get: (v, x) => (x === 'context' ? read : v[x]) }) }))
       const who = k === 'a card with Sam\'s' ? SAM : DANA
       says = () => 'Not yet.'
       await say(id, who, 'Can we launch after the Larkspur surgery?')
       const q = events(id).findLast((e) => e.type === 'received')
       const c = `D${OWNER.id}`
       if (k === 'another bot\'s post') put(c, 'On hold for the Larkspur surgery', { as: 'Files shared' })
-      else d.record(id, 'approval.asked', { q: q.q, conv: q.conv, via: 'slack', channel: c, ts: put(c, `${who.name} asked #launch: ${q.text}`).ts })
+      else d.record(id, 'approval.asked', { q: q.q, conv: q.conv, via: plat, channel: c, ts: put(c, `${who.name} asked #launch: ${q.text}`).ts })
       says = (b) => (b.includes('surgery') ? 'It waits.\nREMEMBER about yourself: Something waits for the surgery' : 'Fine.')
       await say(id, OWNER, 'What was that about?', { dm: true })
       const was = kept(id).map((x) => x.state).join()
       const said = await say(id, DANA, '!forget me')
-      r[k] = [was, aside(kept(id)[0], DANA), /^Done/.test(said), /1 thing I noted had something to go by that isn't in my record/.test(said)].join()
+      r[`${plat}: ${k}`] = [was, aside(kept(id)[0], { id: plat === 'slack' ? DANA.id : `teams:${DANA.id}` }), /^(\*\*.+:\*\* )?Done: /.test(said), // (there, after the bot's name)
+        /1 thing I noted had something to go by that isn't in my record/.test(said)].join()
     }
-    ok(r['a card with Dana\'s words'] === 'kept,true,false,false' && r['a card with Sam\'s'] === 'kept,false,true,false' && r['another bot\'s post'] === 'kept,false,false,true', 'what was noted from a card goes by what the card is about; from another bot\'s post, nobody can tell, and it\'s said', r)
+    ok(['slack', 'teams'].every((p) => r[`${p}: a card with Dana's words`] === 'kept,true,false,false' && r[`${p}: a card with Sam's`] === 'kept,false,true,false' && r[`${p}: another bot's post`] === 'kept,false,false,true'), 'what was noted from a card goes by what the card is about; from another bot\'s post, nobody can tell, and it\'s said', r)
   })
   await part('What it read of its own, in its record', async () => {
     // (What a card, or what it told Dana it remembers, says again: in the record of the answers that read it.)
+    conns.create({ platform: 'discord', name: 'Acme Helper', shared: true })
     const r = {}
     let n_ = 0
-    for (const k of ['a card about a question', 'about a note', 'about a note, on a shared app', 'what it told Dana', 'told on Discord by a version before', 'a card about Sam\'s question']) {
+    for (const k of ['a card about a question', 'about a note', 'about a note, on a shared app', 'what it told Dana', 'told on Discord by a version before', 'told on Discord by a version before, on a shared app', 'a card about Sam\'s question']) {
       const id = bot(`Desk again ${++n_}`, { memory: /told/.test(k) ? 'auto' : 'approve', auto: true, answerers: ['model:test:one'] })
       const plat = /Discord/.test(k) ? 'discord' : 'slack'
       const { there, put, connector, say } = through(plat)
       const [dana, sam, you] = [DANA, SAM, OWNER].map((x, i) => (plat === 'discord' ? { id: `900${i + 1}`, name: x.name } : x))
       const hubs = makeHubs({ bots: () => store.live(), desk: new Proxy({}, { get: (_, x) => (...a) => d[x]?.(...a) }), make: connector })
-      d.add(id, combine({ id }, { [plat]: /shared/.test(k) ? () => hubs.view(id, 'slack') : connector }))
+      d.add(id, combine({ id }, { [plat]: /shared/.test(k) ? () => hubs.view(id, plat) : connector }))
       says = () => (/told/.test(k) ? 'Noted.\nREMEMBER about Dana: Has Larkspur surgery on 12 June' : 'Not yet.')
       const who = /Sam/.test(k) ? sam : dana
       await say(id, who, /told/.test(k) ? 'I have Larkspur surgery on 12 June' : /question/.test(k) ? 'Can we launch after the Larkspur surgery?' : `remember that ${TEACH}`)
