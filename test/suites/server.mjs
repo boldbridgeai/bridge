@@ -30,7 +30,7 @@ const { ok, skip, done } = checks('server')
   const used = usedPackages(['server', 'shared', 'scripts', 'chief'].map((d) => path.join(ROOT, d)))
   const has = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).dependencies)
   const kept = has.filter((d) => used.has(d)), left = has.filter((d) => !used.has(d))
-  ok(['ccusage', 'express', 'node-pty', 'ws', 'sharp', 'sherpa-onnx-node'].every((d) => !has.includes(d) || kept.includes(d)) && kept.includes('ccusage') && left.includes('react') && left.includes('@xterm/xterm'), "and every package it uses is in the app, one it starts by its path too; the page's stay out", { kept, left })
+  ok(['ccusage', 'express', 'node-pty', 'ws', 'sharp', 'sherpa-onnx-node', 'phonon-tts'].every((d) => !has.includes(d) || kept.includes(d)) && kept.includes('ccusage') && left.includes('react') && left.includes('@xterm/xterm'), "and every package it uses is in the app, one it starts by its path too; the page's stay out", { kept, left })
 }
 const kit = await startKit('server', { env: { BRIDGE_TAILNET_OWNER: 'me@example.com' } }) // who this computer is on Tailscale
 // The data folder (recordings, transcripts, notes, logs) is readable by you only, whatever the umask.

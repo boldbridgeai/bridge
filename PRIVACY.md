@@ -287,10 +287,10 @@ with a summary Bridge AI makes on your computer of what it shows (your agents, w
 asked and said, what waits on you, the agent on your screen; of an agent or a chat on a model on this
 computer only its kind, its space, how it's doing and the name you gave it if you did, never what it
 was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
-fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
-Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
-computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
-NG on your computer.
+fetched from the internet), by the natural voice made on your computer once you download it in Settings ›
+Meetings & Voice or in Talk's card (Phonon in English, Supertonic 3 in the other languages, each one download
+from Hugging Face when you ask for it; the answer is read on your computer and its sound goes only to the
+device you're using), or, on a device with none, by eSpeak NG on your computer.
 
 Tapping Talk opens a conversation, and the microphone of the device you tapped it on stays on until it ends:
 you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and

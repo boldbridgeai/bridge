@@ -109,13 +109,13 @@ async function hasBattery() {
 // The voices Read Aloud can use here: the natural voice once it's downloaded, and the computer's own
 // (a Mac's and Windows' always, Linux's where eSpeak NG is). none: why there's none, and its fix.
 async function voices() {
-  const st = await deps.voice?.status?.().catch(() => null)
+  const st = await deps.voice?.status?.({ lang: deps.lang?.() || 'en' }).catch(() => null)
   const out = []
   if (st?.natural?.have) out.push({ id: 'natural', label: `Natural voice (${st.natural.label})` })
   if (IS_MAC || process.platform === 'win32') out.push({ id: 'system', label: IS_MAC ? 'This Mac\'s voice' : 'This PC\'s voice' })
   else if (st?.espeak) out.push({ id: 'system', label: 'eSpeak NG' })
   const later = !out.some((v) => v.id === 'natural') && st?.natural ? 'The natural voice can be downloaded in Settings › Meetings & Voice › Spoken Answers.' : null
-  return { list: out, later, canNatural: !!st?.natural }
+  return { list: out, later, canNatural: !!st?.natural, natural: st?.natural?.have ? st.natural.voices[0].key : null }
 }
 
 // Each tool as this computer has it: offered or not, and what it takes and asks here. A tool that
@@ -503,6 +503,7 @@ function context(j, t, opts, tmpDir, here, into = null, person = null) {
     if (input != null) p.stdin.end(input)
     else p.stdin.end()
   })
+  let reader = null
   const c = {
     inputs: j.files, opts, here, person, signal, check,
     get done() { return j.done },
@@ -526,7 +527,8 @@ function context(j, t, opts, tmpDir, here, into = null, person = null) {
     textOf: (file, max) => deps.textOf(file, max),
     get model() { return j.model },
     get voices() { return j.voices || [] },
-    speakNatural: (words) => deps.voice.speak(words, { engine: 'natural', lang: deps.lang?.() || 'en' }),
+    // (One voice for all of a job: another whose download ends meanwhile makes its sound at another rate.)
+    speakNatural: async (words) => { reader ??= { voice: (await voices()).natural, lang: deps.lang?.() || 'en' }; return deps.voice.speak(words, { engine: 'natural', ...reader }) },
     get espeak() { return j.espeak },
   }
   return c
