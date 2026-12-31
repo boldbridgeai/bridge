@@ -97,7 +97,12 @@ try {
   ok(at >= 0 && typed.slice(at + 1).filter((c) => c === '\r').length === 2, 'Enter went twice, no more', typed.slice(at))
   flag('codex-enter-newline', false)
   const r6 = await send(cx.paneId, kept)
-  ok(r6.ok && r6.taken === true && r6.cleared === kept, 'sent again: what was left in its box is cleared first', r6)
+  // (Cleared: the keys that take it out came before it was typed in again. Not said to have been, as Chat would put it
+  // back in the message box, or say it cleared the very words that just went.)
+  const since = fs.readFileSync(path.join(kit.home, 'codex-typed.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).slice(typed.length)
+  const again = since.findIndex((c) => c.includes(kept))
+  ok(r6.ok && r6.taken === true && again > 0 && since.slice(0, again).join('').split('\x7f').length > kept.length, 'sent again: what was left in its box is cleared first', { r6, since: since.map((c) => c.slice(0, 60)) })
+  ok(!r6.cleared, 'and Chat isn\'t told of it, as those are the words that go', r6.cleared)
   ok(got(cx.sessionId).filter((x) => x.includes(kept)).length === 1 && got(cx.sessionId).at(-1) === kept, 'and it goes, once, as written', got(cx.sessionId))
   await idle(cx.paneId)
 
