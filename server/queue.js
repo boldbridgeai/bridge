@@ -31,8 +31,9 @@ const ours = () => { if (adopt(q)) save(); return Object.keys(q).filter(inView) 
 // typed: when it began to be typed in, by a try that isn't known to have ended (ms). past: written for a
 // conversation that's over, it waits for you and holds up nothing (from: which one it's for, as of when; its at,
 // unless that moved on). handed: left in its agent's box for you to send from there (promptsafe.js HandedOver):
-// nothing goes in behind it, and it's never typed in again.
-export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k].map(({ typed, from, told, since, ...x }) => x)]))
+// nothing goes in behind it, and it's never typed in again. put: { at, n }: typed in and not
+// seen to go: when, and how many characters (promptsafe.js).
+export const all = () => Object.fromEntries(ours().map((k) => [paneOfKey(k), q[k].map(({ typed, from, told, since, put, ...x }) => x)]))
 // Whether one sent now goes behind others there.
 export const waits = (paneId) => { ours(); return (q[paneKey(paneId)] || []).some((x) => !x.past) }
 export const size = () => ours().reduce((n, k) => n + q[k].length, 0)
@@ -139,7 +140,7 @@ export const onAdd = (fn) => { added = fn }
 // why: what holds it, as it was found while it was typed in (promptsafe.js).
 // asks: whether an @screen in it is the person's own ask (screenuse.js claim), kept for when it's
 // changed or sent again: a program's, or a file's name, doesn't become one by that.
-export function add(paneId, text, { now = false, cid = null, pick = false, asks = false, spoken = spokenNow(), why = null } = {}) {
+export function add(paneId, text, { now = false, cid = null, pick = false, asks = false, spoken = spokenNow(), why = null, put = null } = {}) {
   ours()
   const k = paneKey(paneId)
   if (cid) {
@@ -149,7 +150,7 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
   const had = q[k], typed = cutOff(cid)
-  const item = { id: newId(), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(why ? { why, since: new Date().toISOString() } : {}), ...(typed ? { typed } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
+  const item = { id: newId(), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(why ? { why, since: new Date().toISOString() } : {}), ...(put ? { put } : {}), ...(typed ? { typed } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   // (Not kept, a full disk say: refused, so it's back in the message box, and isn't held here as well.)
   try { save() } catch (e) { if (had) q[k] = had; else delete q[k]; throw e }
@@ -313,6 +314,7 @@ async function go(k, next, a, prompt) {
     // again and again. Anything else (its box covered, say): tried again next pass, and why is kept.
     if (['handed', 'not_taken', 'not_sent', 'not_cleared', 'agent_gone'].includes(e.code)) next.failed = e.message
     if (e.code === 'not_at_prompt') next.why = e.reason
+    if (e.put) next.put = e.put
     // (A why left from a try before this one says nothing of whether this one was typed in.)
     if (next.failed || e.code === 'not_at_prompt') { delete next.typed; next.since ||= new Date().toISOString() }
     throw e

@@ -174,6 +174,23 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
     if (r !== 'not_sent' || t.did.join() !== 'typed' || !read) unread.push([kind, r, t.did])
   }))
   ok(!unread.length, 'one whose terminal can\'t be read any more by then isn\'t said to have gone in, nor to have not', unread.slice(0, 6))
+  // A long one on a busy computer: its box isn't drawn for over two seconds once it's pasted, and then is, empty,
+  // before what was pasted has been read. Held, and typed in again as what's on its way is taken out.
+  const slow = await Promise.all(['claude', 'codex'].map(async (kind) => {
+    const t = live(kind, SAID['plain words']), { read, prompt, input } = t.rt, pipe = [], long = Array.from({ length: 24 }, (_, i) => `Look at file ${i}.`).join(' ')
+    let drawn = true
+    const takes = async () => { for (const f of pipe.splice(0)) await f() }
+    Object.assign(t.rt, {
+      read: async (...a) => (drawn ? read(...a) : 'Still drawing'),
+      prompt: async (...a) => { drawn = pipe.length > 0; pipe.push(() => prompt(...a)); if (drawn) setTimeout(takes, 300); return { ok: true, entered: false } },
+      input: async (...a) => { pipe.push(() => input(...a)); if (a[1][0].keys[0] === 'enter') await takes() },
+    })
+    const agent = { paneId: `s-${kind}`, kind, status: 'idle' }, first = await promptSafe(t.rt, agent.paneId, long, agent).catch((e) => e)
+    drawn = true
+    const then = await promptSafe(t.rt, agent.paneId, long, agent).then((x) => x.cleared, (e) => e.code)
+    return [first.code, first.put?.n === long.length, then, t.got.length, t.got[0] === long]
+  }))
+  ok(slow.every((x) => JSON.stringify(x) === '["not_at_prompt",true,null,1,true]'), 'one pasted on a computer too busy to draw it is held, and goes in once, whole, though it hadn\'t been read yet: Claude Code, Codex', slow)
   // A draft in Claude Code's box that Backspace doesn't empty.
   const t = live('claude', SAID['plain words'])
   t.typed = 'half a line'
@@ -437,6 +454,8 @@ const MAY = 'it may be asking you something'
     Q.add('t4', 'next', { now: true }); Q.handed('t4', 'as written', 'in its box', 'person'); out.said = [Q.all().t4.map((x) => [x.text, !!x.handed, x.failed, x.origin].join()), (await gone('t4'))[0], Q.waits('t4')]
     // (Held first for what its screen said, then typed in with no answer to its Enter.)
     held('t5', 'one'); await tries('t5', Object.assign(fail('not_at_prompt'), { reason: 'it asks' }), 600); out.twice = await tries('t5', new Error('no answer'))
+    held('t6', 'one'); await tries('t6', Object.assign(fail('not_at_prompt'), { reason: 'covered', put: { at: 5, n: 3 } }), 600); await tries('t6', Object.assign(fail('not_at_prompt'), { reason: 'covered' }), 600)
+    out.put = [Q.held('t6', Q.all().t6[0].id).put, 'put' in Q.all().t6[0]]
     Q.typing({ cid: 'sent-1' }); out.here = [!!Q.cutOff('sent-1'), Q.recall('sent-1')]; Q.typing({ cid: 'sent-2' }); Q.remember('sent-2', { ok: true })
     Q.add('p1', 'typed once', { now: true }); await pass(0, { fail: Object.assign(new Error('x'), { code: 'not_at_prompt', reason: 'it asks' }) })
     out.held = here()
@@ -457,6 +476,7 @@ const MAY = 'it may be asking you something'
   ok(JSON.stringify(one.lost) === JSON.stringify([1, ['one,waits,0']]), 'one that ended with no word of whether it was typed in isn\'t tried again before its agent\'s log can say', one.lost)
   ok(JSON.stringify([one.said, one.here]) === JSON.stringify([[['as written,true,in its box,person', 'next,false,,'], [], true], [false, null]]), 'so is one sent straight to it, with whose it is, before what waited there', [one.said, one.here])
   ok(JSON.stringify(one.twice) === JSON.stringify([1, ['one,it asks,0']]), 'one that was held for a question first, then typed in with no answer to its Enter, isn\'t typed in again', one.twice)
+  ok(JSON.stringify(one.put) === JSON.stringify([{ at: 5, n: 3 }, false]), 'one covered once it was typed in is known as that for the next tries', one.put)
   const two = run('after')
   ok(JSON.stringify(two.kept) === JSON.stringify([['as written,in its box', 'next,waits'], ['as written,Not sent: Grok Build was started again. Send it again if it should still go.', 'next,waits']]), 'one left in its agent\'s box is still said after Bridge AI starts again; its agent started again, with a box of its own, it\'s yours to send again', two.kept)
   ok(JSON.stringify({ ...two, kept: 0 }) === JSON.stringify({ known: [true, false], soon: [], went: [['typed once', true]], sent: [['sent once', true]], kept: 0 }), 'Bridge AI stopped as one was being typed in, from the queue or straight from Chat and sent again by a phone: known as that when it\'s opened again, and left a moment for the agent\'s log', two)
