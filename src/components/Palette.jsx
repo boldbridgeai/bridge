@@ -19,6 +19,7 @@ import { meetingsAt } from './memory/open.js'
 import { openDictations } from './dictations/shared.jsx'
 import { carryDraft } from './Composer.jsx'
 import { parse, hasAll, marks } from '../../shared/findwords.js'
+import { standing } from '../../shared/standing.js'
 import './filemap.css'
 
 const extBadge = (name, ext) => {
@@ -145,7 +146,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     for (const a of fleet?.agents || []) {
       if (a === main && actions.some((x) => x.id === 'a:mate')) continue
       const label = a.chief ? chiefName(a) : agentName(a)
-      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.title || ''} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
+      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: standing(a), text: `${label} ${a.title || ''} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
     }
     // Your other computers', as this one last heard of them (only those that are on).
     for (const m of elsewhere) for (const a of m.agents) {

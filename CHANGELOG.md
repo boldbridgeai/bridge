@@ -2,6 +2,12 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.4
+
+### Fixes
+
+- **Finished notifications**: an agent that has subagents or commands running in the background is told as finished once, when the last of them is over and it has replied. Until then the sidebar, Home, the menu bar, the phone and Chief of Staff show it as working. A question is still told at once. A dev server or a watcher left running isn't waited for, and any other command is waited for ten minutes at most.
+
 ## 3.31.3
 
 Needs You shows only what's still being asked, Talk has a new card and a more human voice, and messages to agents and changes in Studio are kept when a computer is slow to answer.

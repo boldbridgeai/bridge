@@ -68,6 +68,7 @@ import { send as sendNow, backInBox } from './sendbox.js'
 import { notSentWaits } from './components/StartBox.jsx'
 import PhoneButton from './card/PhoneButton.jsx'
 import { isQuiet } from '../shared/focus.js'
+import { standing } from '../shared/standing.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
@@ -749,10 +750,11 @@ function App() {
     for (const a of agents) {
       if (a.reopening || a.cantReopen) continue // (not back yet: no news of it)
       const before = prevStatus.current[a.paneId]
+      const now = standing(a) // (at work until what it started is over too)
       // (Answered, wherever: what said it needs you goes.)
       if (a.status !== 'blocked') { askNotes.current[a.paneId]?.close(); delete askNotes.current[a.paneId] }
       // In the Mac app, Bridge itself posts these (so they work while the window is hidden).
-      if (before && before !== a.status && (a.status === 'blocked' || a.status === 'done') && document.hidden && !window.bridgeApp && !a.muted &&
+      if (before && before !== now && (now === 'blocked' || now === 'done') && document.hidden && !window.bridgeApp && !a.muted &&
         'Notification' in window && Notification.permission === 'granted') {
         const name = a.chief ? nameOf(a) : agentName(a)
         const show = (q) => {
@@ -765,7 +767,7 @@ function App() {
         if (a.status === 'blocked') api(`/agents/${encodeURIComponent(a.paneId)}/question`).then(show, () => show(null))
         else show(null)
       }
-      prevStatus.current[a.paneId] = a.status
+      prevStatus.current[a.paneId] = now
     }
   }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -794,7 +796,7 @@ function App() {
     const there = machineId ? [] : (macs?.machines || []).filter((m) => m.state === 'linked' && m.online && !m.notLetIn && Array.isArray(m.agents))
       .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || agentName(a)} · ${m.name}`, status: a.status, computer: m.name })))
     // With the herdr session: another session's agents left the view, they didn't finish.
-    relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), ...there], { session: fleet.session || null })
+    relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : standing(a) })), ...there], { session: fleet.session || null })
   }, [fleet, macs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the window opens (below): whether that's been settled yet, whether you've picked a place
@@ -1453,7 +1455,7 @@ function App() {
     bots.on && { id: 'a:new-bot', label: t('New bot'), sub: t('Say what it\'s for: AI Assist proposes the rest'), icon: 'bot', keywords: 'bot bots slack discord teams answer questions people colleagues front desk assistant', run: () => openAgent(botView('new')) },
     { id: 'a:config', label: t('Edit config file'), icon: 'braces', keywords: 'json config.json settings', run: () => setSettings('config') },
     // The chief of staff's one place in ⌘K (its Main thread isn't listed again among the agents).
-    { id: 'a:mate', label: t('Chief of Staff'), sub: t('Hands work to the right agent'), status: mate?.status, icon: 'helm', keywords: 'chief staff dispatch route go to open start', run: () => (mate ? openAgent(mate.paneId) : mateLaunch.launch()) },
+    { id: 'a:mate', label: t('Chief of Staff'), sub: t('Hands work to the right agent'), status: standing(mate), icon: 'helm', keywords: 'chief staff dispatch route go to open start', run: () => (mate ? openAgent(mate.paneId) : mateLaunch.launch()) },
     wide && liveView && { id: 'a:view', label: view === 'herdr' ? t('Switch to Bridge view') : t('Switch to Herdr view'), icon: 'layers', hint: view === 'herdr' ? 'Alt 1' : 'Alt 2', run: () => setView(view === 'herdr' ? 'command' : 'herdr') },
     wide && { id: 'a:rail', label: railOpen ? t('Collapse sidebar') : t('Expand sidebar'), icon: 'panel-left', run: toggleRail },
     wide && { id: 'a:today', label: t('Today'), icon: 'today', keywords: 'day schedule inbox brief routines ideas quota usage weather panel', run: () => { picked.current = true; setView('command'); openTodayBeside() } },
@@ -1562,7 +1564,7 @@ function App() {
   const fitBar = useFit(setFolded)
   const foldedList = folded ? folded.split(',') : []
   // Any agent at work, here or on your other computers: the dot on a phone's Bridge AI icon.
-  const atWork = !wide && (agents.some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running)) || (macs?.machines || []).some((m) => m.state === 'linked' && m.online && !m.notLetIn && m.agents?.some?.((a) => a.status === 'working')))
+  const atWork = !wide && (agents.some((a) => a.kind !== 'shell' && (standing(a) === 'working' || a.subagents?.running)) || (macs?.machines || []).some((m) => m.state === 'linked' && m.online && !m.notLetIn && m.agents?.some?.((a) => a.status === 'working')))
   const pins = usePins() // what's in the desktop's bar besides its three places (src/pins.js)
   const topbarFor = (railBtn = null) => (
     <>

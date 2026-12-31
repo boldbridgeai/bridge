@@ -3,6 +3,7 @@ import Icon, { StatusDot } from './Icon.jsx'
 import { api } from '../api.js'
 import { t } from '../i18n/index.js'
 import { agentName } from '../agentTitle.js'
+import { standing } from '../../shared/standing.js'
 
 // The chief of staff's threads, in a bar at the top of its chat: Main and the others, each a
 // conversation of its own (server/threads.js) with a dot for what it's doing. New thread starts
@@ -48,11 +49,11 @@ export default function ChiefThreads({ agent, agents, onSwitch, onNote }) {
           const waiting = n.filter((a) => a.status === 'blocked').length
           const on = c.paneId === agent.paneId
           const label = c.thread?.main ? t('Main') : c.title
-          const state = { blocked: t('needs you'), working: t('working'), done: t('done'), idle: t('idle') }[c.status] || c.status
+          const state = { blocked: t('needs you'), working: t('working'), done: t('done'), idle: t('idle') }[standing(c)] || c.status
           return (
             <button key={c.paneId} role="tab" aria-selected={on} className={`th-chip ${on ? 'on' : ''}`} onClick={() => !on && onSwitch(c.paneId)}
               title={!n.length ? t('{name}: {status}', { name: label, status: state }) : n.length === 1 ? t('{name}: {status}, {n} agent', { name: label, status: state, n: n.length }) : t('{name}: {status}, {n} agents', { name: label, status: state, n: n.length })}>
-              <StatusDot status={c.status} size={7} />
+              <StatusDot status={standing(c)} size={7} />
               <span className="th-name">{label}</span>
               {waiting > 0 ? <span className="th-n needs" aria-label={t('{n} need you', { n: waiting })}>{waiting}</span> : n.length > 0 && <span className="th-n" aria-label={t('{n} agents', { n: n.length })}>{n.length}</span>}
             </button>
@@ -74,7 +75,7 @@ export default function ChiefThreads({ agent, agents, onSwitch, onNote }) {
           {linked.length > 0
             ? <><span className="th-label">{t('Agents')}</span>{linked.map((a) => (
               <button key={a.paneId} className="th-agent" onClick={() => open(a.paneId)} title={`${a.workspace}${a.tab && !/^\d+$/.test(a.tab) ? ` › ${a.tab}` : ''} · ${a.kind}`}>
-                <StatusDot status={a.status} size={7} /><span>{agentName(a)}</span>
+                <StatusDot status={standing(a)} size={7} /><span>{agentName(a)}</span>
               </button>
             ))}</>
             : <span className="th-label">{t('No agents in this thread yet')}</span>}

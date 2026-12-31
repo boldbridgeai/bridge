@@ -373,6 +373,8 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
         } else if (h.askedAt) { delete h.askedAt; dirty = true }
         if (a.status === 'working' && !h.worked) { h.worked = true; dirty = true }
         if (asking || held(a.paneId) || (a.status !== 'done' && a.status !== 'idle')) continue
+        // (Its turn over, but not what it started: still.js. A bot's answer doesn't wait for a command.)
+        if (a.still && !(h.list && a.still.commands && !a.still.agents)) continue
         const since = h.againAt || h.startedAt
         if (h.worked || (a.status === 'done' && !h.again) || replied(a, since)) await end(h, 'finished', { agent: a })
         else if (now - Date.parse(h.armedAt || h.startedAt) > STALL_MS) {

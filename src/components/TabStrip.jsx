@@ -6,6 +6,7 @@ import { agentName, tildePath, InlineRename } from './Rail.jsx'
 import { api } from '../api.js'
 import { t, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
+import { standing } from '../../shared/standing.js'
 import './tabstrip.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -83,7 +84,7 @@ const paint = (c) => (c ? { '--gc': `var(--tg-${c})`, '--gc-on': `var(--tg-${c}-
 const menuKey = (e) => e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')
 const URGENT = { blocked: 0, working: 1, done: 2, idle: 3 }
 const SAYS = { blocked: tx('Needs You'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
-const worstOf = (ids, byId) => ids.map((id) => byId[id]?.status).filter((x) => x in URGENT).sort((x, y) => URGENT[x] - URGENT[y])[0] || 'unknown'
+const worstOf = (ids, byId) => ids.map((id) => standing(byId[id])).filter((x) => x in URGENT).sort((x, y) => URGENT[x] - URGENT[y])[0] || 'unknown'
 // A space's color: its own (a palette name, or 1 to 8), else by its place in the sidebar. One picked
 // in its group's menu comes first (TabStrip's chosen).
 const colorOf = (space, i, label) => {
@@ -377,7 +378,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
   const groupStyle = (g) => (g.head ? paint(g.color) : null)
   // A tab's color: its group's when the group has a chip, else its own (if one was picked).
   const tintOf = (id) => (groupFor[id]?.head ? groupFor[id].color : chosen(id))
-  const description = (a) => [tabName(a), pins.includes(a.paneId) ? t('Pinned tab') : null, whereOf(a)?.text, a.view ? null : awayWord(a) || t(SAYS[a.status] || SAYS.unknown)].filter(Boolean).join(', ')
+  const description = (a) => [tabName(a), pins.includes(a.paneId) ? t('Pinned tab') : null, whereOf(a)?.text, a.view ? null : awayWord(a) || t(SAYS[standing(a)] || SAYS.unknown)].filter(Boolean).join(', ')
 
   // ---------- the right-click menu ----------
   // Where the pointer is; from the keyboard, under what it's for. A group of yours: its editor, under
@@ -518,12 +519,12 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
           if (e.ctrlKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); nudge(id, e.key === 'ArrowLeft' ? -1 : 1) }
           if (menuKey(e)) openMenu(e, { id })
         }}>
-        {a.view ? <Icon name={a.icon} size={12} className="muted" /> : a.chief ? <Icon name="helm" size={13} className="tab-ship" /> : a.shellTab ? <Icon name="terminal" size={12} className="muted" /> : <StatusDot status={a.status} size={7} />}
+        {a.view ? <Icon name={a.icon} size={12} className="muted" /> : a.chief ? <Icon name="helm" size={13} className="tab-ship" /> : a.shellTab ? <Icon name="terminal" size={12} className="muted" /> : <StatusDot status={standing(a)} size={7} />}
         {isRen
           ? <span className="ws-tab-name" onKeyDownCapture={(e) => { renameKey.current = e.key === 'Enter' || e.key === 'Escape' }} onClick={(e) => e.stopPropagation()}><InlineRename value={name} className="ws-tab-rename" onDone={(v) => rename(id, v)} /></span>
           : <span className="ws-tab-name">{name}</span>}
         {a.remote && a.device && !multi && !pin && <span className="ws-tab-where">{a.device}</span>}
-        {a.chief && <StatusDot status={a.status} size={6} />}
+        {a.chief && <StatusDot status={standing(a)} size={6} />}
         {!pin && <button className="ws-tab-x" aria-label={t('Close {name}', { name })} onClick={(e) => { e.stopPropagation(); close(id, e) }}><Icon name="x" size={11} /></button>}
         {tint && <span className="ws-tab-line" aria-hidden="true" />}
       </div>
@@ -556,7 +557,7 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
             </div>
           )}
           <div className="hc-title"><b>{tabName(cardA)}</b></div>
-          {!cardA.view && <div className="hc-meta"><span><StatusDot status={cardA.status} size={7} /> {awayWord(cardA) || t(SAYS[cardA.status] || SAYS.unknown)}</span>{cardA.kindLabel && <span>{cardA.kindLabel}</span>}</div>}
+          {!cardA.view && <div className="hc-meta"><span><StatusDot status={standing(cardA)} size={7} /> {awayWord(cardA) || t(SAYS[standing(cardA)] || SAYS.unknown)}</span>{cardA.kindLabel && <span>{cardA.kindLabel}</span>}</div>}
           {cardWhere?.path && <div className="hc-path"><Icon name="folder" size={11} /> <span>{cardWhere.path}</span></div>}
         </div>, document.body)}
       {note && createPortal(
@@ -760,7 +761,7 @@ function TabSearch({ anchor, rows, byId, name, active, tint, onOpen, onCloseTab,
         <ul className="tab-search-list" id="tab-search-list" role="listbox" aria-label={t('Open tabs')}>
           {found.map((x, i) => (
             <li key={x.id} id={`tab-search-${i}`} role="option" aria-selected={i === pick} data-pane={x.id} className={`tab-search-row ${i === pick ? 'at' : ''}`} onMouseMove={() => { if (i !== pick) setAt(i) }} onClick={() => go(x.id)}>
-              <span className="tab-search-icon">{x.a.view ? <Icon name={x.a.icon} size={13} /> : x.a.chief ? <Icon name="helm" size={13} className="tab-ship" /> : x.a.shellTab ? <Icon name="terminal" size={13} /> : <StatusDot status={x.a.status} size={8} />}</span>
+              <span className="tab-search-icon">{x.a.view ? <Icon name={x.a.icon} size={13} /> : x.a.chief ? <Icon name="helm" size={13} className="tab-ship" /> : x.a.shellTab ? <Icon name="terminal" size={13} /> : <StatusDot status={standing(x.a)} size={8} />}</span>
               <span className="tab-search-text">
                 <b>{x.name}</b>
                 {x.where && <small>{tint(x.id) && <i className="tab-card-swatch" style={tint(x.id)} />}{x.where.text}</small>}

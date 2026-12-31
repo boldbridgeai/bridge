@@ -3,7 +3,8 @@
 //   `bridge delegate`: a task on its list with the helper's role and pane, the helper started in
 //   the task's own folder (work/<task>/) with who it works for, where its work goes and the brief,
 //   in the Helpers space and under the thread that asked; once it finishes, the task is done with
-//   what it said and the file it made, and the Chief of Staff hears it once. Three at once at most:
+//   what it said and the file it made, and the Chief of Staff hears it once. One whose turn is over
+//   while a subagent of its own works on: reported once that's over too. Three at once at most:
 //   a fourth waits as queued and starts by itself when one finishes, each end reported once.
 //   Helpers may edit in their own work folder: off, no helper is told it may; on, one in its own
 //   folder is (Claude Code's acceptEdits) and one in a folder of yours isn't. An agent that isn't
@@ -95,6 +96,19 @@ try {
     'the Chief of Staff hears it: what it said, the file, and what to do next', rep1?.text)
   await sleep(5000)
   ok(reportsOn(t1).length === 1, 'once', reportsOn(t1).length)
+
+  // ---------- One that hands it to a subagent of its own ----------
+  await part('a helper with a subagent in the background', async () => {
+    const id = idOf(bridge('delegate', '--role', 'research', '--title', 'Draft the venue list', '[away 9] [file venues.md] Draft the venue list.'))
+    const pane = (await task(id)).pane
+    const stopped = await until(async () => { const a = (await kit.api('/fleet')).agents.find((x) => x.paneId === pane); return a?.status === 'done' && a.still?.agents === 1 && a }, 20000, 300)
+    await sleep(3000)
+    const mid = await task(id)
+    ok(!!stopped && mid.status === 'doing' && mid.helper?.state === 'working' && !reportsOn(id).length, 'its turn over with a subagent at work: the task is still being done, and nothing is reported', { stopped: stopped?.still, mid, reports: reportsOn(id) })
+    const rep = await until(() => reportsOn(id)[0], 40000)
+    await sleep(3000)
+    ok(/it finished/.test(rep?.text || '') && /the draft is in venues\.md/.test(rep.text) && reportsOn(id).length === 1, 'once the subagent is back and it has written it up: reported, once, with what it made', reportsOn(id))
+  })
 
   // ---------- An agent that isn't installed ----------
   const outE = bridge('delegate', '--role', 'research', '--agent', 'codex', '--title', 'Compare the CRM quotes', 'Compare the three CRM quotes in ~/quotes.')

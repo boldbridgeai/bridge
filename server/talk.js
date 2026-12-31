@@ -23,6 +23,7 @@
 // voice are on this computer or the device, as dictation's and Spoken Answers' are.
 import crypto from 'node:crypto'
 import { plainText, unpaste } from '../shared/plaintext.js'
+import { standing } from '../shared/standing.js'
 import { neutral } from './askapp.js'
 import { isLocal } from './localhome.js'
 
@@ -95,7 +96,7 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
     add('Your helpers:')
     for (const x of helpers) {
       const a = x.pane ? agents.find((y) => y.paneId === x.pane) : null
-      add(`- ${x.role} helper${x.pane ? ` [${x.pane}]` : ''} on task ${x.id} "${clip(x.title, 80)}": ${a ? a.status : x.status === 'waiting' ? 'waiting' : 'queued or stopped'}`)
+      add(`- ${x.role} helper${x.pane ? ` [${x.pane}]` : ''} on task ${x.id} "${clip(x.title, 80)}": ${a ? standing(a) : x.status === 'waiting' ? 'waiting' : 'queued or stopped'}`)
     }
   }
   const own = tasks.filter((x) => x.status !== 'done' && !x.role && x.status !== 'waiting')
@@ -106,7 +107,7 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
   // Every agent, by space: the ones that need you or just finished first.
   if (list.length) add('Agents by space:')
   const spaces = new Map()
-  for (const a of [...list].sort((x, y) => (RANK[x.status] ?? 9) - (RANK[y.status] ?? 9))) {
+  for (const a of [...list].sort((x, y) => (RANK[standing(x)] ?? 9) - (RANK[standing(y)] ?? 9))) {
     const w = a.workspace || 'No space'
     if (!spaces.has(w)) spaces.set(w, [])
     spaces.get(w).push(a)
@@ -118,7 +119,7 @@ export function snapshot({ agents = [], queue = {}, tasks = [], screen = null, w
       let said = null
       try { said = kept(a) ? null : words(a) } catch { said = null }
       const q = (queue[a.paneId] || []).length
-      const parts = [`- ${label(a)}, ${a.kindLabel || a.kind}, ${a.status}${q ? ` (${q} waiting to go in)` : ''}`]
+      const parts = [`- ${label(a)}, ${a.kindLabel || a.kind}, ${standing(a)}${q ? ` (${q} waiting to go in)` : ''}`]
       if (said?.ask) parts.push(`last asked: "${clip(firstLine(said.ask), 140)}"`)
       if (said?.reply) parts.push(`last reply starts: "${clip(firstLine(said.reply), 160)}"`)
       if (!add(parts.join('; '))) break

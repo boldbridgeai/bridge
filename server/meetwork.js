@@ -15,6 +15,7 @@ import * as meetings from './meetings.js'
 import * as memory from './meetmemory.js'
 import { notPerson } from './notpeople.js'
 import { projectSpace, spaceName } from '../shared/projectspace.js'
+import { standing } from '../shared/standing.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -216,7 +217,7 @@ async function stateOf(w, fleet, tasks) {
   if (w?.agent) {
     const a = w.agent
     const live = (fleet?.agents || []).find((x) => x.paneId === a.paneId && (!a.folder || x.worktree?.folder === a.folder)) || (a.folder && (fleet?.agents || []).find((x) => x.worktree?.folder === a.folder)) || null
-    out.agent = { ...a, paneId: live?.paneId || a.paneId, live: !!live, status: live ? live.status : 'closed', title: live?.title || null, kindLabel: live?.kindLabel || helpers.kindLabel(a.kind) }
+    out.agent = { ...a, paneId: live?.paneId || a.paneId, live: !!live, status: live ? standing(live) : 'closed', title: live?.title || null, kindLabel: live?.kindLabel || helpers.kindLabel(a.kind) }
     if (a.branch) {
       // The worktree while it's there (it's in Bridge AI's data folder); once tidied away, the repo
       // with the branch named.
@@ -241,7 +242,7 @@ async function stateOf(w, fleet, tasks) {
     if (h.to === 'agent') {
       const live = (fleet?.agents || []).find((x) => x.paneId === h.paneId) || null
       const waits = !!h.queued && (fleet?.queue?.[h.paneId] || []).some((x) => x.id === h.queued)
-      Object.assign(out.handed, { paneId: h.paneId, label: h.label, kindLabel: h.kindLabel || helpers.kindLabel(h.kind), held: !!h.held, live: !!live, status: live ? live.status : 'closed', queued: waits, approved: h.approved || null, ...(h.held ? { brief: h.brief || null } : {}) })
+      Object.assign(out.handed, { paneId: h.paneId, label: h.label, kindLabel: h.kindLabel || helpers.kindLabel(h.kind), held: !!h.held, live: !!live, status: live ? standing(live) : 'closed', queued: waits, approved: h.approved || null, ...(h.held ? { brief: h.brief || null } : {}) })
     } else if (h.to === 'helper') out.handed.role = h.role
     else if (h.to === 'ask') out.handed.question = h.question
     else if (h.to === 'skip') out.handed.why = h.why
