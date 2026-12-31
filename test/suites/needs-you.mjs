@@ -700,7 +700,7 @@ try {
       await cx.addInitScript((desk) => {
         const at = Date.now() - 60_000
         window.__closed = []
-        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
+        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['held-w7:p1', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
         Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes, pushManager: { getSubscription: async () => null } }), register: async () => {}, addEventListener: () => {}, ready: new Promise(() => {}) } })
       }, desk.id)
       await cx.route(/\/api\/needs-you(\?|$)/, async (r) => {
@@ -723,7 +723,7 @@ try {
     await pn.locator('.ny-item').nth(5).waitFor({ timeout: 20000 })
     await v.p.waitForTimeout(700)
     const task = (n) => pn.locator('.ny-item', { hasText: `Task ${n}` })
-    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
+    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].sort().join() === 'agent-w7:p99,held-w7:p1', `${on}: Bridge AI open here, this device's notification for one that was answered goes, as does the one for a message that has gone in, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
     const acts = async (n) => (await task(n).locator('.ny-acts button').allInnerTexts()).map((x) => x.trim()).filter(Boolean)
     const btn = (n, name) => task(n).locator('.ny-acts button', { hasText: name })
     ok(!(await btn(1, /^Yes$/).isDisabled()), `${on}: a short command, all on show: its Yes can be pressed`, await acts(1))

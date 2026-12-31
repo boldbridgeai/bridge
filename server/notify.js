@@ -350,11 +350,12 @@ export function onFleet(fleet, cfg = {}) {
 }
 
 // A message that has waited a while to go to an agent, for what its screen says (queue.js stuck): said once,
-// as its sender may be a bot, a routine or Chief of Staff, with nobody at its chat to see it there.
+// as its sender may be a bot, a routine or Chief of Staff, with nobody at its chat to see it there. (Beside the
+// one for the agent's finished work, not in its place.)
 export function heldUp({ a, text, why, back = false }, cfg = {}) {
   if (cfg.notify?.needsYou === false || isMuted(a.paneId) || a.helper?.list) return
   const says = String(why).replace(/[.]$/, '')
-  send({ kind: 'needs-you', title: back ? `A message to ${labelOf(a)} wasn't sent` : `${labelOf(a)} needs you`, body: `${back ? says : `A message is waiting to go to it: ${says}`}. \u201c${clip(String(text).replace(/\s+/g, ' '), 100)}\u201d`, paneId: a.paneId, url: linkTo(a.paneId), tag: `agent-${a.paneId}`, ...reach(cfg) })
+  send({ kind: 'needs-you', title: back ? `A message to ${labelOf(a)} wasn't sent` : `${labelOf(a)} needs you`, body: `${back ? says : `A message is waiting to go to it: ${says}`}. \u201c${clip(String(text).replace(/\s+/g, ' '), 100)}\u201d`, paneId: a.paneId, url: linkTo(a.paneId), tag: `held-${a.paneId}`, ...reach(cfg) })
 }
 
 // What was still held for an agent that has closed (queue.js onLost): its words, as there's no chat left to say it.
