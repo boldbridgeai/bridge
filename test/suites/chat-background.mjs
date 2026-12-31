@@ -134,7 +134,7 @@ try {
   }
 
   // ---------- On a phone ----------
-  const three = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Ticket table', newSpace: 'Billing', prompt: 'table' })
+  const three = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Ticket table', newSpace: 'Billing', prompt: 'table on' })
   await until(async () => (await bg(three.paneId)).items?.length > 0, 60000, 1000)
   for (const look of [{ mode: 'light', theme: 'sky' }, { mode: 'dark', theme: 'midnight' }]) {
     const t = `phone ${look.theme}`
