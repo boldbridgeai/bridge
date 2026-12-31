@@ -115,6 +115,25 @@ cut-out's models the first time. Google lists what to declare for it in ML Kit's
 disclosure (developers.google.com/ml-kit, "Google Play's Data safety section"): answer for those
 data types as it says, before the version with Tools goes to Play.
 
+**Since notifications while the app is closed, Firebase Cloud Messaging too** (the messaging library
+alone: no Analytics, and nothing starts until the user turns notifications on in Settings ›
+Notifications). Google's own list is [Prepare for Google Play's data disclosure
+requirements](https://firebase.google.com/docs/android/play-data-disclosure): check it again for the
+version that ships. Then:
+
+- **Device or other IDs**: a Firebase installation ID and a messaging token, which Google makes for this
+  install of the app to know where to send. The token goes to the project's notification service
+  (`push/README.md`) once, which gives it back sealed and keeps nothing.
+  - Collected: **Yes**. Shared: **No** (Google and the service only pass notifications on for the app).
+  - Processed ephemerally: **No** (Google keeps the ID while notifications are on).
+  - Required or optional: **Optional**: only when the user turns notifications on. Turned off for every
+    computer, the app deletes the token.
+  - Purpose: **App functionality**.
+- Google also gets the app's version and the "Firebase user agent" (the kind of device, Android's
+  version, which Firebase libraries), which it says is never linked to a user or device.
+- **What a notification says isn't collected**: the user's computer seals it to a key only the phone
+  has, so neither Google nor the service can read it (Play's end-to-end encryption exemption, below).
+
 Why Cloud agents counts as collection, and why it isn't sharing (Google's definitions, in
 [Provide information for Google Play's Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469)):
 
@@ -156,10 +175,10 @@ Why the rest is still true:
 - It goes through a relay, a Cloudflare Worker on the user's own Cloudflare account. The developer
   doesn't run it and gets nothing from it. It passes encrypted bytes and stores only when the
   computer was last online.
-- No SDKs that collect anything. The only libraries are zxing-android-embedded (scans the QR code
-  on the phone), AndroidX Core, AndroidX WebKit (serves the demo and Cloud agents from the app's
-  own files) and AndroidX WorkManager (schedules Cloud agents' background check). No analytics,
-  crash reporting, ads, Firebase or Google Play services.
+- No SDKs that collect anything but Google's two (ML Kit and Firebase Cloud Messaging, above). The
+  other libraries are zxing-android-embedded (scans the QR code on the phone), AndroidX Core, AndroidX
+  WebKit (serves the demo and Cloud agents from the app's own files) and AndroidX WorkManager
+  (schedules Cloud agents' background check). No analytics, crash reporting or ads.
 - The demo (Try the demo) runs entirely on the phone, from files in the app, on made-up data. It
   sends nothing anywhere.
 - The camera is used only to scan the pairing QR code; frames stay on the phone.
@@ -194,9 +213,10 @@ Description of the feature:
 > Android's active apps list.
 >
 > No other type fits. It isn't a transfer of a set amount of data (dataSync), media, location, a
-> call, or a nearby device. Push messaging (FCM) isn't possible: the app has no server of its own;
-> it connects only to a relay on the user's own Cloudflare account, and the link is end-to-end
-> encrypted, so nothing in between can know an agent's state.
+> call, or a nearby device. Push messaging (FCM) doesn't replace it: the user can turn on push
+> notifications for single events (an agent that needs them), but the list of what's running now
+> comes over the app's end-to-end encrypted link to the user's computer, as each agent changes, and
+> nothing in between can know an agent's state.
 
 User impact if the task is deferred or interrupted:
 

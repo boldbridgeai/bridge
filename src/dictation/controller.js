@@ -63,7 +63,9 @@ export const micId = `mic-${Math.random().toString(36).slice(2, 12)}`
 let telling = null
 // (One question to Talk is said too, held or tapped: a conversation on another device ends for it, talk.js newest. What
 // begins a conversation is told as one.)
-const tellMic = (on, what) => api('/dictation/listening', { method: 'POST', body: { id: micId, on, what } }).catch(() => {})
+// (n: a tap says on and off almost at once, and they can arrive the other way round: the last one said counts.)
+let toldMic = 0
+const tellMic = (on, what) => api('/dictation/listening', { method: 'POST', body: { id: micId, on, what, n: ++toldMic } }).catch(() => {})
 const isTalk = () => st.target?.kind === 'talk' || !!st.target?.ask
 subs.add(() => {
   const on = (st.phase === 'opening' || st.phase === 'listening') && (!isTalk() || (!st.target?.auto && (st.mode === 'hold' || !st.target?.onFree)))

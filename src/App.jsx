@@ -32,7 +32,7 @@ import { pick as pickToTranscribe, canPickFolder } from './components/meetings/t
 import { memoryTab, meetingsAt, openToKeep, setMemoryFocus } from './components/memory/open.js'
 import { openInsights } from './components/insights/open.js'
 import { openModels } from './components/models/open.js'
-import { openLink, tidyNotes } from './pwa.js'
+import { openFirst, tidyNotes } from './pwa.js'
 import SignInHost from './components/SignInHost.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
@@ -1222,7 +1222,7 @@ function App() {
   }, [fleet, conf]) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened from a notification link (?agent=... or ?card=...): go there once agents have loaded.
   const linked = useRef(false)
-  useEffect(() => { if (fleet && !linked.current) { linked.current = true; openLink() } }, [fleet])
+  useEffect(() => { if (fleet && !linked.current) { linked.current = true; openFirst() } }, [fleet])
 
   // then: the tab to show in its place (the strip's next one, as in a browser), when it isn't already
   // on screen; else the first that isn't.
