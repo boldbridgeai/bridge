@@ -20,7 +20,7 @@
 import * as pointers from './pointers.js'
 import { finder } from './botnames.js'
 import { idsOf, tellers, wrote } from './botmemory.js'
-import { idOf, laterTs, timeOfTs } from './connector.js'
+import { bare, idOf, isThem, laterTs, timeOfTs } from './connector.js'
 import { easing } from './trace.js'
 
 const SURE = 2
@@ -165,7 +165,7 @@ export function makeWhose({ bots, gone, nameOf }) {
             for (const x of [...(e.files || []).map((y) => y?.name), ...(e.notRead || [])]) if (x) out.files.add(x)
             theirs(e.text)
           }
-        } else if (l === SURE || chief?.people?.some((p) => p?.id === pid)) {
+        } else if (l === SURE || chief?.people?.some((p) => isThem(p?.id, pid))) {
           const rest = e.consult ? null : withoutNote(e.text, e.handed.name)
           out.read.add(e.q)
           other(rest)
@@ -176,7 +176,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       for (const m of [...(e.messages || []), ...(e.pins || [])]) {
         if (m?.you) byPost(e.q, e.channel, m, e.at)
-        else if (m?.person?.id === pid) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
+        else if (isThem(m?.person?.id, pid)) { if (!laterTs(m.ts, f.ts)) { theirs(m.text); if (m.person.name) out.names.add(m.person.name); out.read.add(e.q) } } else if (m) {
           other(m.text)
           // (Another bot's, or a card, on a shared app: it's given only the one it's asked about, and what
           // that one goes by isn't in this record.)
@@ -185,7 +185,7 @@ export function makeWhose({ bots, gone, nameOf }) {
       }
       // (A scheduled post's: whose messages it read, and which of its own, none of their words.)
       if (e.type === 'context' && e.people) { posts.set(e.q, !!e.own); for (const ts of e.own || []) byPost(e.q, e.channel, { ts }, e.at) }
-      if (e.type === 'context' && e.people?.includes(pid) && before(e)) { c.heard = SURE; out.read.add(e.q) }
+      if (e.type === 'context' && e.people?.some((x) => isThem(x, pid)) && before(e)) { c.heard = SURE; out.read.add(e.q) }
       if (e.type === 'run.started') {
         if (e.sid && !sids.get(e.q)?.includes(e.sid)) sids.set(e.q, [...(sids.get(e.q) || []), e.sid])
         for (const x of e.memory || []) byNote(e.q, x, e.at)
@@ -251,7 +251,7 @@ export function makeWhose({ bots, gone, nameOf }) {
     // (Your own words, said by somebody else's question too, are never deleted by themselves.)
     out.goes = (x) => from(x) === 'theirs' && !(wrote(x) && tellers(x).length > 1)
     let named = null
-    const names = () => { if (named?.n !== out.names.size) named = { n: out.names.size, f: finder(out.names, pid) }; return named.f }
+    const names = () => { if (named?.n !== out.names.size) named = { n: out.names.size, f: finder(out.names, bare(pid)) }; return named.f }
     // What's looked for: the name they asked with (now), and whether they've had others.
     out.named = () => { const now = finder([f.name], pid).looks; return { now, more: names().looks.some((x) => !now.includes(x)) } }
     // One to set aside for you: by the rule, or with their id on the platform (sure); or with their name.

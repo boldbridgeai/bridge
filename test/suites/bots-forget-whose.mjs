@@ -751,11 +751,33 @@ try {
     }
     ok(r.Dana.join() === 'true,true,false,0,true' && r.Sam.join() === 'true,true,true,1,true', 'the same in your direct messages there, where it asks you in words: one with Dana\'s words isn\'t given, one with Sam\'s is', r)
   })
+  await part('Said around somebody else\'s question, on Discord and Teams', async () => {
+    const r = {}
+    for (const [k, plat, who] of [['Discord', 'discord', 'channels'], ['Teams', 'teams', 'channels'], ['only those you name', 'discord', 'people']]) {
+      const [dana, sam] = [DANA, SAM].map((x, i) => ({ id: `900${i + 1}`, name: x.name })) // (as they're read back, by the platform's own ids)
+      const id = bot(`Desk around, ${k}`, { memory: 'auto', auto: true, answerers: ['model:test:one'], who, askers: [dana, sam].map((x) => ({ ...x, id: `${plat}:${x.id}` })) })
+      const { there, connector, say } = through(plat)
+      d.add(id, combine({ id }, { [plat]: connector }))
+      says = () => 'Not yet.'
+      await say(id, sam, 'Is the launch set?')
+      const thread = there.find((x) => x.text === 'Is the launch set?').ts
+      await say(id, dana, 'It waits for my Larkspur surgery', { thread, mention: false })
+      says = () => 'It waits.\nREMEMBER about this channel: The launch waits'
+      await say(id, sam, 'Why not?', { thread })
+      const had = filesWith('Larkspur').some((f) => f.includes(id))
+      const one = await say(id, dana, '!forget me')
+      briefs.length = 0
+      says = () => 'Fine.'
+      await say(id, sam, 'And now?', { thread })
+      r[k] = [had, aside(kept(id)[0], { id: `${plat}:${dana.id}` }), waits(one), filesWith('Larkspur').some((f) => f.includes(id)), briefs.length === 1 && !briefs[0].includes('Larkspur')].join()
+    }
+    ok(Object.values(r).every((x) => x === 'true,true,true,false,true'), 'known as Dana\'s: gone from the record, given to no agent again, and what was noted in that answer is set aside', r)
+  })
   await part('What it told somebody it remembers', async () => {
     const r = {}
     // (On Discord, asked in a channel, it's told in their direct messages. A version before didn't record which
     // notes it told.)
-    for (const k of ['Slack', 'deleted by you', 'told by a version before', 'nothing of Dana\'s']) {
+    for (const k of ['Slack', 'Discord', 'deleted by you', 'told by a version before', 'nothing of Dana\'s']) {
       const plat = k === 'Discord' ? 'discord' : 'slack'
       const id = bot(`Desk knows, ${k}`, { memory: 'auto', auto: true, answerers: ['model:test:one'] })
       const { there, put, connector, say } = through(plat)

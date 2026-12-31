@@ -227,6 +227,9 @@ const PREFIX = new RegExp(`^(${KINDS.filter((p) => REGISTRY[p].prefix).join('|')
 export const idOf = (platform, id) => (id == null ? id : OWN(platform) && !String(id).startsWith(OWN(platform)) ? `${OWN(platform)}${id}` : String(id))
 export const platformOf = (id) => { const m = PREFIX.exec(String(id ?? '')); return m ? m[1] : 'slack' }
 export const bare = (id) => String(id ?? '').replace(PREFIX, '')
+// Whether an id is that of someone the desk knows (who). Discord's and Teams' own come without the platform in
+// a conversation as it's read back, and so in the record of what was read, and among those a session heard.
+export const isThem = (id, who) => id != null && [String(who), bare(who)].includes(String(id))
 // The platform of a person or place kept by the desk, as words.
 export const platformName = (id) => PLATFORMS[platformOf(id)]
 

@@ -46,7 +46,7 @@ import * as botmcp from './botmcp.js'
 import * as pointers from './pointers.js'
 import { filed, forgetDeleted, idsOf, wrote, yourReplies } from './botmemory.js'
 import { makeWhose, noteStart, postsOf, squash, withoutNote } from './botwhose.js'
-import { laterTs } from './connector.js'
+import { isThem, laterTs } from './connector.js'
 import { DATA } from './paths.js'
 import { paneOfKey } from './scope.js'
 import { easing } from './trace.js'
@@ -94,7 +94,7 @@ export function makeForget(d) {
   // bot's own posts that weren't clean of it (postWhose), or that its record doesn't have any more. (Another
   // bot's on a shared app, or a card there: shared, this one's record can't say either.)
   const gone = (st, pid, when) => { const f = pid != null ? st.forgot.get(String(pid)) : null; return !!f && String(when) <= f.at }
-  const theirWords = (st, m) => { const f = st.forgot.get(String(m.person?.id ?? '')); return !!f && !laterTs(m.ts, f.ts) }
+  const theirWords = (st, m) => [...st.forgot].find(([pid, f]) => isThem(m.person?.id, pid) && !laterTs(m.ts, f.ts))?.[0] || null // (who)
   // Whose of theirs one of the bot's own posts may repeat: an answer, by q.unsaid; a card, by the question or
   // the note it asks you about; what it told someone it remembers about them, by those notes. (null: its record
   // doesn't have it, or not what it's about; or a note of it says something else since, and what the post says
@@ -133,7 +133,7 @@ export function makeForget(d) {
     for (const m of [...(ctx?.messages || []), ...(ctx?.pins || [])]) {
       if (m.you) all(postWhose(id, channel, m.ts))
       else if (m.shared && !m.masked) all([...st.forgot].filter(([, f]) => !laterTs(m.ts, f.ts)).map(([pid]) => pid))
-      else if (!m.masked && theirWords(st, m)) add(String(m.person.id))
+      else if (!m.masked) add(theirWords(st, m))
     }
     return out.size ? { unsaid: [...out] } : {}
   }
@@ -170,7 +170,7 @@ export function makeForget(d) {
     const all = qsOf(id)
     const convs = new Set()
     for (const x of all) if (x.from?.id === pid || x.more.some((y) => y.person?.id === pid)) convs.add(x.conv)
-    const sids = new Set(sessions.all().filter((s) => s.bot === id && (s.people || []).some((p) => p.id === pid)).map((s) => s.id))
+    const sids = new Set(sessions.all().filter((s) => s.bot === id && (s.people || []).some((p) => isThem(p.id, pid))).map((s) => s.id))
     const is = (x) => convs.has(x.conv) || its.read.has(x.id)
     const had = all.filter((x) => x.session || x.runs.some((r) => r.sid))
     for (const x of had) if (is(x)) for (const s of sidsOf(x)) sids.add(s)
@@ -513,7 +513,7 @@ export function makeForget(d) {
       if (!before(e)) return out
       const each = (k, is, tail = '') => (Array.isArray(e[k]) ? e[k] : []).forEach((x, i) => { if (is(x)) out.push(`${k}.${i}${tail}`) })
       if (e.person?.id === pid) { out.push('text', 'before', 'after'); each('files', () => e.type === 'received', '.name'); each('notRead', () => e.type === 'received') }
-      for (const k of ['messages', 'pins']) each(k, (x) => x?.person?.id === pid && !laterTs(x.ts, f.ts), '.text')
+      for (const k of ['messages', 'pins']) each(k, (x) => isThem(x?.person?.id, pid) && !laterTs(x.ts, f.ts), '.text')
       out.push(...(cuts.get(e.prev) || []))
       if (e.type === 'pointer.learned' && its.points.has(e.pointer)) out.push('words') // (one you've deleted since, too)
       if (asked.has(e.q) && e.type === 'sent' && e.kind === 'command' && e.q !== f.cmd) out.push('text') // (what it said it remembers of them)
@@ -538,7 +538,7 @@ export function makeForget(d) {
   // say it to (its record isn't this bot's to change), where that bot answers them (not: no).
   function elsewhere(id, pid, its) {
     const from = (q) => q.consult?.by || q.handedBy || null
-    const spoke = (q) => (q.chiefPeople || []).some((p) => p?.id === pid)
+    const spoke = (q) => (q.chiefPeople || []).some((p) => isThem(p?.id, pid))
     const has = (q) => (q.from?.id === pid && !!q.text) || q.more.some((x) => x.person?.id === pid && x.text) || (spoke(q) && (q.consult ? !!q.text : withoutNote(q.text, q.handedAs) !== q.text))
     const here = new Set(qsOf(id).filter((q) => q.from?.id === pid || q.more.some((x) => x.person?.id === pid) || spoke(q)).map(from))
     const sure = (x) => qsOf(x).some((q) => from(q) === id && has(q)) || (here.has(x) && qsOf(x).some(has))
