@@ -1,10 +1,12 @@
 // Whether something a bot remembers has somebody's name in it (botforget.js), for one who said
 // !forget me. People choose what they're called there, and it may be anything ("Will", "Dana (they/them)",
-// a list of words), so a name counts only whole, and only when it is one:
+// a list of words), so a name counts only whole, or by its first name, and only when it is one:
 //   - without what's added to it (in brackets, or after a comma, a dash or a bar), one to five words, and
 //     no number in it;
 //   - never one everyday word (Will, Mark, Office); a name all of everyday words (Mark Price) only where
-//     it's written with its capitals.
+//     it's written with its capitals;
+//   - its first name alone (Dana, of Dana Whitfield) only with a capital, and never an everyday word or one
+//     of a letter or two.
 // Their id on the platform, which they don't choose, always counts.
 const EVERYDAY = new Set((`
 a able about above accept access account across act action active add address after again against age agenda agent ago agree ahead aim air alert all allow almost alone along already also always am amount an analysis and angel animal announcement another answer any anyone anything app apple approval approve april archive are area argue arm army around arrive art as ask asset at attack audit august autumn available away
@@ -44,30 +46,35 @@ const everyday = (w) => { const x = w.toLowerCase(); return EVERYDAY.has(x) || [
 const CASED = /[\p{Lu}\p{Ll}]/u
 const words = (s) => String(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)
 
-// The names there are in one they've been called: [{ words, strict (only with its capitals) }].
+// The names there are in one they've been called: [{ as (how they write it), words, strict (only with its
+// capitals), first (a first name alone: only with a capital) }].
 function namesIn(called) {
   const plain = String(called || '').normalize('NFKC').replace(/[([{<（【].*?(?:[)\]}>）】]|$)/gu, ' ').split(/[|/;•·~]|\s[-–—]+\s|[–—]/u)[0]
-  const [last, first, ...more] = plain.split(/[,，、]/u).map(words)
+  const parts = plain.split(/[,，、]/u)
+  const [last, first, ...more] = parts.map(words)
   // ("Chen, Alex" is Alex Chen.)
-  const all = first?.length && first.length < 3 && last.length < 3 && !more.length ? [last, [...first, ...last]] : [last]
-  return all.filter((l) => l.length && l.length < 6 && !l.some((w) => /\p{N}/u.test(w)) && (l.length > 1 || (!everyday(l[0]) && [...l[0]].length > 1)))
-    .map((l) => ({ words: l, strict: l.every(everyday) || (l.length === 1 && [...l[0]].length < 4 && CASED.test(l[0])) }))
+  const all = first?.length && first.length < 3 && last.length < 3 && !more.length ? [[parts[0], last], [`${parts[1]} ${parts[0]}`, [...first, ...last]]] : [[parts[0], last]]
+  return all.filter(([, l]) => l.length && l.length < 6 && !l.some((w) => /\p{N}/u.test(w)) && (l.length > 1 || (!everyday(l[0]) && [...l[0]].length > 1)))
+    .flatMap(([as, l]) => [
+      { as: as.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, ''), words: l, strict: l.every(everyday) || (l.length === 1 && [...l[0]].length < 4 && CASED.test(l[0])) },
+      ...(l.length > 1 && [...l[0]].length > 2 && CASED.test(l[0]) && !everyday(l[0]) ? [{ as: l[0].replace(/^./u, (c) => c.toUpperCase()), words: [l[0]], first: true }] : []),
+    ]).filter((x) => !x.strict || x.words.every(capital)) // (one that would never be found)
 }
 const capital = (w) => /^\p{Lu}/u.test(w)
-// names: all they've been called; id: theirs on the platform. any: whether any of those is a name it can
-// look for. idIn, nameIn: whether a text has it.
+// names: all they've been called; id: theirs on the platform. looks: those it can look for, as they write
+// them. idIn, nameIn: whether a text has it.
 export function finder(names, id) {
   const l = [...names].flatMap(namesIn)
-  const same = (w, x, strict) => (strict ? w === x && capital(w) : w.toLowerCase() === x.toLowerCase())
+  const same = (w, x, { strict, first }) => (strict ? w === x : (!first || capital(w)) && w.toLowerCase() === x.toLowerCase())
   return {
-    any: l.length > 0,
+    looks: [...new Set(l.map((x) => x.as))],
     idIn: (text) => String(id || '').length > 5 && String(text || '').includes(String(id)),
     nameIn(text) {
       if (!l.length) return false
       const t = String(text || '').normalize('NFKC')
       const has = words(t)
       // (In a script without spaces or capitals, anywhere in it.)
-      return l.some(({ words: n, strict }) => (n.some((w) => CASED.test(w)) ? has.some((_, i) => n.every((w, j) => has[i + j] !== undefined && same(has[i + j], w, strict))) : t.replace(/\s+/gu, '').includes(n.join(''))))
+      return l.some(({ words: n, ...x }) => (n.some((w) => CASED.test(w)) ? has.some((_, i) => n.every((w, j) => has[i + j] !== undefined && same(has[i + j], w, x))) : t.replace(/\s+/gu, '').includes(n.join(''))))
     },
   }
 }

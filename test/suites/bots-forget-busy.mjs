@@ -56,7 +56,8 @@ try {
   // (Codex's answers wait for you, whatever Send Answers says: you send it.)
   const has = async (ts, its, words, who) => {
     const d = who === 'codex' ? await until(() => t.events().find((e) => e.type === 'draft' && its(e) && /^Done/.test(e.text || '')), 60000) : null
-    if (d) await t.app(`/bots/questions/${d.q}`, { send: true, text: words })
+    // (It may repeat what Dana said, so it isn't sent the first time: you're told to look at it.)
+    if (d) for (const no of [true, false]) { const r = await t.app(`/bots/questions/${d.q}`, { send: true, text: words }); if (no !== /^Not sent yet: Dana has asked to be forgotten since/.test(r.item?.problem || '')) return null }
     return until(async () => (await t.inThread(ts)).find((y) => y.text.includes(words)), who === 'codex' ? 15000 : 60000)
   }
   for (const who of ['claude', 'codex']) {
@@ -120,15 +121,24 @@ try {
     ok(!/^Done/.test(said) && /2 things Tester wrote for me may be about you, or repeat what you said: I've asked them to look\./.test(said) && yours.length === 2 && yours.every((y) => y.source === 'edit' && y.state === 'kept') && !at, 'Dana\'s words go, and your corrections of answers that had read them are yours to look at', { said, at, yours })
     await t.app('/bots/b1/memory/settle', { act: 'keep', ids: yours.map((y) => y.id), asked: ['U0DANA'] })
     const then = await t.forgetMe()
-    ok(DONE.test(then), 'and once you\'ve kept those: Done', then)
-    await t.app(`/bots/questions/${one.d.id}`, { send: true, text: one.d.draft }).catch((e) => e.message)
+    ok(!/^Done/.test(then) && !/may be about you/.test(then) && /2 answers I haven't sent yet may repeat what you said: Tester is told so, and has to look at each before it goes\./.test(then), 'once you\'ve kept those, the two answers still wait: Dana is told, not Done', then)
+    const send = (x) => t.app(`/bots/questions/${x.d.id}`, { send: true, text: x.d.draft }).then((r) => r.item?.problem || 'sent', (e) => e.message)
+    const warn = (await t.needs()).find((y) => y.id === one.d.id)?.warn
+    const first = await send(one)
+    await sleep(1500)
+    ok(/^Dana has asked to be forgotten since, and this may repeat what they said\.$/.test(warn || '') && /^Not sent yet: Dana has asked/.test(first) && !(await t.inThread(one.root.ts, 'A1')).some((x) => /attached/.test(x.text)), 'each says so in Needs You, and isn\'t sent the first time: you\'re told to look at it', { warn, first })
+    await send(one)
     const sent = await until(async () => (await t.inThread(one.root.ts, 'A1')).find((x) => /attached/.test(x.text)), 15000)
     ok(!!sent && t.events().some((e) => e.type === 'file.uploaded' && e.q === one.d.id && e.name === 'Silverweed.csv' && e.ok !== false), 'and Sam\'s answer still has its file when you send it', { sent: sent?.text, up: t.events().filter((e) => e.type === 'file.uploaded') })
     // (One whose file has gone some other way: never sent as if it had it.)
     fs.rmSync(path.join(t.D, 'front-desk', 'out', two.d.id), { recursive: true, force: true })
-    const no = await t.app(`/bots/questions/${two.d.id}`, { send: true, text: two.d.draft }).then((r) => r.item?.problem || 'sent', (e) => e.message)
+    await send(two)
+    const no = await send(two)
     await sleep(1500)
     ok(/Meadowsweet\.csv/.test(no) && /isn't here any more/.test(no) && !(await t.inThread(two.root.ts, 'A1')).some((x) => /attached/.test(x.text)) && (await t.needs()).some((y) => y.id === two.d.id), 'an answer whose file isn\'t there isn\'t sent as if it was: it says so, and waits for you', { no, thread: (await t.inThread(two.root.ts, 'A1')).map((x) => x.text) })
+    await t.app(`/bots/questions/${two.d.id}`, { send: false })
+    const last = await t.forgetMe()
+    ok(DONE.test(last), 'and once neither waits: Done', last)
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

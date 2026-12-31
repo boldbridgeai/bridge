@@ -7,7 +7,7 @@
 // on the list, a task from a version before, and Bridge AI killed or restarted in between.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, phoneFaults, shot, asPerson, TEST } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, phoneFaults, shot, asPerson, openNeeds, TEST } from '../lib/harness.mjs'
 import { botKit, openBot, openBots, M } from '../lib/bots.mjs'
 import { makeTermChat } from '../../server/termchat.js'
 
@@ -230,6 +230,42 @@ try {
     } finally { await b.close() }
   }
   ok(/^Done: /.test(await forgetMe()), 'and once you\'ve kept them: Done')
+
+  // ---------- An answer to Sam you haven't sent ----------
+  await app('/bots/b1/settings', { auto: false })
+  const r4 = await slack.ask({ user: 'U0DANA', text: 'Mine is under Meadowrue' })
+  await slack.ask({ user: 'U0SAM', text: `${M} Where is the plan? [answer The plan is under Meadowrue.]`, thread: r4.ts })
+  const d4 = await draftOf('Where is the plan')
+  const fourth = await forgetMe()
+  ok(!!d4 && !/^Done/.test(fourth) && /1 answer I haven't sent yet may repeat what you said: Tester is told so, and has to look at it before it goes\./.test(fourth), 'one that had read what Dana said waits for you: Dana is told, not Done', [d4?.draft, fourth])
+  for (const [phone, mode] of [[false, 'dark'], [true, 'dark'], [true, 'light'], [false, 'light']]) {
+    const { b } = await browser()
+    const at = `${phone ? 'phone' : 'computer'}, ${mode}`
+    const name = `${phone ? '-phone' : ''}-${mode}`
+    try {
+      const { p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme: mode === 'dark' ? 'midnight' : 'sky', phone })
+      await openNeeds(p)
+      const card = p.locator('.ny-item', { hasText: 'Where is the plan?' })
+      await card.waitFor({ timeout: 20000 })
+      ok(/Dana has asked to be forgotten since, and this may repeat what they said\./.test(await card.innerText()), `in Needs You (${at}): it says so`, await card.innerText())
+      await card.scrollIntoViewIfNeeded()
+      if (phone || mode === 'dark') await shot(p, `bots-forget-unsent${name}`)
+      else {
+        const n = (await inThread(r4.ts)).length
+        await card.getByRole('button', { name: 'Send', exact: true }).click()
+        const no = card.locator('.ny-problem')
+        await no.waitFor({ timeout: 8000 })
+        ok(/^Not sent yet: Dana has asked .* Look it over, and send it again to send it\.$/.test((await no.innerText()).trim()) && (await inThread(r4.ts)).length === n, 'Send: not the first time; it says to look it over', await card.innerText())
+        await shot(p, `bots-forget-unsent-sure${name}`)
+        await card.getByRole('button', { name: 'Send', exact: true }).click()
+        ok(!!(await until(async () => (await inThread(r4.ts)).find((x) => /under Meadowrue/.test(x.text)), 15000)), 'Send again: it goes', (await inThread(r4.ts)).map((x) => x.text))
+      }
+      if (phone) { const faults = await phoneFaults(p, '.ny-item'); ok(!Object.keys(faults).length, 'on a phone it fits', faults) }
+      ok(!errors.length, 'no error on the page', errors)
+    } finally { await b.close() }
+  }
+  await app('/bots/b1/settings', { auto: true })
+  ok(/^Done: /.test(await forgetMe()), 'and once it\'s sent: Done')
 
   // ---------- Five hundred at once ----------
   // (As if so many had been noted: put in its memory while Bridge AI is stopped.)

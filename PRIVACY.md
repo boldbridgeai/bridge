@@ -512,20 +512,26 @@ copies of other people's conversations whose agent had read what they said, or w
 learned from them, go too. What it noted for someone else isn't deleted by a guess. A note stays in use only
 when somebody else told it that in so many words, when you wrote it, or when it was made in an answer whose
 agent had been given nothing from them, nor anything that may be: not in the conversation, not from what the
-bot remembers or its earlier answers, and not from another bot. Any other is set aside and given to no agent
+bot remembers or its earlier answers, and not from another bot. (A file it had written for them, and read
+for somebody else since, isn't followed.) Any other is set aside and given to no agent
 until you've looked at it in Settings › Bots › Memory or in To Keep, one by one or all of one person's at once
 (what you wrote yourself stays in use meanwhile). They're told how many, never what, and hear "Done" only when
 nothing of that waits for you. The bot's own answers that had some of it stay in its record, and are given to
-no agent again. A note with their name in it, or their id on the platform, waits for you too; as a name can be
-any word, they're told you've been asked to look for it, not whether there was one. The other bots it had
+no agent again, but one that had only what it remembered from them and none of their words, once you've kept
+all that was noted in it. An answer you haven't sent yet that may repeat them says so, isn't sent before
+you've been told to look at it, and they hear that it waits. A note with their name in it, or their first name
+with a capital (an everyday word aside), or their id on the platform, waits for you too; as a name can be any
+word, they're told which name was looked for, not whether there was one. The other bots it had
 passed some of it on to are named to them, to say it there. What somebody else said too stays, as theirs. Once
 you delete one that waits, or change it, its lines in the
 record and the copies of answers it was given to go as well. Your corrections of what it had
 answered them wait in Recently Deleted for 30 days, without what they had asked, and so does anything you
 had deleted that may be about them; they're told that too, and about notes older than its record, or a
 memory file that can't be read, where nobody can tell. For a scheduled post, its
-record says whose messages it had read, by id, so its copies go too; for one from an older version, which
-doesn't say, they're told its copies may be left. A command counts only when someone says it to that bot
+record says whose messages it had read, by id, and which of the bot's own posts, so its copies go too; for one
+from an older version, which doesn't say, they're told its copies may be left. That they asked, and when,
+stays with the bot when that month of its record is deleted for its age, so what they'd said before isn't
+given to its agents again. A command counts only when someone says it to that bot
 themselves, never when another bot or a scheduled post does.
 What it was answering them stops first; an answer to someone else that had read what they said goes on, and its copies go
 once it's finished. It doesn't read what they said before again while its record is kept. That they

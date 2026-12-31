@@ -670,7 +670,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // (own: what it posted in each channel, as [ts, question], in order.)
   // (forgot: each person who said !forget me, by their id: when, their question that said so, whether
   // it's still under way (open), someone else's answers it waits for (waits), and what was remembered
-  // from them (items): botforget.js.)
+  // from them (items): botforget.js. A question's unsaid: whose its answer wasn't clean of, each with
+  // whether it had only what it remembered from them.)
   const fresh = () => ({ questions: new Map(), convs: new Map(), keys: new Set(), next: 1, versions: new Set(), memAsked: new Map(), changes: [], posted: new Map(), writes: new Map(), forgot: new Map(), own: new Map() })
   // Changes to it that aren't part of a conversation (its settings, its memory, someone's running
   // context, its record deleted): the latest, for Activity, each with who made it and on which device.
@@ -696,12 +697,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const c = e.conv ? st.convs.get(e.conv) : null
     if (c && e.at > c.last) c.last = e.at
     if (e.type === 'connection') st.connection = e
+    // (Who had asked to be forgotten in a month that's gone: that goes on counting.)
+    if (e.type === 'trace.deleted') for (const { id, ...f } of e.forgot || []) if (!st.forgot.has(id)) st.forgot.set(id, { cmd: null, by: null, open: false, waits: [], ...f, edits: new Map(f.edits) })
     if (e.type === 'trace.deleted' && e.all) Object.assign(st, { cleared: e.at, older: !!e.older, clearing: null })
     if (e.type === 'settings.changed' && e.setting === 'deleted' && e.new === 'no') Object.assign(st, { cleared: null, clearing: null })
     if (e.type === 'history.deleting') st.clearing = { by: e.by || null, why: e.why || undefined, device: e.device || null }
     if (e.type === 'history.kept') st.clearing = null
     if (e.type === 'forget.started') st.forgot.set(String(e.person?.id), { at: e.at, ts: e.ts, cmd: e.q, name: e.person?.name || null, by: e.by || null, open: true, waits: [], items: e.items || [], agreed: e.agreed || [], edits: new Map(e.edits) })
-    if (e.type === 'forget.agreed') { const f = st.forgot.get(String(e.person?.id)); if (f) { f.owes = true; if (e.edited) f.edits.set(e.memory, e.at); else { f.items.push(e.memory); f.agreed.push(e.memory) } } }
+    if (e.type === 'forget.agreed') { const f = st.forgot.get(String(e.person?.id)); if (f) { f.owes = true; if (e.edited) f.edits.set(e.memory, e.at); else { f.items.push(e.memory); f.agreed.push(e.memory) } } for (const x of e.of || []) { const u = st.questions.get(x)?.unsaid; if (u?.has(e.person.id)) u.set(e.person.id, false) } }
     if (e.type === 'forgotten') forgotten(st, e)
     if (e.type === 'run.started' && e.instructions?.hash) st.versions.add(e.instructions.hash)
     if (e.type === 'approval.asked' && e.memory) st.memAsked.set(e.memory, { channel: e.channel, ts: e.ts })
@@ -721,6 +724,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         Object.assign(q, { state: 'answering', helper: e.helper, route: e.route || null, runAt: e.at, until: e.resumed ? e.until || null : null, ask: null, paused: null, resume: null, limitCarried: false, closing: false, ...(e.sid ? { session: e.sid } : {}) })
         q.runs.push({ session: e.sid || null, sid: e.sid || null, pane: e.pane || null, term: e.term || null, turn: e.turn || null, typed: !!e.typed, outbox: e.outbox || null, helper: e.helper, agent: e.agent, model: e.model || null, from: e.from || null, folders: e.folders || [], with: e.with || [], at: e.at, instructions: e.instructions || null, change: e.change || null, mcp: e.mcp || null, answerer: e.answerer || null, try: e.try ?? null, noChange: e.noChange || null, earlier: e.earlier || null, write: e.write || null, full: e.full || null, handsTo: e.handsTo || null, attaches: e.attaches || null, attachFrom: e.attachFrom || [], notRead: e.notRead || [] })
         if (c) { c.answered = true; c.route = e.route || null }
+        // (Given something that's left out of what's given since: someone's !forget me was over just before.
+        // They aren't told again: quiet.)
+        for (const [who, learned] of e.unsaid || []) {
+          Object.assign(q, { unsaid: new Map(q.unsaid).set(who, learned), looked: false })
+          const f = st.forgot.get(who)
+          if (f) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: [...f.waits, q.id] })
+        }
         break
       case 'run.read': if (run) run.reads = e.files || []; break
       case 'run.tools': if (run) run.tools = e.tools || []; break
@@ -802,6 +812,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         else q.told = true
         break
       case 'discarded': Object.assign(q, { state: 'discarded', decidedAt: e.at }); break
+      // (It may repeat what someone since forgotten said: you've been told, and it waits for you to send it again.)
+      case 'draft.looked': Object.assign(q, { looked: true, problem: `Not sent yet: ${e.why} Look it over, and send it again to send it.` }); break
       // (A file that went with its answer isn't there any more: it waits for you, without it.)
       case 'files.lost': Object.assign(q, { state: 'draft', auto: false, outFiles: q.outFiles.filter((f) => !(e.files || []).includes(f.name)), problem: `${e.files.join(', ')} ${e.files.length === 1 ? 'isn\'t' : 'aren\'t'} here any more, so this wasn't sent as if ${e.files.length === 1 ? 'it was' : 'they were'}. Look it over, and send it again to send it without.` }); break
       // (A bot asked by a Chief: its answer went back to the Chief, nowhere else.)
@@ -818,10 +830,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   const named = (files) => (files || []).filter((f) => f.name != null)
   // Someone's words taken out: the conversations their words were in aren't gone on from, in a copy of
   // the agent's own or where one was stopped at its time limit; and what it answered there, or anywhere
-  // else its agent had been given some of it (heard), is given to no agent again (unsaid).
+  // else its agent had been given some of it (heard; learned: only what it remembered from them), is given
+  // to no agent again (unsaid).
   function forgotten(st, e) {
-    for (const x of e.heard || []) { const q = st.questions.get(x); if (q) q.unsaid = true }
-    const f = st.forgot.get(String(e.person?.id))
+    const pid = String(e.person?.id)
+    const learned = new Set(e.learned)
+    for (const x of e.heard || []) { const q = st.questions.get(x); if (q) Object.assign(q, { unsaid: new Map(q.unsaid).set(pid, learned.has(x)), looked: false }) }
+    const f = st.forgot.get(pid)
     // (agreed: more of it, once you'd looked at what may have been theirs. They aren't told again: quiet.)
     if (f && e.agreed) Object.assign(f, { quiet: !!f.quiet || !f.waits.length, waits: e.waits || [], owes: !!e.more })
     else if (f) Object.assign(f, { open: false, waits: e.waits || [], says: e.says || null, done: e.at, quiet: false, owes: !!e.more })
@@ -881,7 +896,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     let n = 0
     for (const x of [...st.questions.values()].filter(mine).sort((a, b) => String(a.heardAt).localeCompare(String(b.heardAt))).reverse()) {
       if (forget.gone(st, x.from?.id, x.heardAt)) continue
-      const t = { q: x.id, person: x.from, text: clip([x.text, ...moreOf(st, x).map((y) => y.text)].filter(Boolean).join('\n'), 600), answer: x.state === 'sent' && !x.unsaid ? clip(x.sentText, 1200) : null, ...(x.unsaid ? { unsaid: true } : {}), ts: [x.ts, ...x.more.map((y) => y.ts), x.postedTs].filter(Boolean).map(String) }
+      const unsaid = forget.left(x)
+      const t = { q: x.id, person: x.from, text: clip([x.text, ...moreOf(st, x).map((y) => y.text)].filter(Boolean).join('\n'), 600), answer: x.state === 'sent' && !unsaid ? clip(x.sentText, 1200) : null, ...(unsaid ? { unsaid } : {}), ts: [x.ts, ...x.more.map((y) => y.ts), x.postedTs].filter(Boolean).map(String) }
       n += t.text.length + (t.answer || '').length
       if (out.length >= TURNS || (out.length && n > TURNS_MAX)) break
       out.unshift(t)
@@ -1533,7 +1549,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     for (const { person, words } of by.values()) {
       const who = { id: person.id, name: person.name || null }
       try {
-        const r = b.people.add(who, { q: q.id, conv: q.conv, at: now(), where: place, asked: words.join(' '), answered: q.unsaid ? '' : answer }, { keep: bot.memory === 'auto' })
+        const r = b.people.add(who, { q: q.id, conv: q.conv, at: now(), where: place, asked: words.join(' '), answered: answer }, { keep: bot.memory === 'auto' })
         if (r) record(id, 'context.noted', at(q, { person: who, state: r.state }))
       } catch (e) { record(id, 'context.noted', at(q, { person: who, ok: false, error: oneLine(e.message, 200) })) }
     }
@@ -1833,7 +1849,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       else try { ctx = await chan(b, q).context({ channel: q.channel, thread: q.reply?.thread && q.reply.thread !== q.ts ? q.reply.thread : null, ts: q.ts, since, dm: q.place?.kind === 'dm' }) } catch (err) { ctx = { kind: q.thread ? 'thread' : 'channel', messages: [], pins: [], problem: `Couldn't read the conversation: ${err.message}` } }
       look()
       ctx = ownOnly(bot, q, ctx)
-      record(id, 'context', at(q, { kind: ctx.kind, since, ...(q.routine ? { people: peopleOfCtx(ctx) } : { messages: ctx.messages || [], pins: ctx.pins || [] }), problem: ctx.problem || null }))
+      record(id, 'context', at(q, { kind: ctx.kind, since, ...(q.routine ? readOf(bot, ctx) : { messages: ctx.messages || [], pins: ctx.pins || [] }), problem: ctx.problem || null }))
       ctx = heardFrom(bot, ctx)
       if (full) ctx = withoutOwn(ctx)
       // (Read only now, once what a new session may do was settled: nothing in it from someone who may do
@@ -1872,7 +1888,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const turns = route.fork || route.resume || q.try || q.routine ? [] : turnsOf(b.st, q)
     if (ctx && turns.length) { const had = new Set(turns.flatMap((x) => x.ts)); ctx = { ...ctx, messages: (ctx.messages || []).filter((x) => !x.ts || !had.has(String(x.ts))) } }
     const theirs = bot.memory !== 'off' && !route.followUp && !q.try && !q.routine && !!q.from?.id && alone(q, pending)
-    const earlier = theirs ? b.people.given(q.from.id, { place: q.place, conv: q.conv }).filter((x) => !turns.some((y) => y.q === x.q)) : []
+    const earlier = theirs ? b.people.given(q.from.id, { place: q.place, conv: q.conv }).filter((x) => !turns.some((y) => y.q === x.q)).map((x) => (forget.left(b.st.questions.get(x.q)) ? { ...x, answered: '', unsaid: true } : x)) : []
     const unread = bot.memory !== 'off' ? [b.memory.problem(), theirs ? b.people.problem() : null].filter(Boolean) : []
     const agentsNow = bot.agentsStatus ? (await agentsIn(ok)).map((a) => ({ name: a.name, label: adapter(a.kind).label, folder: shown(a.cwd), status: STATUS[a.status] || a.status || 'idle' })) : null
     const ins = await store.instructionsOf(bot, ok.map((f) => f.path))
@@ -2039,6 +2055,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       limit: { minutes: resume ? resume.minutes : bot.limits.minutes, atLimit: bot.limits.atLimit, longest: bot.limits.longest },
       ...(resume ? { resumed: { how, ran: resume.ran, minutes: resume.minutes, by: resume.by || null }, until: new Date(Date.now() + resume.minutes * MINUTE_MS).toISOString() } : {}),
       with: pending ? pending.map((x) => x.ts) : [q.ts, ...q.more.map((x) => x.ts)],
+      ...forget.late(id, { turns: [...turns, ...earlier].filter((x) => !x.unsaid).map((x) => x.q), notes: memory.map((x) => x.id), ctx, channel: q.channel }),
       ...(attaches ? { attaches, attachFrom: attachFrom.folders.map((f) => shown(f.path)) } : {}),
       ...(mcp && bot.mcp?.length ? { mcp: { servers: mcp.servers, may: all ? 'all' : 'read-only', ...(mcp.missing.length ? { missing: mcp.missing } : {}), ...(mcp.problem ? { problem: mcp.problem } : {}) } } : bot.mcp?.length && route.kind !== 'claude' && route.kind !== 'model' ? { mcp: { servers: [], problem: `MCP servers need Claude Code or a model answering, not ${adapter(route.kind).label}` } } : {}),
     }))
@@ -2133,7 +2150,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     try {
       const h = await b.channel.askOwner(bot.owner, {
         kind: 'draft', q: q.id, bot: bot.name, who: q.from?.name || 'Someone', where: where(q.place), question: q.text, draft: q.draft || '', sources: q.sources || [], files: (q.outFiles || []).map((f) => ({ name: f.name, size: f.size, ...(f.from ? { from: f.from } : {}) })),
-        why: q.why || null, warn: q.warn || null, needsOwner: !!q.needsOwner, change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff } : null,
+        why: q.why || null, warn: warnOf(q), needsOwner: !!q.needsOwner, change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff } : null,
         limit: limit ? { ran: limit.ran, how: limit.how, choices: limit.choices } : null, write,
       })
       record(id, 'approval.asked', at(q, { via: 'slack', channel: h.channel, ts: h.ts }))
@@ -2141,6 +2158,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (q.state !== 'draft' || sending(q)) settleOwner(id, q, q.state === 'discarded' ? 'discarded' : q.state === 'sent' || sending(q) ? 'sent' : 'Carrying on', { by: you() })
     } catch (e) { record(id, 'approval.failed', at(q, { error: oneLine(e.message, 300) })) }
   }
+  const warnOf = (q) => [q.warn, forget.toLook(q)].filter(Boolean).join(' ') || null
   function settleOwner(id, q, outcome, extra = {}) {
     const b = bots.get(id)
     if (!q.ownerAsked || !b?.channel?.settle) return
@@ -3509,6 +3527,9 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       changed()
       return { item: viewOf(q) }
     }
+    // (It may repeat what someone since forgotten said: not before you've been told, whichever way you send it.)
+    const look = forget.toLook(q)
+    if (look) { record(id, 'draft.looked', at(q, { why: look, by, via })); changed(); return { item: viewOf(q) } }
     const lost = lostOf(q)
     if (lost.length) { record(id, 'files.lost', at(q, { files: lost })); changed(); return { item: viewOf(q) } }
     let reply = String(text ?? q.draft ?? '').trim()
@@ -3701,9 +3722,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     return { ...ctx, messages: (ctx.messages || []).filter(keep), pins: (ctx.pins || []).filter(keep) }
   }
   // (A conversation read once, as it would be read from a point on: its messages after since.)
-  // Whose messages a scheduled post read, by id: its record has none of their words, only that (so what it
-  // kept of them is found when one of them asks to be forgotten: botforget.js).
-  const peopleOfCtx = (ctx) => [...new Set([...(ctx.messages || []), ...(ctx.pins || [])].filter((m) => !m.you && m.person?.id).map((m) => String(m.person.id)))]
+  // Whose messages a scheduled post read, by id, and which of the bot's own posts: its record has none of
+  // their words, only that (so what it kept of them is found when one of them asks to be forgotten:
+  // botforget.js).
+  const readOf = (bot, ctx) => {
+    const l = [...(ctx.messages || []), ...(ctx.pins || [])]
+    return { people: [...new Set(l.filter((m) => !m.you && m.person?.id).map((m) => String(m.person.id)))], own: [...new Set(l.filter((m) => m.you && (!m.as || m.as === bot.name)).map((m) => String(m.ts)))] }
+  }
   const sinceOf = (ctx, since) => (!ctx || !since ? ctx : { ...ctx, messages: (ctx.messages || []).filter((m) => !m.ts || laterTs(m.ts, since)) })
   function tierOf(bot, s, people) {
     // (A session kept from before Full Access: full only while it has heard you alone.)
@@ -3888,7 +3913,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (ctx0) ctx = sinceOf(ctx0, s.upTo || null)
       else try { ctx = ownOnly(bot, q, await chan(b, q).context({ channel: q.channel, thread: q.reply?.thread && q.reply.thread !== q.ts ? q.reply.thread : null, ts: q.ts, since: s.upTo || null, dm: q.place?.kind === 'dm' })) } catch (err) { ctx = { kind: q.thread ? 'thread' : 'channel', messages: [], pins: [], problem: `Couldn't read the conversation: ${err.message}` } }
       look()
-      record(id, 'context', at(q, { kind: ctx.kind, since: s.upTo || null, ...(q.routine ? { people: peopleOfCtx(ctx) } : { messages: ctx.messages || [], pins: [] }), problem: ctx.problem || null }))
+      record(id, 'context', at(q, { kind: ctx.kind, since: s.upTo || null, ...(q.routine ? readOf(bot, ctx) : { messages: ctx.messages || [], pins: [] }), problem: ctx.problem || null }))
       ctx = heardFrom(bot, ctx)
       if (s.full) ctx = withoutOwn(ctx)
     }
@@ -3914,7 +3939,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       answerer: entry ? label(entry) : info.answerer || null, try: pickd?.i ?? 0, ...(unable ? { noChange: unable } : {}),
       folders: info.folders || [], route: { ...(info.route || { to: 'folders', enforced: true }), followUp: true },
       limit: { minutes: bot.limits.minutes, atLimit: bot.limits.atLimit, longest: bot.limits.longest },
-      with: pending ? pending.map((x) => x.ts) : [q.ts, ...q.more.map((x) => x.ts)], briefChars: typed.length, outbox: s.outbox || null,
+      with: pending ? pending.map((x) => x.ts) : [q.ts, ...q.more.map((x) => x.ts)], briefChars: typed.length, outbox: s.outbox || null, ...forget.late(id, { ctx, channel: q.channel }),
       ...(pointed.length ? { pointers: pointed.map((x) => x.id) } : {}), ...(help.length ? { manual: help.map((x) => x.title) } : {}),
       ...(attached.length || problems.length ? { attached: attached.map((x) => ({ name: x.name, size: x.size })), ...(problems.length ? { problems } : {}) } : {}),
       ...(info.write ? { write: info.write } : info.change && tier.change ? { change: { ...info.change, start: head } } : {}), ...(s.full && info.full ? { full: info.full } : {}),
@@ -4451,7 +4476,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         turns: questionsIn(s).map((q) => ({
           q: q.id, at: q.heardAt, from: fromOf(q.from), text: q.text, more: q.more.map((x) => ({ from: x.person, text: x.text, at: x.at })), files: (q.files || []).map((x) => ({ name: x.name, size: x.size })),
           state: sending(q) ? 'sending' : q.state === 'starting' ? 'queued' : q.state, draft: q.state === 'draft' ? q.draft ?? null : null, sent: q.sentText || null, auto: !!q.auto, steer: !!q.steer,
-          needsOwner: !!q.needsOwner, why: q.why || null, warn: q.warn || null, problem: q.problem || null, outFiles: (q.outFiles || []).map((x) => ({ name: x.name, size: x.size, ...(x.from ? { from: x.from } : {}) })),
+          needsOwner: !!q.needsOwner, why: q.why || null, warn: warnOf(q), problem: q.problem || null, outFiles: (q.outFiles || []).map((x) => ({ name: x.name, size: x.size, ...(x.from ? { from: x.from } : {}) })),
           write: writeView(q.write), push: pushView(q.push), limit: waitsAtLimit(q) ? limitView(q) : q.state === 'stopped' && q.stopped?.why === 'longest' ? { phase: 'longest' } : q.limitCarried ? { carried: true } : null, change: q.change ? { branch: q.change.branch, stat: q.change.stat, files: q.change.files, pr: q.change.pr, approved: !!q.change.approved } : null,
           consulting: q.consulting || null, handed: q.handed || null,
         })),
@@ -4540,7 +4565,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       route: q.route ? { to: q.route.to, name: q.route.name, matched: q.route.matched || [], enforced: !!q.route.enforced, followUp: !!q.route.followUp, kind: q.runs.at(-1)?.agent || null } : null,
       draft: q.draft ?? null, needsOwner: !!q.needsOwner, why: q.why || null, problem: q.problem || null, refused: q.refused || null, sources: q.sources || [],
       auto: !!q.auto, edited: !!q.edited, held: !!q.held, told: !!q.told, sentText: q.sentText || null, sentAt: q.sentAt || null, decidedAt: q.decidedAt || null,
-      files: (q.outFiles || []).map((f) => ({ name: f.name, size: f.size, ...(f.from ? { from: f.from } : {}), ...(f.kept ? { kept: f.kept } : {}) })), warn: q.warn || null, try: !!q.try, queued: q.state === 'queued' || q.state === 'starting', stopped: q.state === 'stopped', ownerAsked: !!q.ownerAsked,
+      files: (q.outFiles || []).map((f) => ({ name: f.name, size: f.size, ...(f.from ? { from: f.from } : {}), ...(f.kept ? { kept: f.kept } : {}) })), warn: warnOf(q), try: !!q.try, queued: q.state === 'queued' || q.state === 'starting', stopped: q.state === 'stopped', ownerAsked: !!q.ownerAsked,
       change: q.change ? { mode: q.change.mode, branch: q.change.branch, stat: q.change.stat, diff: q.change.diff, diffCut: diffIsCut(q.change), files: q.change.files, pr: q.change.pr, approved: !!q.change.approved, failed: q.change.failed || null } : null,
       attached: (q.files || []).map((f) => ({ name: f.name, size: f.size })),
       limit: waitsAtLimit(q) ? limitView(q) : null,
@@ -4678,7 +4703,13 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (KEEP[bot.retention] != null) botwrite.prune(writesDir(id), KEEP[bot.retention])
     const gone = b.trace.prune(KEEP[bot.retention] ?? null)
     if (gone.length && bot.deleted && !b.trace.events().length) { bots.delete(id); try { store.forgetRecord(id) } catch { /* next time */ } return gone }
-    if (gone.length) record(id, 'trace.deleted', { months: gone, keep: bot.retention, why: 'Older than the time its record is kept for' })
+    if (!gone.length) return gone
+    // (Whoever asked to be forgotten still is: said with it. An answer left out for them, whose question
+    // went, is left out for good.)
+    const went = [...b.st.questions.values()].filter((q) => q.unsaid && gone.includes(String(q.heardAt).slice(0, 7))).map((q) => q.id)
+    try { b.people.unsay(new Set(went)) } catch (e) { console.log(`Some old answers couldn't be left out of what a bot remembers (${e.code || e.message})`) }
+    const forgot = [...b.st.forgot].map(([x, f]) => ({ id: x, at: f.at, ts: f.ts, name: f.name, items: f.items, agreed: f.agreed, edits: [...f.edits] }))
+    record(id, 'trace.deleted', { months: gone, keep: bot.retention, why: 'Older than the time its record is kept for', ...(forgot.length ? { forgot } : {}) })
     return gone
   }
   const daily = setInterval(() => { for (const id of bots.keys()) prune(id) }, 6 * 3600 * 1000)

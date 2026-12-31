@@ -142,40 +142,45 @@ export function makeTrace(dir, base = () => ({})) {
   // The same, one at a time (each(e)), a little at a time (easing): those there as it's called, oldest
   // first. having: only the lines with this in them.
   async function walk(each, { after = easing(), having = null } = {}) {
-    const files = months().map((f) => { try { return [f, fs.statSync(path.join(tdir, f)).size] } catch { return null } }).filter(Boolean)
-    for (const [f, size] of files) {
-      await linesIn(path.join(tdir, f), 0, size, (raw) => {
-        if (having && !raw.includes(having)) return
-        let e
-        try { e = JSON.parse(raw) } catch { return }
-        each(e)
-      }, after)
-    }
+    // (All of them opened first: one written again meanwhile is read as it was.)
+    const files = months().map((f) => { try { return fs.openSync(path.join(tdir, f), 'r') } catch { return null } }).filter((fd) => fd != null)
+    try {
+      const sizes = files.map((fd) => fs.fstatSync(fd).size)
+      for (const [i, fd] of files.entries()) {
+        await linesOfFd(fd, 0, sizes[i], (raw) => {
+          if (having && !raw.includes(having)) return
+          let e
+          try { e = JSON.parse(raw) } catch { return }
+          each(e)
+        }, after)
+      }
+    } finally { for (const fd of files) fs.closeSync(fd) }
   }
   // Each line of a part of a file (from, to), with where it is there. (One deleted meanwhile has none.)
   async function linesIn(file, first, size, each, after) {
     let fd
     try { fd = fs.openSync(file, 'r') } catch (e) { if (e.code === 'ENOENT') return; throw e }
-    try {
-      let rest = Buffer.alloc(0)
-      let at = first // where rest starts
-      for (let got = first; got < size;) {
-        const { bytesRead, buffer } = await read(fd, Buffer.allocUnsafe(Math.min(CHUNK, size - got)), 0, Math.min(CHUNK, size - got), got)
-        if (!bytesRead) break
-        got += bytesRead
-        const buf = rest.length ? Buffer.concat([rest, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead)
-        let from = 0
-        for (let nl = buf.indexOf(10); nl >= 0; nl = buf.indexOf(10, from)) {
-          if (nl > from) each(buf.toString('utf8', from, nl), at + from, at + nl)
-          from = nl + 1
-          const p = after()
-          if (p) await p
-        }
-        rest = buf.subarray(from)
-        at += from
+    try { await linesOfFd(fd, first, size, each, after) } finally { fs.closeSync(fd) }
+  }
+  async function linesOfFd(fd, first, size, each, after) {
+    let rest = Buffer.alloc(0)
+    let at = first // where rest starts
+    for (let got = first; got < size;) {
+      const { bytesRead, buffer } = await read(fd, Buffer.allocUnsafe(Math.min(CHUNK, size - got)), 0, Math.min(CHUNK, size - got), got)
+      if (!bytesRead) break
+      got += bytesRead
+      const buf = rest.length ? Buffer.concat([rest, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead)
+      let from = 0
+      for (let nl = buf.indexOf(10); nl >= 0; nl = buf.indexOf(10, from)) {
+        if (nl > from) each(buf.toString('utf8', from, nl), at + from, at + nl)
+        from = nl + 1
+        const p = after()
+        if (p) await p
       }
-      if (rest.length) each(rest.toString('utf8'), at, at + rest.length)
-    } finally { fs.closeSync(fd) }
+      rest = buf.subarray(from)
+      at += from
+    }
+    if (rest.length) each(rest.toString('utf8'), at, at + rest.length)
   }
   // The lines as written, for an export of the record itself.
   function lines({ from = null, to = null, keep = () => true } = {}) {
