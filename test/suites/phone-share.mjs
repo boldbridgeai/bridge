@@ -29,7 +29,10 @@
 // pictures small and only the tools on this iPhone that take them; Open opens that tool's form with
 // them (read from the app at /_relay/shared/<id>/<n>), and the app is told to let go of them. Words
 // and links alone, a kind of file none takes, one over 200 MB: it says why, with Pair a Computer,
-// which goes back to the start screen; Let Them Go tells the app. Nothing is sent anywhere.
+// which goes back to the start screen; Let Them Go tells the app. Nothing is sent anywhere. With a
+// computer paired (the app's Tools shortcut, with something shared still held), as the iPhone app and the
+// Android one each say it: nothing there says to pair one, and it says to open yours by name, however long,
+// in the sheet, at the top, over the tools that need one and in what each of those says.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -315,20 +318,22 @@ async function phoneTools({ H, ball, bigPdf }) {
     fs.createReadStream(f).pipe(res)
   }).listen(port, '127.0.0.1')
   const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 BridgeAIApp/3.25.0 Mobile/15E148 Safari/604.1'
-  const open = async (held, { mode = 'light' } = {}) => {
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 BridgeAIApp/3.25.0'
+  const open = async (held, { mode = 'light', app = 'ios', computer = null, width = 390 } = {}) => {
     for (const it of held.items) if (it.body) files.set(`${held.id}/${it.n}`, { body: it.body, type: it.type })
     const shared = { ...held, items: held.items.map(({ body, ...x }) => x) }
-    const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, colorScheme: mode, userAgent: UA })
-    await c.addInitScript(({ shared, mode }) => {
+    const c = await b.newContext({ viewport: { width, height: 844 }, isMobile: which === 'chromium', hasTouch: true, deviceScaleFactor: 2, colorScheme: mode, userAgent: app === 'ios' ? UA : ANDROID })
+    await c.addInitScript(({ shared, mode, app, computer }) => {
       try { localStorage.setItem('cc-appearance', JSON.stringify({ mode, theme: 'sky', text: 'm' })) } catch { /* none */ }
       if (window !== window.top) return
       window.__posts = []
-      window.bridgeNative = { platform: 'ios', shared, post: (m) => window.__posts.push(m) }
+      if (app === 'ios') window.bridgeNative = { platform: 'ios', computer, shared, post: (m) => window.__posts.push(m) }
+      else window.bridgeAndroid = { home: () => window.__posts.push({ type: 'home' }), recording: () => {}, computer: () => JSON.stringify(computer), shared: () => JSON.stringify(shared), sharedDone: (id) => window.__posts.push({ type: 'shared-done', id }) }
       window.bridgeToolsStub = async (op) => {
         if (op === 'caps') return { scan: true, ocr: true, pdftext: true, cutout: true, decode: true, heic: true, save: true, share: true, copy: true }
         throw new Error('Not asked here')
       }
-    }, { shared, mode })
+    }, { shared, mode, app, computer })
     // Nothing but the page's own address.
     const away = []
     await c.route((u) => !u.href.startsWith(origin) && !/^(blob|data):/.test(u.href), (r) => { away.push(r.request().url()); return r.abort() })
@@ -391,6 +396,54 @@ async function phoneTools({ H, ball, bigPdf }) {
         ok(!!(await until(async () => (await posted(t.p, 'home')).length > 0, 4000)) && !(await posted(t.p, 'shared-done')).length, 'Pair a Computer goes back to the start screen, still holding them')
       }
       await t.c.close()
+    }
+
+    // The same with a computer paired, from each app: it says to open that one, never to pair one.
+    const LONG = 'Alexandria\u2019s Editing Workstation in the Back Room'
+    const paired = [
+      { app: 'android', mode: 'light', width: 390, computer: { name: 'Studio' }, called: 'Studio' },
+      { app: 'android', mode: 'dark', width: 320, computer: { name: LONG }, called: LONG },
+      { app: 'ios', mode: 'dark', width: 390, computer: { name: 'Studio' }, called: 'Studio' },
+      { app: 'ios', mode: 'light', width: 390, computer: { name: '' }, called: 'Your Computer', inWords: 'your computer' },
+    ]
+    for (const x of paired) {
+      const what = `${x.app}, paired with ${x.computer.name ? x.called : 'one with no name'}`
+      for (const it of cases) {
+        const t = await open(it.held, x)
+        await until(async () => !!(await t.sheet.locator('.sh-away').count()), 15000)
+        const text = await t.sheet.innerText().catch(() => '')
+        const go = t.sheet.getByRole('button', { name: `Open ${x.called}` })
+        ok(!/Pair/.test(text) && text.includes(`Open ${x.inWords || x.called} to`) && await go.isVisible(), `${what}, ${it.label}: it says to open that computer, not to pair one`, text)
+        if (it.label === 'a link alone') {
+          await sleep(300)
+          await shot(t.p, `${tag}phone-share-tools-paired-${x.app}-${x.mode}-${x.width}`)
+          // (Each button on one line and whole on the screen; only the computer's name is cut, with "…".)
+          const fit = () => t.p.evaluate((width) => { const lines = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); const b = [...r.getClientRects()].map((x) => x.bottom); return Math.max(...b) - Math.min(...b) > 8 ? 2 : 1 }; return { wide: document.documentElement.scrollWidth <= innerWidth && innerWidth === width, off: [...document.querySelectorAll('.modal-foot button, .pt-top button')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5 || lines(e) > 1 }).map((e) => { const r = e.getBoundingClientRect(); return [e.innerText, Math.round(r.left), Math.round(r.right), lines(e)] }) } }, x.width)
+          const f1 = await fit()
+          ok(f1.wide && !f1.off.length, `${what}: nothing wider than the phone, each button on one line, however long its name`, f1)
+          await go.click()
+          ok(!!(await until(async () => (await posted(t.p, 'home')).length > 0, 4000)) && !(await posted(t.p, 'shared-done')).length, `${what}: it goes back to that computer's page, still holding them`)
+          await t.sheet.getByRole('button', { name: 'Let them go' }).click()
+          // The rest of the page: its top, the heading of the tools that need one, and one of those opened.
+          await t.p.locator('.tl-tile.away').first().waitFor({ timeout: 10000 })
+          const page = await t.p.locator('.pt-app').innerText()
+          const sub = await t.p.locator('.pt-title .small').evaluate((e) => ({ says: e.innerText, cut: e.scrollWidth > e.clientWidth + 1 }))
+          ok(!/Pair|no computer/.test(page) && !sub.cut && page.includes(`Open ${x.inWords || x.called} to use these`) && await t.p.locator('.pt-pair').innerText() === `Open ${x.called}`, `${what}: nor anywhere else on the page, and nothing at its top is cut short`, { sub, page: page.slice(0, 300) })
+          const f2 = await fit()
+          ok(f2.wide && !f2.off.length, `${what}: and so on the page itself`, f2)
+          await shot(t.p, `${tag}phone-share-tools-paired-page-${x.app}-${x.mode}-${x.width}`)
+          await t.p.locator('.tl-tile.away').first().click()
+          const one = t.p.locator('[data-away]')
+          await one.waitFor({ timeout: 8000 })
+          const says = await one.innerText()
+          const f3 = await fit()
+          ok(!/Pair/.test(says) && says.includes(`Open ${x.inWords || x.called}, and it's in Tools there`) && !f3.off.length, `${what}: a tool that needs a computer says to open it`, { says, f3 })
+          await sleep(300)
+          await shot(t.p, `${tag}phone-share-tools-paired-needs-${x.app}-${x.mode}-${x.width}`)
+        }
+        ok(!t.errors.length && !t.away.length, `${what}, ${it.label}: no page errors, nothing asked of any other address`, { errors: t.errors, away: t.away })
+        await t.c.close()
+      }
     }
   } finally {
     srv.close()

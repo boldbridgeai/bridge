@@ -9,8 +9,8 @@ export const DARK = { mode: 'dark', theme: 'midnight' }
 export const enc = encodeURIComponent
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-export async function busyKit(name) {
-  const kit = await startKit(name)
+export async function busyKit(name, opts = {}) {
+  const kit = await startKit(name, opts)
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
   const { b, which } = await browser()
   // What a stand-in took in, as it got it: { session, text, how }, oldest first.

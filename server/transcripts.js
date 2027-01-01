@@ -1418,13 +1418,7 @@ export function turnIn({ kind, sessionId, cwd }, since, { started = 0 } = {}) {
   const none = { state: null, others: false }
   const file = (kind === 'claude' || kind === 'codex') && sessionId && locate(kind, sessionId, cwd)
   if (!file) return none
-  const marks = readOn(turnMarks, file, SINCE_BYTES, () => [], (list, line) => {
-    const e = JSON.parse(line)
-    const at = Date.parse(e?.timestamp || '')
-    const m = at && (kind === 'codex' ? codexMark(e) : claudeMark(e, list.at(-1)))
-    if (m) list.push({ at, ...m })
-    if (list.length > MARKS * 2) list.splice(0, list.length - MARKS)
-  })
+  const marks = marksOf(kind, file)
   const last = marks.at(-1)
   if (!last) return none
   const own = new Set()
@@ -1432,6 +1426,13 @@ export function turnIn({ kind, sessionId, cwd }, since, { started = 0 } = {}) {
   const left = last.is === 'work' && last.at < started
   return { state: last.is === 'work' && !left ? 'work' : last.at < since ? null : left ? 'end' : last.is, others }
 }
+const marksOf = (kind, file) => readOn(turnMarks, file, SINCE_BYTES, () => [], (list, line) => {
+  const e = JSON.parse(line)
+  const at = Date.parse(e?.timestamp || '')
+  const m = at && (kind === 'codex' ? codexMark(e) : claudeMark(e, list.at(-1)))
+  if (m) list.push({ at, ...m })
+  if (list.length > MARKS * 2) list.splice(0, list.length - MARKS)
+})
 function codexMark(e) {
   const p = e.payload?.type
   return ['task_started', 'turn_started', 'user_message'].includes(p) ? { is: 'work' } : ['task_complete', 'turn_complete', 'turn_aborted'].includes(p) ? { is: 'end' } : null
@@ -1520,6 +1521,33 @@ export function logsNear(kind, cwd, since, near = null, local = false) {
   looks.set(here, { at: Date.now(), ...seen, others: found.length })
   if (looks.size > 50) looks.delete(looks.keys().next().value)
   return found
+}
+// A Codex conversation's own subagents at work, and theirs: { at (ms, when its log was last written),
+// agents: [{ id, at }], tasks: [] }, as subagents.js says what goes on once an agent's turn is over. Each
+// is a thread with a log of its own, naming the one that started it (session_meta parent_thread_id), at
+// work until its log says its turn is over; one that has written nothing for 20 minutes isn't.
+// since: when the agent's program was started (ms): those from before it went with the one before.
+export function codexThreads({ sessionId, cwd }, since = 0, now = Date.now()) {
+  const own = locate('codex', sessionId, cwd)
+  if (!own) return { at: 0, agents: [], tasks: [] }
+  const from = Math.max(since, now - 20 * 60_000)
+  const lately = []
+  for (const dir of codexDays(own.startsWith(CODEX_LOGS + path.sep) ? CODEX_LOGS : codexRoot())) {
+    let names = []
+    try { names = fs.readdirSync(dir) } catch { continue }
+    for (const n of names) {
+      if (!n.endsWith('.jsonl')) continue
+      const file = path.join(dir, n)
+      let at
+      try { at = fs.statSync(file).mtimeMs } catch { continue }
+      const m = at >= from && codexMeta(file)
+      if (m && m.id && m.parent_thread_id && (m.thread_source === 'subagent' || m.source?.subagent?.thread_spawn)) lately.push({ id: m.id, parent: m.parent_thread_id, file, at })
+    }
+  }
+  const mine = new Set([sessionId])
+  for (let n = 0; n !== mine.size;) { n = mine.size; for (const x of lately) if (mine.has(x.parent)) mine.add(x.id) }
+  const agents = lately.filter((x) => mine.has(x.id) && marksOf('codex', x.file).at(-1)?.is === 'work').map(({ id, at }) => ({ id, at }))
+  return { at: fs.statSync(own).mtimeMs, agents, tasks: [] }
 }
 // A conversation of yours, from Codex's own screen: not a subagent's, a review's, a summary's or a
 // one-off run's (codex-rs/protocol/src/protocol.rs SessionMeta: source "cli", "vscode", "exec", "mcp"

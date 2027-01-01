@@ -21,6 +21,7 @@ import { SignedOutNotes, SpaceAccountTag, spaceAccountItems } from './SpaceAccou
 import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { standing } from '../../shared/standing.js'
 import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory, openSpaceMemory } from './memory/open.js'
 import { agentName as plainName } from '../agentTitle.js'
@@ -35,7 +36,7 @@ const RANK = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
 const STATUS_LABEL = { blocked: tx('Needs You'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
 
 function worst(agents) {
-  return agents.reduce((w, a) => ((RANK[a.status] ?? 9) < (RANK[w] ?? 9) ? a.status : w), 'unknown')
+  return agents.map(standing).reduce((w, s) => ((RANK[s] ?? 9) < (RANK[w] ?? 9) ? s : w), 'unknown')
 }
 
 export const tildePath = (p) => (p || '').replace(/^\/Users\/[^/]+/, '~')
@@ -150,11 +151,11 @@ function HoverCard({ row, rect, git, preview }) {
     <div className="hover-card" style={{ top: Math.min(rect.top - 6, window.innerHeight - 200), left: rect.right + 10 }} role="tooltip">
       <div className="hc-crumb">{row.tab?.workspace || a?.workspace}{row.tab && ` › ${row.tab.label}`}</div>
       <div className="hc-title">
-        {a ? <StatusDot status={a.status} size={8} /> : <Icon name="terminal" size={12} />}
+        {a ? <StatusDot status={standing(a)} size={8} /> : <Icon name="terminal" size={12} />}
         <b>{rowName(row)}</b>
       </div>
       <div className="hc-meta">
-        {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
+        {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[standing(a)])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
         {preview?.ts && <span>{fmtRelative(preview.ts)}</span>}
       </div>
       {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
@@ -288,7 +289,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   }
   const goChief = () => { setChiefKnown(true); if (chief) onOpen(chief.paneId); else launch() }
   // Its board (the Tasks view): one click from its row, with how many of its helpers are at work.
-  const helpersAtWork = (fleet?.agents || []).filter((a) => a.helper && a.status === 'working').length
+  const helpersAtWork = (fleet?.agents || []).filter((a) => a.helper && standing(a) === 'working').length
   const goBoard = () => { setChiefKnown(true); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: chief.paneId, view: 'tasks' } })) }
   const chiefTab = chief && (fleet?.tabs || []).find((x) => x.tabId === chief.tabId)
   // A space's quiet agents fold under one line, Earlier (settled.jsx), closed to start with; a space
@@ -322,9 +323,19 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     const why = lost.length > 1 ? t("These can't be opened again once closed: {names}.", { names }) : lost[0].sessionId ? t("{name} can't be opened again once closed: {kind} doesn't go back to an earlier conversation.", { name: names, kind: lost[0].kindLabel || lost[0].kind }) : t("{name} can't be opened again once closed: Bridge AI knows of no conversation of its own to go back to.", { name: names })
     return lost.length < agents.length ? `${why} ${t('The others are kept, and you can open them again from History.')}` : why
   }
-  const closeAndSay = async (path, label) => {
+  // What's still held for them (server/notsent.js): not sent once they're closed, and where it is then.
+  const waitsWords = (list) => {
+    const n = (reopens) => list.filter((a) => !a.cloud && !!a.reopens === reopens).reduce((s, a) => s + (fleet?.queue?.[a.paneId] || []).filter((x) => !x.pick).length, 0)
+    const back = n(true), start = n(false)
+    return [
+      back === 1 ? t('1 message still waits to be sent. It won\'t be once this is closed: it\'s there when you open the agent again.') : back > 1 ? t('{n} messages still wait to be sent. They won\'t be once this is closed: they\'re there when you open the agent again.', { n: back }) : '',
+      start === 1 ? t('1 message still waits to be sent. It won\'t be once this is closed: it goes back in the box where you start an agent.') : start > 1 ? t('{n} messages still wait to be sent. They won\'t be once this is closed: they go back in the box where you start an agent.', { n: start }) : '',
+    ].filter(Boolean).join('\n\n')
+  }
+  // told: what waits for them was said as you closed them.
+  const closeAndSay = async (path, label, told) => {
     try {
-      const r = await api(path, { method: 'POST' })
+      const r = await api(path, { method: 'POST', body: { told: !!told } })
       const kept = r?.closed || []
       did({ text: closedNote(label, r), ...(kept.length ? { undo: async () => {
         let first = null, fresh = 0
@@ -337,9 +348,10 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const closeTab = (tab) => {
     const n = tab.panes.length
     const own = tab.panes.some((p) => p.worktree)
-    const kept = keptWords((fleet?.agents || []).filter((a) => a.tabId === tab.tabId))
-    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${kept ? `\n\n${kept}` : ''}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
-    closeAndSay(`/tabs/${encodeURIComponent(tab.tabId)}/close`, tab.label)
+    const mine = (fleet?.agents || []).filter((a) => a.tabId === tab.tabId)
+    const kept = keptWords(mine), waits = waitsWords(mine)
+    if (!window.confirm(`${t('Close the tab "{name}"?', { name: tab.label })}\n\n${n === 1 ? t('This ends the process running in it, the same as closing it in the terminal.') : t('This ends all {n} processes running in it, the same as closing it in the terminal.', { n })}${kept ? `\n\n${kept}` : ''}${waits ? `\n\n${waits}` : ''}${own ? `\n\n${t('Its own branch stays. Its folder is removed only if nothing would be lost (no uncommitted changes, no commits that are only there).')}` : ''}`)) return
+    closeAndSay(`/tabs/${encodeURIComponent(tab.tabId)}/close`, tab.label, waits)
   }
   // Reorder spaces (and tabs inside a space); herdr gets the same order.
   const moveWs = (id, to) => {
@@ -398,8 +410,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   }
 
   const closeWs = (g) => {
-    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}${keptWords(g.agents) ? `\n\n${keptWords(g.agents)}` : ''}`)) return
-    closeAndSay(`/workspaces/${encodeURIComponent(g.id)}/close`, g.label)
+    const waits = waitsWords(g.agents)
+    if (!window.confirm(`${t('Close the space "{name}" and all {n} of its tabs?', { name: g.label, n: g.rows.length })}\n\n${t('Everything running in it stops, the same as closing it in the terminal.')}${keptWords(g.agents) ? `\n\n${keptWords(g.agents)}` : ''}${waits ? `\n\n${waits}` : ''}`)) return
+    closeAndSay(`/workspaces/${encodeURIComponent(g.id)}/close`, g.label, waits)
   }
 
   const spaceOf = (id) => (fleet?.workspaces || []).find((w) => w.id === id) || { id }
@@ -424,7 +437,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               {rows.map((r) => (
                 <button key={r.id} className={`mini-agent ${selected === r.id ? 'on' : ''}`} onClick={() => onOpen(r.id)} aria-label={rowName(r)}
                   onMouseEnter={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onFocus={(e) => setHover({ row: r, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}>
-                  {r.kind === 'agent' ? <StatusDot status={r.agent.status} size={9} /> : <Icon name="terminal" size={11} />}
+                  {r.kind === 'agent' ? <StatusDot status={standing(r.agent)} size={9} /> : <Icon name="terminal" size={11} />}
                 </button>
               ))}
             </div>
@@ -485,7 +498,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             <div className="rail-threads" aria-label={t('Threads')}>
               {threads.map((a) => (
                 <button key={a.paneId} type="button" className={`rm-row${selected === a.paneId ? ' on' : ''}`} onClick={() => onOpen(a.paneId)} title={a.title}>
-                  <StatusDot status={a.status} size={7} /><span className="rm-title">{a.title}</span>
+                  <StatusDot status={standing(a)} size={7} /><span className="rm-title">{a.title}</span>
                 </button>
               ))}
             </div>
@@ -665,7 +678,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                       }}>
                       <button className="tab-main" onClick={() => onOpen(r.id)} onDoubleClick={() => tab && setRenaming({ kind: 'tab', id: tab.tabId })}
                         title={r.agent?.cloud ? `${r.agent.title}\n${t('{name} cloud', { name: r.agent.cloud.label })}${whereOf(r.agent.cloud) ? ` · ${whereOf(r.agent.cloud)}` : ''}` : `${r.kind === 'agent' ? r.agent.title : tab.label}\n${tildePath(cwd)}${gitOf(r) ? `\n${gitOf(r).branch}${gitOf(r).dirty ? ` +${gitOf(r).dirty}` : ''}` : ''}`}>
-                        {r.kind === 'agent' ? <StatusDot status={r.agent.status} size={8} /> : <Icon name="terminal" size={12} className="muted" />}
+                        {r.kind === 'agent' ? <StatusDot status={standing(r.agent)} size={8} /> : <Icon name="terminal" size={12} className="muted" />}
                         <span className="tab-lines">
                           <span className="tab-line1">
                             {isRen ? <InlineRename value={tab.label} onDone={rename} /> : <span className="tab-name">{rowName(r)}</span>}

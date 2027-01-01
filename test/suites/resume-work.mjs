@@ -86,7 +86,9 @@ try {
     await held.restart()
     const early = await both()
     await held.restart()
-    ok(!early && !!(await until(both, 30000, 300)), 'quit again before its agents were all back (one waiting on its folder): it still reopens next time', { early, saved: JSON.parse(fs.readFileSync(path.join(held.data, 'runtime.json'), 'utf8')).panes.map((p) => p.paneId), fleet: ((await held.api('/fleet')).agents || []).map((x) => x.paneId) })
+    // (Each look at that folder is held 8 s, and there are four before it's back: the list's, and three
+    // as it starts. So 32 s at least, the same on main: 30 s passed only when a hold began in restart.)
+    ok(!early && !!(await until(both, 60000, 300)), 'quit again before its agents were all back (one waiting on its folder): it still reopens next time', { early, saved: JSON.parse(fs.readFileSync(path.join(held.data, 'runtime.json'), 'utf8')).panes.map((p) => p.paneId), fleet: ((await held.api('/fleet')).agents || []).map((x) => x.paneId) })
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

@@ -651,9 +651,9 @@ function create(o = {}) {
     unbar() { st.bar = false; ensure() },
     // The app's feed: an agent starting or stopping waiting on you, or finishing, looked at now.
     fleet(f) {
-      const working = !f?.down && (f?.agents || []).some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running))
+      const working = !f?.down && (f?.agents || []).some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running || a.still))
       if (working !== st.working) { st.working = working; paint() }
-      const k = f?.down ? 'down' : (f?.agents || []).filter((a) => a.status === 'blocked' || a.status === 'done').map((a) => `${a.paneId}@${a.seq}:${a.status}`).join(',')
+      const k = f?.down ? 'down' : (f?.agents || []).filter((a) => a.status === 'blocked' || (a.status === 'done' && !a.still)).map((a) => `${a.paneId}@${a.seq}:${a.status}`).join(',')
       if (k === waits) return
       waits = k
       refresh()

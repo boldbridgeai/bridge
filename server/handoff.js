@@ -268,7 +268,9 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     const order = ['head', 'where', 'goal', 'compact', 'changes', 'own', 'recent', 'stopped', 'open', 'screen', 'next']
     let text = order.map((k) => out[k]).filter(Boolean).join('\n\n')
     if (text.length > MAX) text = `${text.slice(0, MAX - out.next.length - 40).trimEnd()}\n(cut to fit)\n\n${out.next}`
-    return { text, chars: text.length, parts, from, to: toLabel }
+    // (given: the queued ones that are in it, whole.)
+    const given = queued.filter((x) => text.includes(quote(clip(x.text, 400))) && x.text.trim().length <= 400).map((x) => x.id)
+    return { text, chars: text.length, parts, given, from, to: toLabel }
   }
 
   // ---------- Which agents can take over ----------
@@ -352,6 +354,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (!AGENTS.some((x) => x.kind === to)) throw new Error('Pick another agent to hand off to')
     if (!caps(a.kind).chat || !a.sessionId) throw new Error(`Bridge AI can't read ${from}'s replies, so it can't write the handover itself. The usual one is built from its screen.`)
     if (busyOf(a)) throw new Error(a.status === 'working' ? `${from} is working. Ask once it's done.` : `${from} is waiting on you. Answer it first.`)
+    if (queue.handedIn(paneId)) throw new Error(`A message is still in ${from}'s box, not sent. Send it there, or dismiss it in its Chat, then ask again.`)
     const text = `${ASK} The user is handing this work over to ${adapter(to).label}, another coding agent, which can't see this conversation. Write the handover it will start from: the goal, what's done and how you checked it, the files you changed, decisions made and why, what's left, and anything to watch out for. Plain text, under 500 words, as your whole reply. Don't change any files or run anything for this.`
     await promptSafe(rt, paneId, text, a)
     const s = { to, at: Date.now(), state: 'asking', text: null, error: null }
@@ -409,7 +412,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (account && account !== 'auto' && !accounts.has(to, account)) throw new Error('No such account')
     const s = asks.get(paneId)
     if (body.summary && !(s?.state === 'ready' && s.to === to)) throw new Error(`${from}'s handover isn't in yet`)
-    const { text } = await build(a, { to, note: String(body.note || '').slice(0, 2000), own: body.summary ? s.text : null, closing: !keep })
+    const { text, given } = await build(a, { to, note: String(body.note || '').slice(0, 2000), own: body.summary ? s.text : null, closing: !keep })
 
     // In its space, next to it for now.
     const f = await rt.fleet()
@@ -429,6 +432,8 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (!keep) {
       await archiveWhere((x) => x.paneId === a.paneId).catch(() => {})
       await rt.closeTab(a.tabId)
+      // (The new one has these: they don't go back in the closed one's message box as well, notsent.js.)
+      for (const id of given) try { queue.remove(a.paneId, id) } catch { /* it went in, or was taken back, meanwhile */ }
     }
     if (at >= 0) {
       try {

@@ -9,7 +9,8 @@
 // one, in this order:
 //   1. a command: one of the bots' own slash commands (perBot), or the connection's with a bot's name
 //      first ("/maya_bot pricing what's the price?");
-//   2. the channel's bot, where you gave it one (defaults);
+//   2. the channel's bot, where you gave it one (defaults), but for a !command said to another by name
+//      ("Pricing Desk: !forget me"), which is that one's;
 //   3. a bot's name at the start ("pricing: …", "Pricing Desk, …");
 //   4. a reply in a thread goes to the bot that answered there (without a mention, only where that
 //      bot's Replies take every reply, and never one that mentions someone else);
@@ -41,7 +42,7 @@
 // should hear about (the app not in a channel it was asked to post in, another copy of Bridge AI on
 // the same app) is in the connection's record and its bots', and, in Slack, said to you in your
 // direct messages with it, once a day for each.
-import { idOf, bare, failure, PLATFORMS as NAMES } from './connector.js'
+import { idOf, bare, failure, PLATFORMS as NAMES, commandIn } from './connector.js'
 import * as conns from './connections.js'
 import { commandOf, commandsOf, shortcutOf } from './slackbot.js'
 import { placeEn } from '../shared/places.js'
@@ -71,12 +72,21 @@ export function namedAt(text, bots, { slash = false } = {}) {
   const words = new Map()
   for (const b of bots) for (const w of low(b.name).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 3 && !PLAIN.has(x))) words.set(w, words.has(w) && words.get(w) !== b.id ? null : b.id)
   let best = null
-  const take = (bot, len, rest) => { if (!best || len > best.len) best = { bot, len, rest } }
+  // (Of names that differ only by an accent, a hyphen or a capital: the one written.)
+  const written = (name) => [t, t.toLowerCase()].findIndex((x, i) => x.normalize('NFC').startsWith((i ? name.toLowerCase() : name).normalize('NFC')))
+  const take = (bot, len, rest, name = null) => {
+    const as = name == null ? -1 : written(name)
+    const exact = as < 0 ? 0 : 2 - as
+    if (!best || len > best.len || (len === best.len && exact > best.exact)) best = { bot, len, rest, exact }
+  }
   for (const b of bots) {
-    for (const key of new Set([low(b.name), commandOf(b.name).slice(1), commandOf(b.name).slice(1).replace(/[-_]+/g, ' ')])) {
+    // (A name with no Latin letters has no command of its own: /ask-bot is any of them.)
+    const cmd = commandOf(b.name).slice(1)
+    for (const key of new Set([low(b.name), ...(cmd === 'ask-bot' ? [] : [cmd, cmd.replace(/[-_]+/g, ' ')])])) {
       if (!key) continue
-      const m = new RegExp(`^${esc(key)}(?=$|[\\s:,!?.—–-])[\\s:,—–-]*`, 'i').exec(low(t))
-      if (m) take(b.id, key.length, t.slice(writtenLength(t, m[0].length)))
+      // ("Pricing Desk! Thanks": said to it, and no command. "Pricing Desk !status" is one.)
+      const m = new RegExp(`^${esc(key)}(?=$|[\\s:,!?.—–-])(?:!+(?=[\\s:,]|$))?[\\s:,—–-]*`, 'i').exec(low(t))
+      if (m) take(b.id, key.length, t.slice(writtenLength(t, m[0].length)), b.name)
     }
   }
   for (const [w, id] of words) {
@@ -240,6 +250,8 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
     // !help, naming no bot: the bots here, and how to ask each.
     if (!head && /^\s*!\s*help\s*$/i.test(text)) return { help: list }
     // 2. The channel's bot.
+    // (A !command with another's name first is that one's: only it can do that, as !help and a bot's own answers say.)
+    if (head && commandIn(head.rest)) return { to: head.bot, why: 'name', text: head.rest }
     const def = !m.dm ? c.defaults.find((d) => d.id === channel && ids.includes(d.bot)) : null
     if (def) return { to: def.bot, why: 'default', detail: def.name || null }
     // 3. A name at the start.
@@ -491,13 +503,14 @@ export function makeHubs({ bots, desk, make, you = () => 'the owner', enabled = 
       edit: (posted, text) => { const who = as(); return must().edit(posted, who && p !== 'slack' && !posted?.hook ? `**${who.name}:** ${text}` : text) },
       react: pass('react'), status: pass('status'), whisper: pass('whisper'), typing: (r) => con()?.typing?.(r),
       // The conversation, as context: on a shared connection, what the app posted as another bot is
-      // that bot's (by the name it was posted as, or its name first), not this one's.
+      // that bot's (by the name it was posted as, or its name first), not this one's; and what it posted
+      // with no bot's name, as a card asking you about something is, is no bot's words. (shared: either.)
       async context(args) {
         const r = await must().context(args)
         const who = as()
         if (!who || !r?.messages) return r
         const mine = (x) => x.person?.name === who.name || /^\*{1,2}([^*]+):\*{1,2}/.exec(String(x.text || ''))?.[1] === who.name
-        const fix = (x) => (x.you && !mine(x) ? { ...x, you: false } : x)
+        const fix = (x) => (x.you && !mine(x) ? { ...x, you: false, shared: true } : x)
         return { ...r, messages: r.messages.map(fix), pins: (r.pins || []).map(fix) }
       },
       askOwner: (owner, item) => must().askOwner(owner, as() ? { ...item, shared: true } : item),

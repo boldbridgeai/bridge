@@ -132,8 +132,8 @@ export async function tidyNotes(data, at) {
   if (!data?.items || inDesktopApp() || embedded || machineId || !('serviceWorker' in navigator)) return
   const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null)
   const list = await reg?.getNotifications?.().catch(() => null)
-  const waits = new Set(data.items.filter((i) => i.type !== 'review').map((i) => (i.machine ? `elsewhere-${i.machine}-${String(i.paneId || i.id).slice(0, 40)}` : `agent-${i.paneId}`)))
-  const sure = (data.devices || []).filter((d) => d.unsure === false).map((d) => (d.id ? `elsewhere-${d.id}-` : 'agent-'))
+  const waits = new Set(data.items.filter((i) => i.type !== 'review').map((i) => (i.machine ? `elsewhere-${i.machine}-${String(i.paneId || i.id).slice(0, 40)}` : `${i.held ? 'held' : 'agent'}-${i.paneId}`)))
+  const sure = (data.devices || []).filter((d) => d.unsure === false).flatMap((d) => (d.id ? [`elsewhere-${d.id}-`] : ['agent-', 'held-'])) // (held-: a message waiting for it, notify.js heldUp)
   for (const n of list || []) if (n.data?.kind === 'needs-you' && sure.some((x) => n.tag.startsWith(x)) && !waits.has(n.tag) && n.data.at < at - 10_000) n.close()
 }
 

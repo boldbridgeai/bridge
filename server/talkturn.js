@@ -12,12 +12,16 @@
 // What it hears is what the page would have sent to /api/transcribe, and nothing here sends anything to an agent:
 // that's the page's own request (/api/talk), once it's sure you've finished.
 //
+// A long one is heard in parts as you say it, and one with a long pause in it may be two turns. What goes to the Chief
+// of Staff is then heard again as one (all), as a dictation is: speech to text goes by all of a sentence, and a part of
+// one, cut where you stopped to think, comes out with other words in it.
+//
 // Kept in memory only, a few turns for a few minutes, and gone when the conversation ends.
 import { spoken, pieces } from '../shared/talk/ear.js'
 import { howDone, saysDo, saysReply, saysNod, saysStop, sameWords } from '../shared/talk/words.js'
 
 export const RATE = 16000
-const MOST = 90 * RATE // of one turn's sound: the last of it not yet turned into text
+const MOST = 90 * RATE // of one turn's sound: the last of it. More than that isn't heard again as one
 const TURNS = 12
 const KEEP_MS = 3 * 60_000 // after it was last asked about (a drop shorter than that goes on where it was)
 const WAIT_MS = 2000
@@ -59,7 +63,7 @@ export const askedNow = (words, { talked = false, over = false, held = false, ow
   && !held
   && !(over && saysNod(words)) && forQuick(words, { talked }) && !(own && !saysStop(words) && sameWords(words, own))
 
-// hear(sound, where) → { text, raw }; say(text, voice, signal) → a WAV, or its sound as it's
+// hear(sound, where) → { text, raw } (where.all: it's all of a turn, after those); say(text, voice, signal) → a WAV, or its sound as it's
 // made: { pcm (Int16Array), rate } at a time (an async iterator); live(id, sound, where) → the words so far, or null
 // (where: { turn, from, to }, in samples, which tests answer by); quick: the quick answers (makeQuick).
 export function makeTurns({ hear, say, live = async () => null, quick, now = Date.now }) {
@@ -88,18 +92,35 @@ export function makeTurns({ hear, say, live = async () => null, quick, now = Dat
     return true
   }
 
+  // All of a turn's sound up to `to`, after that of the turns before it which it goes on from; null where some of it
+  // isn't here any more, or it's too long: the page has its parts' words.
+  function whole(t, before, to) {
+    const list = [...before.map((x) => x && [x, x.have]), [t, Math.min(t.have, to)]]
+    if (list.some((x) => !x || x[0].base > 0)) return null
+    const out = new Int16Array(list.reduce((n, [, end]) => n + end, 0))
+    if (out.length > MOST) return null
+    let at = 0
+    for (const [x, end] of list) { out.set(x.sound.subarray(0, end), at); at += end }
+    return out
+  }
+
   function look(t, head, ask, id) {
     const l = { n: num(head.look), events: [], done: false, stale: false, asked: null, waiting: new Set(), stop: new AbortController(), sounds: 0 }
     t.looks.set(l.n, l)
-    stale(t, l.n)
+    const all = Array.isArray(head.all) ? head.all.slice(0, TURNS).map((x) => str(x, 64)) : null
+    // (All of it again: beside the look that has the answer to it, which goes on.)
+    if (!all) stale(t, l.n)
     const put = (json, sound) => { l.events.push(part(json, sound)); for (const f of l.waiting) f(); l.waiting.clear() }
     const from = Math.max(t.base, num(head.from))
-    const sound = head.words == null ? t.sound.slice(from - t.base, Math.max(from, Math.min(t.have, num(head.to))) - t.base) : null
-    // (What's before it is text already, on the page.)
-    if (sound && from > t.base) { t.sound.copyWithin(0, from - t.base, t.have - t.base); t.base = from }
-    run(l, head, sound, put, ask, id).catch((e) => put({ error: e.message, code: typeof e.code === 'string' ? e.code : null, status: e.status || 502 }))
+    const sound = all ? whole(t, all.map((x) => turns.get(`${t.conv}/${x}`)), num(head.to)) : head.words == null ? t.sound.slice(from - t.base, Math.max(from, Math.min(t.have, num(head.to))) - t.base) : null
+    ;(all ? again(sound, { turn: id, from: 0, to: num(head.to), all }, put) : run(l, head, sound, put, ask, id)).catch((e) => put({ error: e.message, code: typeof e.code === 'string' ? e.code : null, status: e.status || 502 }))
       .finally(() => { put({ end: true }); l.done = true; for (const f of l.waiting) f(); l.waiting.clear() })
     return l
+  }
+  async function again(sound, where, put) {
+    const t0 = now()
+    const h = sound?.length ? await hear(sound, where) : null
+    put({ text: h?.text || '', raw: h?.raw || '', ms: now() - t0, asking: null })
   }
   async function run(l, head, sound, put, ask, id) {
     let words = str(head.words, 4000).trim()

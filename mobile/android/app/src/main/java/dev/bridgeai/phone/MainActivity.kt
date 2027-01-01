@@ -90,6 +90,14 @@ class MainActivity : Activity() {
         get() = prefs.getString("relay", null)
         set(v) { prefs.edit().putString("relay", v).apply() }
 
+    // ...for the phone's own tools: { name } alone ("" with none given), or null with no computer paired.
+    private fun paired(): String {
+        val at = relay ?: return "null"
+        val list = computers
+        val c = (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString("relay") == at }
+        return JSONObject().put("name", if (c == null || c.isNull("name")) "" else c.optString("name")).toString()
+    }
+
     // The computers: [{ relay, name }], in the order they were added.
     private var computers: JSONArray
         get() = runCatching { JSONArray(prefs.getString("computers", "[]")) }.getOrDefault(JSONArray())
@@ -716,9 +724,9 @@ class MainActivity : Activity() {
                 window.bridgeAndroid = { recording, clip: (id) => post('clip', { id: String(id) }), push: (ask) => post('push', { ask: String(ask) }) }
                 return
               }
-              // The phone's own tools (bundled): home, and what you shared from another app, for one of
-              // them (src/share/OnPhone.jsx).
-              if (location.origin !== ${JSONObject.quote(own ?: "")} && location.pathname.startsWith('/assets/$TOOLS/')) { const shared = ${SharedFiles.json(this)}; window.bridgeAndroid = { home: () => post('home'), recording, shared: () => JSON.stringify(shared), sharedDone: (id) => post('sharedDone', { id: String(id) }) }; return }
+              // The phone's own tools (bundled): home, the name of your computer when one is paired (home
+              // goes to it), and what you shared from another app, for one of them (src/share/OnPhone.jsx).
+              if (location.origin !== ${JSONObject.quote(own ?: "")} && location.pathname.startsWith('/assets/$TOOLS/')) { const shared = ${SharedFiles.json(this)}; window.bridgeAndroid = { home: () => post('home'), recording, computer: () => ${JSONObject.quote(paired())}, shared: () => JSON.stringify(shared), sharedDone: (id) => post('sharedDone', { id: String(id) }) }; return }
               if (location.origin !== ${JSONObject.quote(own ?: "")}) { window.bridgeAndroid = { home: () => post('home'), recording }; return }
               let list = ${computers}
               let shared = ${SharedFiles.json(this)}

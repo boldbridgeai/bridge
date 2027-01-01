@@ -245,6 +245,9 @@ export async function freshen(m, say, again = (format) => exportAndSay(m, format
 export const leftOut = (r) => [r.lost === 1 ? t("A picture couldn't be read, so it isn't in it.") : r.lost ? t("{n} pictures couldn't be read, so they aren't in it.", { n: r.lost }) : '',
   r.pictured ? t("Words the PDF's font has no letters for (Chinese, Hindi, emoji…) are in it as pictures of them; a Word file keeps them as text.") : ''].filter(Boolean).join(' ')
 
+// Written beside a file that may be yours, rather than over it: said, with that file's name.
+const besideYours = (kept) => t("{name} may have changed since it was made, so it's kept as it was.", { name: kept.replace(/^.*[\\/]/, '') })
+
 // The transcript alone, as text, Markdown or subtitles (txt, md, srt, vtt; the server writes it:
 // meetings.js transcriptFile): saved on the computer beside the meeting's note, with Show in Finder
 // there; on another device (a phone, a browser elsewhere), to that device. What happened, as
@@ -253,8 +256,9 @@ export async function saveTranscript(id, format) {
   const e = encodeURIComponent(id)
   if (!onThisComputer() && canDownload) return { text: await toPhone(apiUrl(`/meetings/${e}/transcript/${format}`), `transcript.${format}`) }
   const r = await api(`/meetings/${e}/transcript/${format}`, { method: 'POST' })
-  if (!onThisComputer()) return { text: t('Saved on your computer to {path}', { path: tilde(r.file) }) }
-  return { text: t('Saved to {path}', { path: tilde(r.file) }), act: { label: revealLabel(), run: () => api(`/meetings/${e}/reveal`, { method: 'POST', body: { format } }).catch(() => {}) } }
+  const beside = r.kept ? `${besideYours(r.kept)} ` : ''
+  if (!onThisComputer()) return { text: `${beside}${t('Saved on your computer to {path}', { path: tilde(r.file) })}` }
+  return { text: `${beside}${t('Saved to {path}', { path: tilde(r.file) })}`, act: { label: revealLabel(), run: () => api(`/meetings/${e}/reveal`, { method: 'POST', body: { format } }).catch(() => {}) } }
 }
 
 // Save as Word or PDF from a menu, saying what it's doing, then where it went (with Show in Finder
@@ -271,8 +275,7 @@ export async function exportAndSay(m, format, say) {
   const done = r.phone ? (iosApp ? t('{name} is ready to save or share.', { name: r.name }) : t('Downloading {name} to this device.', { name: r.name }))
     : androidApp && viaRelay ? t('Saved on your computer to {path}', { path: tilde(r.file) }) : t('Saved to {path}', { path: tilde(r.file) })
   const here = r.file && onThisComputer()
-  // Written beside a file that may be yours, rather than over it: said, with that file's name.
-  const beside = r.kept ? t("{name} may have changed since it was made, so it's kept as it was.", { name: r.kept.replace(/^.*[\\/]/, '') }) : ''
+  const beside = r.kept ? besideYours(r.kept) : ''
   // What was left out first (and the file of yours kept), then where it is, beside Show in Finder.
   say({ text: [leftOut(r), beside, done].filter(Boolean).join(' '), error: !!r.lost, act: here ? { label: revealLabel(), run: () => api(`/meetings/${encodeURIComponent(m.id)}/reveal`, { method: 'POST', body: { format } }).catch((e) => say({ error: true, text: e.message })) } : null })
 }

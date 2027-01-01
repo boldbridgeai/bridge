@@ -410,7 +410,8 @@ export function observe(agents = [], { said = () => null } = {}) {
     if (a.status === 'working') worked.add(r.paneId)
     const waiting = a.status === 'blocked'
     if (!!r.waiting !== waiting) { r.waiting = waiting || undefined; changed = true }
-    if (a.status === 'done' || (a.status === 'idle' && worked.has(r.paneId))) {
+    // (Not while what it started still runs: still.js.)
+    if (!a.still && (a.status === 'done' || (a.status === 'idle' && worked.has(r.paneId)))) {
       let words = null
       try { words = said(a) } catch { /* its log can't be read */ }
       r.ended = { at: new Date().toISOString(), ...(words ? { said: String(words).slice(0, 300) } : {}) }

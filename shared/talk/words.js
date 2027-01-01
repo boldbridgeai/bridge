@@ -78,6 +78,14 @@ export function howDone(s) {
 }
 // How long a quiet after it is the end of it, in ms.
 export const quietAfter = (s) => ({ done: 550, maybe: 950, more: 2300 })[howDone(s)]
+// How long a quiet after it is before the Chief of Staff has it. A moment more where it may only be the first half:
+// people stop for longer than 950 ms in the middle of what they're saying about once in ten times, longer than this
+// about once in fifty (pauses of one speaker: half are under 450 to 600 ms, and they spread as a log-normal does).
+// ("Okay" or "yes" by itself is mostly how something begins; not as an answer to what it asked.)
+export const handAfter = (s, asked = false) => ({ done: 550, maybe: 1400, more: 2300 })[saysNod(s) && !asked ? 'more' : howDone(s)]
+// ...and going on this soon after the last word is still the same thing said, with the first of it at the Chief of
+// Staff's already.
+export const SAME_MS = 4000
 export const saysNod = (s) => says(NOD, s)
 // A yes to "Still talking?", whatever follows it.
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|(yes )?i'?m (still )?(here|talking|there)|still (here|talking)|i am|keep going|go on|ja|jo|bin (noch )?da|noch da|weiter|s[ií]|sigo aqu[ií]|aqu[ií] estoy|claro|oui|ouais|toujours|je suis (encore |toujours )?l[àa]|continue|sim|estou aqui|ainda|हाँ|हां|जी|मैं यहाँ|はい|うん|います|いるよ|是|对|在|嗯|还在)( |$)/
@@ -109,6 +117,11 @@ export function sameWords(heard, said) {
 const says = (set, s) => { const w = plain(s); return !!w && Object.values(set).some((r) => r.test(w)) }
 export const saysEnd = (s) => says(END, s)
 export const saysStop = (s) => says(STOP, s)
+
+// Whether what's said a moment after something for the Chief of Staff goes on from it. Not a stop, nor a whole question
+// of its own, after something to do or something it has already (gone): that has an answer of its own, sooner.
+export const goesWith = (first, then, gone = false) => !justNo(then)
+  && !(howDone(first) !== 'more' && (gone || saysDo(first)) && howDone(then) === 'done' && !saysReply(then) && !saysNod(then))
 
 // While something is about to be sent, anything that sounds like a no stops it, wherever it is in what's said:
 // sending what somebody tried to stop is far worse than stopping what they meant to send. The words for it in
@@ -154,3 +167,6 @@ export function onlyNo(s, to = '') {
   const names = new Set(plain(to).split(' '))
   return NO_IN.test(w) ? w.replace(/ /g, '').length <= 12 : w.split(' ').every((x, i, all) => isNo(x, i, all) || WITH_NO.has(x) || names.has(x))
 }
+// Nothing but a no, with one in it ("thanks" and "okay" only go with one).
+const NO_THANKS = /^((nein|nee) danke|no gracias|non merci|no grazie|não obrigad[oa]|(stop|halt) (right )?there)$/
+export const justNo = (s) => (saysNo(s) && onlyNo(s)) || NO_THANKS.test(plain(s))

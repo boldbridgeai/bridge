@@ -86,6 +86,26 @@ export function ownDataFolder(dir = DATA) {
   if (process.platform !== 'win32') try { if ((fs.statSync(dir).mode & 0o077) !== 0) fs.chmodSync(dir, 0o700) } catch { /* not ours to change */ }
 }
 
+// A file put in another's place, tried again briefly where it's refused for a moment (see below).
+export function replaceFile(from, to) {
+  for (const wait of [15, 30, 60, 120, null]) {
+    try { fs.renameSync(from, to); return } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e
+      if (wait) pause(wait)
+    }
+  }
+  fs.copyFileSync(from, to)
+  fs.rmSync(from, { force: true })
+}
+// What a save cut off part way left beside its file, in a folder: gone (as Bridge AI starts, when nothing
+// is being saved there). It has the words of what it was to be.
+export function sweepSaves(dir) {
+  let l = []
+  try { l = fs.readdirSync(dir).filter((n) => /\.\d+-[0-9a-z]+\.tmp$/.test(n)) } catch { /* no such folder */ }
+  for (const n of l) try { fs.rmSync(path.join(dir, n), { force: true }) } catch { /* the next time */ }
+  return l.length
+}
+
 // Saves a file whole or not at all: written next to it, flushed to disk and renamed over it, so a
 // crash or a power cut leaves the last save or this one, never half of each. mode: as
 // writeFileSync's (0o600 for a file with keys or tokens); without one, the file keeps the mode it

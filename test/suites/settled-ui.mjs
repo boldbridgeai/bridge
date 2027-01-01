@@ -130,6 +130,11 @@ try {
   const far = p.locator('.rmc .earlier-fold')
   ok(await there(far, 20000) && await gone(rem('Rate limits')), 'and under Earlier here')
   await shot(p, `${tag}settled-devices-light`)
+  // (What waits to go back in a message box there: a page here gets it, a program with the key doesn't.)
+  const back = (who) => who(`/m/${desk.id}/api/not-sent`)
+  const mine = await back((u) => p.evaluate((x) => fetch(x, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ by: 'here' }) }).then(async (r) => [r.status, await r.json()]), u))
+  const program = await a.api('/not-sent', { by: 'program' }).then(() => 'given', (e) => String(e.message))
+  ok(mine[0] === 200 && Array.isArray(mine[1].list) && /message box, in Bridge AI itself|403/.test(program), 'what was never sent on Desk comes back to a page here, and to no program', { mine, program })
 
   // ---------- closing ----------
   let asked = ''

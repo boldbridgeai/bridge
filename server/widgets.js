@@ -20,6 +20,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataFile, cacheFile, writeFileAtomic } from './paths.js'
 import { agentName } from '../shared/agentname.js'
+import { standing } from '../shared/standing.js'
 import { clean, cleanData, SOURCES, ICONS, COLORS, ID, LIMITS, DOES } from '../shared/widgets.js'
 import { NO_TOOLS } from './consult.js'
 import { TOOLS } from '../src/tools.js'
@@ -189,8 +190,8 @@ export async function readSource(h, source, args = {}, { fresh = false } = {}) {
     case 'agents': {
       const f = await h.fleet()
       const all = (f?.agents || []).filter((a) => !a.shellTab)
-      const only = args.only === 'working' ? all.filter((a) => a.status === 'working') : args.only === 'waiting' ? all.filter((a) => a.status === 'blocked') : all
-      return { number: only.length, rows: only.map((a) => ({ key: a.paneId, title: a.name || agentName(a), project: a.project || null, status: a.status === 'blocked' ? 'waits on you' : a.status, doing: a.asking || a.doing?.text || null })) }
+      const only = args.only === 'working' ? all.filter((a) => standing(a) === 'working') : args.only === 'waiting' ? all.filter((a) => a.status === 'blocked') : all
+      return { number: only.length, rows: only.map((a) => ({ key: a.paneId, title: a.name || agentName(a), project: a.project || null, status: a.status === 'blocked' ? 'waits on you' : standing(a), doing: a.asking || a.doing?.text || null })) }
     }
     case 'needs': {
       const items = await h.needs()

@@ -5,6 +5,10 @@
 //     say(text)           says it: a voice's sound (a pitch with higher tones, a word at a time) into the stand-in
 //                         microphone. "tell the [900] billing agent" leaves 900 ms of quiet there. → { from, to },
 //                         when its first word starts and its last one ends (performance.now()), at once.
+//     sound(pcm, words, loud)   a recording instead (16 kHz, base64 of 16-bit samples): words [{ w, from, to }] are its
+//                         own, in seconds from its start
+//     parts               { billing: 'building', 'on staging': 'Yeah.' }: words, or all that's said between two
+//                         pauses, heard as others by themselves; heard right where all of it is heard at once
 //     noise(kind)         'cough' | 'click' | 'mhm' (heard as "Mhm.") | 'fan' (goes on; fan(false) ends it)
 //     leak                how much of what the page plays gets back into the microphone (0 to 1), as with a speaker
 //                         and no headset: over 0.1, speech to text hears its words too
@@ -13,18 +17,20 @@
 //     out                 [{ at, on }]: the page's sound starting and stopping (performance.now(), within 10 ms)
 //     end(), mute(on)     the microphone unplugged; taken by another program
 //     times               what the page said of each answer's time
+//     sent                [{ at, text, joins }]: what the page sent to the Chief of Staff
 //   Speech to text (/api/transcribe, /api/dictation/live) answers the words said within the sound it was given.
 //   In a conversation the computer asks for both itself (server/talkturn.js): talkStandIn() is what it asks, started
 //   before it, its url given as BRIDGE_TALK_STAND_IN and itself to talkSound. The page tells it the words within
-//   each stretch of sound it sends; standIn.heard has every one asked for.
+//   each stretch of sound it sends; standIn.heard has every one asked for. talkStandIn({ ears(pcm) }): what does turn
+//   it into text, given the sound itself (test/bench/talk-hears.mjs).
 //   The natural voice (/api/voice/speak): ten characters a second and a bit, made in voice.ms (say), or
 //   voice.fail; voice.none: not downloaded. The device's own voices (speechSynthesis): system, by name, none unless
 //   said; what they're asked to say is kept in window.__talk.device, and no sound is made.
 import http from 'node:http'
 
-export async function talkStandIn({ say } = {}) {
+export async function talkStandIn({ say, ears } = {}) {
   const words = new Map() // `${turn} ${from} ${to}` -> { text, ms, fail }
-  const it = { voice: { ms: 120 }, heard: [], tell: (k, x) => { words.set(k, x) } }
+  const it = { voice: { ms: 120 }, heard: [], ears: !!ears, tell: (k, x) => { words.set(k, x) } }
   const server = http.createServer(async (req, res) => {
     let body = ''
     for await (const c of req) body += c
@@ -38,9 +44,11 @@ export async function talkStandIn({ say } = {}) {
       await new Promise((r) => { setTimeout(r, voice.ms) })
       return res.end(wav(b.text))
     }
-    const x = words.get(`${b.turn} ${b.from} ${b.to}`)
-    if (req.url === '/hear') it.heard.push({ ...b, text: x?.text })
+    const x = words.get(`${b.turn} ${b.from} ${b.to}${b.all ? ' all' : ''}`)
+    const h = { ...b, text: x?.text, ...(x?.secs ? { secs: x.secs } : {}) }
+    if (req.url === '/hear') it.heard.push(h)
     if (!x) return out({ error: `no words for ${body}` }, 500)
+    if (ears && req.url === '/hear') return out({ text: await ears(Buffer.from(x.pcm, 'base64'), h) })
     await new Promise((r) => { setTimeout(r, req.url === '/hear' ? x.ms : x.liveMs || 0) })
     if (req.url === '/hear' && x.fail) return out({ error: 'the speech model stopped' }, 500)
     return out(x.liveMs == null && req.url === '/live' ? { live: false } : { live: true, text: x.text })
@@ -49,7 +57,7 @@ export async function talkStandIn({ say } = {}) {
   return Object.assign(it, { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })
 }
 export async function talkSound(ctx, { standIn = null, voice = { ms: 120 }, sttMs = 150, liveMs = 120, aec = true, leak = 0, system = [] } = {}) {
-  await ctx.addInitScript(inPage, { sttMs, liveMs, aec, leak, system })
+  await ctx.addInitScript(inPage, { sttMs, liveMs, aec, leak, system, ears: !!standIn?.ears })
   if (standIn) { standIn.voice = voice; await ctx.exposeFunction('__heard', standIn.tell) }
   await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: true, model: true, missing: [] } }))
   await ctx.route('**/api/voice/speak', async (route) => {
@@ -83,7 +91,7 @@ function wav(text) {
 
 function inPage(o) {
   if (!window.MediaDevices) return // (the blank page a tab starts on)
-  const T = window.__talk = { ...o, stt: 'ok', out: [], times: [], asked: [], words: [] }
+  const T = window.__talk = { ...o, stt: 'ok', out: [], times: [], sent: [], asked: [], words: [] }
   const now = () => performance.now()
   const list = o.system.map((name) => ({ name, voiceURI: `com.apple.voice.compact.en-US.${name}`, lang: 'en-US', localService: true, default: true }))
   T.device = []
@@ -195,6 +203,22 @@ function inPage(o) {
     }
     return { from, to }
   }
+  T.sound = (pcm, words, loud = 1) => {
+    const x = new Int16Array(Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0)).buffer)
+    const b = ac.createBuffer(1, x.length, 16000)
+    const to = b.getChannelData(0)
+    for (let i = 0; i < x.length; i++) to[i] = x[i] / 32768
+    const s = ac.createBufferSource()
+    s.buffer = b
+    const g = ac.createGain()
+    g.gain.value = loud
+    connect.call(s, g)
+    connect.call(g, bus)
+    const at = now() + 50
+    s.start(ac.currentTime + 0.05)
+    for (const w of words) T.words.push({ w: w.w, from: at + w.from * 1000, to: at + w.to * 1000 })
+    return { at, from: at + words[0].from * 1000, to: at + words.at(-1).to * 1000 }
+  }
   let fan = null
   T.noise = (kind) => {
     const R = ac.sampleRate
@@ -231,8 +255,11 @@ function inPage(o) {
     return p.text.split(' ').flatMap((w) => { const m = p.zero + (at + w.length / 2) / p.text.length * p.secs * 1000; at += w.length + 1; return m > Math.max(from, p.from) && m < Math.min(to, p.to) ? [w] : [] })
   }).join(' ')
   T.reading = () => played.find((p) => now() >= p.from && now() < Math.min(p.to, p.zero + p.secs * 1000))?.text || ''
-  const within = (from, to) => {
-    const said = T.words.filter((x) => { const m = (x.from + x.to) / 2; return m > from && m < to }).map((x) => x.w).join(' ') || (T.leak > 0.1 ? its(from, to) : '')
+  // (all: stretches heard as one.)
+  const within = (from, to, all = null) => {
+    const heard = (all || [[from, to]]).flatMap(([a, b]) => T.words.filter((x) => { const m = (x.from + x.to) / 2; return m > a && m < b })).map((x) => x.w)
+    if (!all && T.parts && heard.join(' ') in T.parts) return T.parts[heard.join(' ')]
+    const said = heard.map((w) => (!all && T.parts?.[w]) || w).join(' ') || (!all && T.leak > 0.1 ? its(from, to) : '')
     if (!said) return ''
     return said[0].toUpperCase() + said.slice(1) + (/[.!?]$/.test(said) ? '' : '.')
   }
@@ -241,6 +268,7 @@ function inPage(o) {
   const live = {}
   // A turn's sound, to the computer: when each part of it was said, by how much of it there was by then.
   const turns = {}
+  const sounds = {}
   const when = (t, at) => { const x = t.find((y) => y.to >= at) || t.at(-1); return x.at - (x.to - at) / 16 }
   async function turnOf(id, body) {
     const v = new DataView(body)
@@ -250,10 +278,19 @@ function inPage(o) {
     const t = turns[id] ??= []
     const to = h.look != null ? h.to : h.at + (body.byteLength - 4 - n) / 2
     if (to > (t.at(-1)?.to ?? -1)) t.push({ to, at: now() })
-    const from = Math.floor(h.look != null ? h.from : 0)
-    const text = within(when(t, from), when(t, to))
-    if (h.look != null && !h.seen) T.asked.push({ at: now(), text })
-    await window.__heard(`${id} ${from} ${to}`, { text, ms: T.sttMs, liveMs: T.liveMs, fail: T.stt === 'fail' })
+    const from = Math.floor(h.look != null && !h.all ? h.from : 0)
+    const all = h.all && [...h.all.map((x) => turns[x]), t].map((x) => [when(x, 0), when(x, x === t ? to : x.at(-1).to)])
+    const text = within(when(t, from), when(t, to), all)
+    if (h.look != null && !h.seen) T.asked.push({ at: now(), text, ...(all ? { all: all.length } : {}) })
+    let more = null
+    if (T.ears) {
+      const s = sounds[id] ??= new Int16Array(100 * 16000)
+      s.set(new Int16Array(body.slice(4 + n)), h.at)
+      const list = [...(h.all || []).map((x) => sounds[x].subarray(0, turns[x].at(-1).to)), s.subarray(from, to)]
+      const secs = list.reduce((a, x) => a + x.length, 0) / 16000
+      if (h.look != null) more = { secs, pcm: await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(new Blob(list)) }) }
+    }
+    await window.__heard(`${id} ${from} ${to}${h.all ? ' all' : ''}`, { text, ms: T.sttMs, liveMs: T.liveMs, fail: T.stt === 'fail', ...more })
   }
   // (Which sound is which sentence, for what the page plays.)
   const reads = (r) => {
@@ -307,6 +344,7 @@ function inPage(o) {
       return /octet-stream/.test(r.headers.get('content-type') || '') ? reads(r) : r
     }
     if (/\/api\/talk\/times/.test(u)) T.times.push(JSON.parse(init.body))
+    if (/\/api\/talk(\?|$)/.test(u) && init.method === 'POST') { const b = JSON.parse(init.body); if (!T.sent.some((x) => x.cid === b.cid)) T.sent.push({ at: now(), text: b.text, joins: b.joins || null, cid: b.cid }) }
     if (/\/api\/voice\/speak/.test(u) && init.method === 'POST' && !/"warm"/.test(init.body)) {
       const r = await real.apply(this, arguments)
       if (r.ok) texts.push({ text: JSON.parse(init.body).text, secs: ((await r.clone().arrayBuffer()).byteLength - 44) / 2 / 22050 })

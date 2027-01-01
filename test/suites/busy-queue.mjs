@@ -16,17 +16,28 @@
 //   and what a send says, by the computer's answer (Dictations' Send to an agent): "Queued for" a
 //   busy agent with its place in line, "Sent to" one that's free (it said "Sent to" either way).
 //   and none lost on the way: what's held kept over a full disk, a computer asleep, an agent started again and
-//   a stop in the middle of handing them over; one your computer refuses, or that was on its way when the page
+//   a stop in the middle of handing them over, or of typing one in; one your computer refuses, or that was on its way when the page
 //   was reloaded, back in its own agent's message box with why, wherever you are by then; one held while the
-//   page hears nothing from your computer still shown; and no answer for a while, said.
+//   page hears nothing from your computer still shown; and no answer for a while, said;
+//   and held for an agent that's closed for good: said as you close it (or by a notification, closed
+//   anywhere else), kept, on its row in History, and back in its message box with why once it's opened again,
+//   on a computer and a phone; for one that can't be opened again, in the box a new agent is started from;
+//   one that was being typed in as its agent closed, or left in that agent's own box: back once, or not at all
+//   where its log has it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { checks, until, sleep, page, shot, withoutCutOff, ROOT } from '../lib/harness.mjs'
+import { pathToFileURL } from 'node:url'
+import { checks, until, sleep, page, shot, withoutCutOff, asPerson, ROOT } from '../lib/harness.mjs'
 import { busyKit, LIGHT, DARK, enc, same, openChat, seesWorking, sendFrom, bubbles, userMsgs } from '../lib/busy.mjs'
 
 const { ok, done } = checks('busy-queue')
-const { kit, b, tag, got, agentOf, queueOf, launch, working, release, settled, phone, wentIn } = await busyKit('busy-queue')
+const { kit, b, tag, got, agentOf, queueOf, launch, working, release, settled, phone: phone_, wentIn } = await busyKit('busy-queue', { env: ({ data }) => ({
+  // An agent that's gone is let go of after 12 s here, not two minutes; and each notification is written down.
+  BRIDGE_TEST_GONE_MS: '12000', BRIDGE_TEST_NOTES: path.join(data, 'notes.log'),
+  NODE_OPTIONS: `--import=${pathToFileURL(path.join(ROOT, 'test', 'stand-ins', 'notes.mjs')).href}`,
+}) })
+const notes = () => { try { return fs.readFileSync(path.join(kit.data, 'notes.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((n) => n.kind === 'not-sent') } catch { return [] } }
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -38,7 +49,7 @@ try {
     // checks took longer than a turn of a few seconds, and what was queued went in before they were done.
     const ag = await launch('Refunds', 'busy 3 hold 3')
     await settled(ag, 3)
-    const { ctx, p, errors } = await phone(LIGHT, 390)
+    const { ctx, p, errors } = await phone_(LIGHT, 390)
     await openChat(p, ag.paneId)
     await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: 'Start on the refunds' })
     ok(!!(await seesWorking(p)), 'phone: the chat shows it at work', await agentOf(ag.paneId))
@@ -149,6 +160,8 @@ try {
       const out = {}, file = cacheFile('queue.json'), dir = path.dirname(file), real = Date.now
       let ahead = 0; Date.now = () => real() + ahead
       const texts = (p) => (q.all()[p] || []).map((x) => x.text)
+      out.letGo = []; let full = true
+      q.onLetGo?.((pane, items) => { if (full) { full = false; throw new Error('no space') } out.letGo.push([pane, items.map((x) => x.text)]) })
       const idle = (id) => ({ paneId: id, kind: 'claude', status: 'idle' }), box = async () => ['─'.repeat(60), '❯ ', '─'.repeat(60)].join('\\n')
       // A full disk: refused, and not held here as well.
       q.add('w1:p1', 'Before'); fs.chmodSync(dir, 0o500)
@@ -168,12 +181,33 @@ try {
       const went = []
       await q.deliver(both, async (id, text) => { went.push(text); if (went.length === 2) out.onDisk = Object.values(JSON.parse(fs.readFileSync(file, 'utf8'))).flat().map((x) => x.text); return {} }, box)
       out.went = went
+      // A new conversation begun in its terminal, then moved before the next look: what was written before that isn't for the one there now.
+      const wait = () => new Promise((r) => setTimeout(r, 15))
+      q.add('w1:p5', 'For the one before'); await wait(); q.begins('w1:p5', real()); await wait(); q.add('w1:p5', 'For this one'); await wait()
+      q.follow('w1:p5', 'w1:p6'); await q.deliver([{ ...idle('w1:p6'), status: 'working' }], async () => ({}), box)
+      out.moved = q.all()['w1:p6'].map((x) => [x.text, !!x.past])
+      // Its agent gone while one is still being typed in: that one's let go of only if it didn't go in.
+      q.add('w1:p7', 'Going in'); let end = null; await q.deliver([idle('w1:p7')], async () => ({}), box); ahead += 4000
+      const typing = q.deliver([idle('w1:p7')], () => new Promise((r) => { end = r }), box); while (!end) await wait()
+      for (let i = 0; i < 40; i++) { ahead += 5000; await q.deliver([], async () => {}, box) }
+      const its = () => [texts('w1:p7'), out.letGo.filter(([p]) => p === 'w1:p7').length]
+      out.during = its(); end({}); await typing; out.after = its()
+      // Kept to go back in a message box: each once, also when it couldn't be written down at first, and with the words
+      // in it that aren't known to be yours.
+      const n = await import(${JSON.stringify(new URL('../../server/notsent.js', import.meta.url).href)}), at = new Date().toISOString()
+      const them = [{ id: 'a', text: 'Mine', at, origin: 'person' }, { id: 'b', text: 'Mine, with some of its words', at, origin: 'quoted', others: ['some of its words'] }, { id: 'c', text: 'From a program', at }]
+      fs.chmodSync(dir, 0o500); try { n.keep('w1:p8', them) } catch { out.unkept = n.count(n.START) }
+      fs.chmodSync(dir, 0o700); n.keep('w1:p8', them); out.kept = n.take(null, 'a page').map((x) => [x.text, x.others || []])
       console.log(JSON.stringify(out)); process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: home, HOME: home }, cwd: ROOT, encoding: 'utf8' })
     let r = null
     try { r = JSON.parse(run.stdout.trim().split('\n').at(-1)) } catch { /* said below */ }
     ok(r?.full === 'refused' && same(r.fullHeld, ['Before']), 'one that can\'t be written down (a full disk) is refused, not held as well', r || run.stderr.slice(-600))
     ok(same(r?.slept, ['Before']) && same(r.gone, []), 'a computer that slept right after an agent was missed once still has its messages when it wakes; gone for two minutes of looking, they\'re let go', r)
+    ok(same(r?.letGo?.filter(([p]) => p === 'w1:p1'), [['w1:p1', ['Before']]]), 'and handed on as they are, to go back in a message box, not dropped (again the next look, where they couldn\'t be written down)', r)
     ok(same(r?.followed, [[], ['One', 'Two', 'Three']]), 'an agent started again in another pane: what\'s held for it goes with it, in order', r)
+    ok(same(r?.moved, [['For the one before', true], ['For this one', false]]), 'moved to another pane right after a new conversation began in it: one written before that comes back, the other waits its turn', r?.moved)
+    ok(same(r?.during, [['Going in'], 0]) && same(r?.after, [[], 0]), 'its agent gone while one is being typed in: not let go of as well, and it went in', { during: r?.during, after: r?.after })
+    ok(r?.unkept === 0 && same(r.kept, [['Mine', []], ['Mine, with some of its words', ['some of its words', 'Mine, with some of its words']]]), 'let go of: yours are kept once each, also after they couldn\'t be written down, with what in them isn\'t known to be yours; a program\'s isn\'t', { unkept: r?.unkept, kept: r?.kept })
     ok(r?.went?.length === 2 && same(r.onDisk?.filter((x) => x === r.went[0]), []), 'stopped while the next is typed in: one that went in already isn\'t kept to go again', r)
   }
 
@@ -284,6 +318,192 @@ try {
     const undone = await kit.api('/sessions/resume', { kind: 'claude', sessionId: there.sessionId, cwd: to, label: 'Payroll', workspace: 'Billing' })
     ok(!!undone.paneId && same(await queueOf(undone.paneId), ['Held as it moves', 'Sent to where it was']), 'closed and opened again (Undo): what was held for it still is', { undone, now: await queueOf(undone.paneId) })
     for (const ag of [one, two]) release(ag)
+  }
+
+  // ---------- Bridge AI stopped as one was being typed in ----------
+  {
+    // Two a phone sent and never heard back about, so it sends them again under the same ids: one that had gone
+    // in (it's in Claude Code's log), and one that hadn't.
+    await kit.api('/settings', { keepAgents: true }, 'PATCH')
+    const ag = await launch('Quotes', 'busy 1')
+    await settled(ag, 1)
+    const say = (text, cid) => kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text, cid })
+    const at = Date.now()
+    await say('It went in', 'cut-1')
+    await wentIn(ag, ['It went in'])
+    const file = path.join(kit.data, 'cache', 'sent-once.json')
+    // (And one covered before its Enter, still held, that you've sent from its box since: queue.js put.)
+    await kit.restart(() => {
+      fs.writeFileSync(file, JSON.stringify([['cut-1', at, { going: at }], ['cut-2', at, { going: Date.now() - 20000 }]]))
+      const now = new Date(at).toISOString()
+      fs.writeFileSync(path.join(kit.data, 'cache', 'queue.json'), JSON.stringify({ [ag.paneId]: [{ id: 'covered-1', text: 'It went in', at: now, why: 'its input box isn\'t showing', since: now, put: { at, n: 10 } }] }))
+    }, { keep: true })
+    await until(async () => ['done', 'idle'].includes((await agentOf(ag.paneId))?.status), 40000, 300)
+    await say('It went in', 'cut-1'); await say('It never came', 'cut-2')
+    const back = await until(async () => { const l = (await kit.api('/fleet')).queue?.[ag.paneId] || []; return l.length === 1 && l[0].failed && l[0] }, 30000, 300)
+    await sleep(4000)
+    const texts = () => got(ag.sessionId).map((x) => x.text).slice(1)
+    ok(back?.text === 'It never came' && /^Bridge AI couldn't see this go in to Claude Code, so it may have it\. Look in its Chat and its Terminal tab, and send it again if it isn't there\.$/.test(back.failed) && same(texts(), ['It went in']), 'stopped as it was typing them in: one the agent\'s log has isn\'t typed in again (nor one it had covered, sent from its box since), and the other comes back, saying so', { back, got: texts(), queue: await queueOf(ag.paneId) })
+    if (back) await kit.api(`/agents/${enc(ag.paneId)}/queue/${back.id}`, { now: true }, 'PATCH')
+    ok(same((await wentIn(ag, ['It never came'])).map((x) => x.text).slice(1), ['It went in', 'It never came']), 'and goes in, once, when you send it again', texts())
+    await kit.api('/settings', { keepAgents: false }, 'PATCH')
+  }
+
+  // ---------- Closed as one was going in, or with one left in its box ----------
+  {
+    // (In the line as Bridge AI keeps them: server/queue.js typed, put and handed. The first is being changed, so
+    // none moves on before its agent is closed.)
+    await kit.api('/settings', { keepAgents: true }, 'PATCH')
+    kit.program('goose', "process.stdout.write('goose is ready\\n> '); process.stdin.resume(); setInterval(() => {}, 1e6)")
+    await kit.api('/agents/catalog?again=1').catch(() => {})
+    const ag = await launch('Postage', 'busy 1'), g = await kit.api('/agents/launch', { kind: 'goose', cwd: path.join(kit.home, 'billing'), label: 'Stamps', newSpace: 'Stamps' })
+    await settled(ag, 1)
+    const at = Date.now(), now = new Date(at).toISOString(), had = ['Went in as it closed', 'Sent from its box by hand']
+    for (const m of had) { await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: m }); await wentIn(ag, [m]) }
+    const one = (id, text, more = {}) => ({ id, text, at: now, origin: 'page', ...more })
+    await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'cache', 'queue.json'), JSON.stringify({
+      [ag.paneId]: [
+        one('went', had[0], { typed: at, editing: new Date(at + 3600e3).toISOString() }), one('by-hand', had[1], { why: 'its input box isn\'t showing', since: now, put: { at, n: 25 } }),
+        one('half', 'Stopped part way', { typed: at }), one('covered', 'Covered before its Enter', { why: 'its input box isn\'t showing', since: now, put: { at, n: 24 } }),
+        { id: 'program', text: 'A program wrote this', at: now, typed: at }, one('next', 'Not its turn yet'),
+      ],
+      [g.paneId]: [one('left', 'Left in its box', { handed: true, told: true, failed: 'A question came up as this was typed in.', since: now })],
+    })), { keep: true })
+    const both = await until(async () => { const l = [await agentOf(ag.paneId), await agentOf(g.paneId)]; return l.every((a) => a && !a.reopening && a.tabId) && l }, 40000, 300)
+    const held = [await queueOf(ag.paneId), await queueOf(g.paneId)].map((x) => x.length)
+    for (const a of both || []) await kit.api(`/tabs/${enc(a.tabId)}/close`, {})
+    const over = await until(async () => { const l = [await queueOf(ag.paneId), await queueOf(g.paneId)]; return !l.flat().length && l }, 60000, 300)
+    ok(!!both && same(held, [6, 1]) && !!over, 'closed with some of them part way in: nothing\'s held for either agent any more', { both: both?.length, held, over })
+    const told = notes().filter((n) => /Postage|Stamps/.test(n.title)).map((n) => [n.title, n.body]).sort()
+    ok(same(told, [
+      ['3 messages to Postage weren\'t sent', 'It was closed as one of them was going in, so it may have had that one. Open it again from History: they are in its message box.'],
+      ['A message to Stamps wasn\'t sent', 'It was closed first. It can\'t be opened again, so the message is in the box where you start an agent.'],
+    ]), 'a notification for each says so, once, counting only those that didn\'t go in, and that it may have had one of them', told)
+    const you = asPerson(kit), back = await kit.api('/sessions/resume', { kind: 'claude', sessionId: ag.sessionId, cwd: path.join(kit.home, 'billing'), label: 'Postage' })
+    const list = async (pane) => (await you('/not-sent', { ...(pane ? { pane } : {}), by: 'this page' })).list.map((x) => [x.text, !!x.maybe, x.id])
+    const start = await list()
+    ok(same(start.map((x) => x.slice(0, 2)), [['Left in its box', false]]), 'one left in the box of an agent that can\'t be opened again is in the box where you start one', start)
+    await you('/not-sent', { got: start.map((x) => x[2]) })
+    const { ctx, p, errors } = await phone_(DARK, 390)
+    await openChat(p, back.paneId)
+    const inIt = () => p.evaluate(() => ({ text: document.querySelector('.composer textarea')?.value, says: [...document.querySelectorAll('.comp-note')].map((e) => e.innerText.trim()).filter(Boolean), whole: document.documentElement.scrollWidth <= innerWidth + 1 }))
+    const want = 'Stopped part way\n\nCovered before its Enter\n\nNot its turn yet', box = await until(async () => { const x = await inIt(); return x.text === want && x.says.length && x }, 20000, 200) || await inIt()
+    ok(box.text === want && box.whole && same(box.says, ['Postage was closed as one of these was going in, so it may have had it. Check before you send them again.']), 'opened again, its message box has those that didn\'t go in, in order, and says it may have had one; not the two its log has, however they went in, nor a program\'s', box)
+    await sleep(400)
+    await shot(p, `${tag}busy-may-have-had-phone-dark-390`)
+    ok(errors.length === 0, 'and no page errors', errors)
+    await ctx.close()
+    await sleep(6000)
+    const texts = got(ag.sessionId).map((x) => x.text).slice(1)
+    ok(same(texts, had) && !(await queueOf(back.paneId)).length && !(await list(back.paneId)).length, 'and none of them goes in by itself as well, nor any twice', { texts, queue: await queueOf(back.paneId) })
+    await kit.api('/settings', { keepAgents: false }, 'PATCH')
+
+    // Handed off to another agent: what the handover gives that one isn't the closed one's to have back as well.
+    const from = await launch('Parcels', 'busy 1'), P = enc(from.paneId), long = `Then the long one: ${'every parcel of March, by its number. '.repeat(14)}`.trim()
+    await settled(from, 1)
+    for (const text of ['Weigh the parcels', long]) { const x = await you(`/agents/${P}/queue`, { text }); await you(`/agents/${P}/queue/${x.id}`, { editing: true }, 'PATCH') }
+    const { text: gives } = await kit.api(`/agents/${P}/handoff/preview?to=goose`)
+    const to = await kit.api(`/agents/${P}/handoff`, { to: 'goose' })
+    ok(!!to.paneId && to.closed && /> Weigh the parcels/.test(gives) && !gives.includes(long) && !!(await until(async () => !(await queueOf(from.paneId)).length, 60000, 300)), 'handed off: the handover has the first message queued for it, and the start of a long one', { to, gives: String(gives).slice(-900) })
+    const after = await kit.api('/sessions/resume', { kind: 'claude', sessionId: from.sessionId, cwd: path.join(kit.home, 'billing'), label: 'Parcels' })
+    const rest = await until(async () => { const l = await list(after.paneId); return l.length && l }, 20000, 300) || []
+    ok(same(rest.map((x) => x[0]), [long]) && notes().filter((n) => /to Parcels/.test(n.title)).map((n) => n.title).join() === 'A message to Parcels wasn\'t sent', 'and only the one it hasn\'t whole is back in the closed one\'s message box', { rest, told: notes().map((n) => n.title) })
+    await you('/not-sent', { got: rest.map((x) => x[2]) })
+  }
+
+  // ---------- Held for an agent that's closed for good ----------
+  {
+    // Asked to hold (as one being changed does), so it's still there as the agent closes, and gone from the queue.
+    const letGo = (ag) => until(async () => !(await agentOf(ag.paneId)) && !(await queueOf(ag.paneId)).length, 60000, 300)
+    const boxOf = (p) => p.evaluate(() => ({ text: document.querySelector('.composer textarea')?.value, says: [...document.querySelectorAll('.composer-stack .comp-note, .comp-note')].map((e) => e.innerText.trim()).filter(Boolean) }))
+    const whole = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
+    const history = async (p, phone) => {
+      if (phone) {
+        await p.locator('.search-btn').click({ timeout: 20000 })
+        await p.locator('.palette input').fill('Search history')
+        await p.locator('.pal-item[data-id="a:history"]').click()
+      } else await p.keyboard.press('ControlOrMeta+Shift+KeyF')
+    }
+    for (const [look, phone, name] of [[LIGHT, false, 'Invoices'], [DARK, true, 'Statements']]) {
+      const at = phone ? 'phone dark' : 'desktop light'
+      const ag = await launch(name, 'busy 3 hold 3')
+      await settled(ag, 3)
+      const { ctx, p, errors } = phone ? await phone_(look, 390) : await page(b, kit.url, { ...look, width: 1440, height: 900 })
+      await openChat(p, ag.paneId)
+      await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: `Start on the ${name.toLowerCase()}` })
+      await seesWorking(p)
+      const msgs = ['Check the March ones first', 'Then the totals:\nboth currencies']
+      for (const m of msgs) await sendFrom(p, m, { touch: phone })
+      ok(!!(await until(async () => same(await queueOf(ag.paneId), msgs), 8000, 100)), `${at}: two messages held for an agent at work`, await queueOf(ag.paneId))
+      const was = await agentOf(ag.paneId)
+      let asked = ''
+      if (!phone) {
+        // Closed in Bridge AI: what waits for it is said first.
+        p.once('dialog', (d) => { asked = d.message(); d.accept() })
+        const row = p.locator('.tab-row', { hasText: name }).first()
+        await row.hover()
+        await row.locator('.tab-act').last().click()
+        await p.locator('.menu button, [role="menuitem"]', { hasText: 'Close tab' }).first().click()
+        ok(/2 messages still wait to be sent\. They won't be once this is closed: they're there when you open the agent again\./.test(asked), `${at}: closing it says two messages wait, and where they'll be`, asked)
+      } else await kit.api(`/tabs/${enc(was.tabId)}/close`, {})
+      ok(!!(await letGo(ag)), `${at}: closed for good, nothing's held for it any more`, await queueOf(ag.paneId))
+      const told = notes().filter((n) => n.title.includes(name))
+      if (!phone) ok(!told.length, `${at}: said as it was closed, so no notification says it again`, told)
+      else ok(told.length === 1 && told[0].title === `2 messages to ${name} weren't sent` && told[0].body === 'It was closed first. Open it again from History: they are in its message box.', `${at}: closed somewhere else: a notification says they weren't sent, why, and where they are`, told)
+      await history(p, phone)
+      const row = p.locator('.modal.history .hist-item', { hasText: name }).first()
+      const said = await until(async () => /2 messages were never sent\. They're in the message box when you open this again\./.test(await row.innerText().catch(() => '')), 12000, 200)
+      ok(!!said && await whole(p), `${at}: its row in History says so`, await row.innerText().catch(() => ''))
+      await sleep(400)
+      await shot(p, `${tag}busy-not-sent-history-${phone ? 'phone-dark-390' : 'light-1440'}`)
+      await row.locator('button', { hasText: 'Resume' }).click()
+      const again = await until(async () => ((await kit.api('/fleet')).agents || []).find((a) => a.sessionId === ag.sessionId && a.paneId !== ag.paneId), 30000, 300)
+      const box = await until(async () => { const x = await boxOf(p); return x.text === msgs.join('\n\n') && x }, 20000, 200) || await boxOf(p)
+      ok(!!again && box.text === msgs.join('\n\n') && box.says.includes(`Not sent: ${name} was closed before it could go in.`), `${at}: opened again, both are in its message box, in order, with why`, { box, again: again?.paneId })
+      ok(await whole(p), `${at}: nothing wider than the screen`)
+      await sleep(400)
+      await shot(p, `${tag}busy-not-sent-box-${phone ? 'phone-dark-390' : 'light-1440'}`)
+      ok(!!(await until(async () => !(await agentOf(again.paneId))?.notSent, 8000, 200)) && !got(ag.sessionId).some((x) => msgs.includes(x.text)), `${at}: your computer lets go of them then, and none went to the agent by itself`, { left: (await agentOf(again.paneId))?.notSent, got: got(ag.sessionId) })
+      // Another page now has nothing to put back.
+      const late = await page(b, kit.url, { ...look, width: 1440, height: 900 })
+      await openChat(late.p, again.paneId)
+      await sleep(1500)
+      ok((await boxOf(late.p)).text === '', `${at}: and they're in one box, not in every window's`, await boxOf(late.p))
+      await late.ctx.close()
+      ok(errors.length === 0, `${at}: no page errors`, errors)
+      await ctx.close()
+    }
+
+    // One that can't be opened again (Goose has no way back to a conversation): the box a new one is started from.
+    kit.program('goose', "process.stdout.write('goose is ready\\n> '); process.stdin.resume(); setInterval(() => {}, 1e6)")
+    await kit.api('/agents/catalog?again=1').catch(() => {})
+    const { ctx, p, errors } = await page(b, kit.url, { ...LIGHT, width: 1440, height: 900 })
+    const g = await kit.api('/agents/launch', { kind: 'goose', cwd: path.join(kit.home, 'billing'), label: 'Ledger notes', newSpace: 'Notes' })
+    const there = await until(() => agentOf(g.paneId), 20000, 300)
+    ok(there?.reopens === false, 'an agent that can\'t be opened again once it\'s closed', there)
+    // (From the page, as its message box sends it: held as one being changed is.)
+    const held = await p.evaluate(async (pane) => {
+      const call = (path, method, body) => fetch(`/api${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json())
+      const x = await call(`/agents/${encodeURIComponent(pane)}/queue`, 'POST', { text: 'Sort the ledger notes by month' })
+      await call(`/agents/${encodeURIComponent(pane)}/queue/${x.id}`, 'PATCH', { editing: true })
+      return x
+    }, g.paneId)
+    // And one a program sent, with the key: not yours to have back.
+    await kit.api(`/agents/${enc(g.paneId)}/queue`, { text: 'From a program' })
+    ok(!!held.id && (await queueOf(g.paneId)).length === 2, 'a message held for it, and one from a program', { held, now: await queueOf(g.paneId) })
+    await kit.api(`/tabs/${enc(there.tabId)}/close`, {})
+    ok(!!(await letGo({ paneId: g.paneId })), 'closed for good, nothing\'s held for it any more', await queueOf(g.paneId))
+    const told = notes().filter((n) => n.title.includes('Ledger notes'))
+    ok(told.length === 1 && told[0].title === 'A message to Ledger notes wasn\'t sent' && /It can't be opened again, so the message is in the box where you start an agent\./.test(told[0].body), 'a notification says so, and where yours is', told)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })))
+    const startBox = () => p.evaluate(() => ({ text: [...document.querySelectorAll('textarea[data-composer="new"]')].find((e) => e.getClientRects().length)?.value, says: [...document.querySelectorAll('.comp-note')].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim()) }))
+    const start = await until(async () => { const x = await startBox(); return x.text && x.says.length && x }, 10000, 200) || await startBox()
+    ok(start.text === 'Sort the ledger notes by month' && start.says.includes('Not sent: Ledger notes was closed before it could go in.'), 'it\'s in the box a new agent is started from, with why, and the program\'s isn\'t', start)
+    await sleep(400)
+    await shot(p, `${tag}busy-not-sent-start-light-1440`)
+    ok(!!(await until(async () => !(await kit.api('/fleet')).notSent, 8000, 200)), 'and your computer lets go of it then')
+    ok(errors.length === 0, 'no page errors', errors)
+    await ctx.close()
   }
 
   // ---------- What a send says, by the computer's answer: "Queued for" a busy agent, "Sent to" a free one ----------

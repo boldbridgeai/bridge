@@ -6,7 +6,13 @@
 // at each pause, so what you've said so far is known by the time the pause could be the end of it. How long a
 // pause has to be depends on the words (words.js howDone): short after a whole question, longer after a
 // statement, much longer after "and" or "tell the". Go on after it has taken its turn, before it has said
-// anything, and the two halves are put together.
+// anything, and the two halves are put together. Something for the Chief of Staff waits a moment more before it goes,
+// where it may only be the first half (due), and going on within a few seconds of that is still the one thing said: the
+// Chief of Staff has all of it then, in place of the first of it (joins).
+//
+// Your words, as a dictation has them. What's heard at each pause is for the card, the quick answers and whose turn it
+// is. Where what you said was heard in parts (a long one, or two halves), all of it is heard again at once while the
+// pause goes on (hearWhole), and that's what the Chief of Staff gets.
 //
 // Talking over it. It goes quiet the moment it hears a voice. "Mm-hm" and the like, or no words at all (a
 // cough), and it picks up the same sentence; anything else, and it stays quiet, and whoever answers next is told
@@ -38,13 +44,19 @@ import { keepSaid, needSetup, liveOk, screenNow, micId } from '../dictation/cont
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink, notThere } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, handAfter, goesWith, SAME_MS, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, justNo, noOfTheirs, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
 const PAUSE = 150 // ms of quiet before what's been said so far is turned into text
 const SAME = 0.12 * RATE // a sound this short after a pause (a breath, lips) isn't more words
-const LONG = 12 * RATE // the text of a stretch this long is kept at its next pause, and not heard again
+const LONG = 12 * RATE // the text of a stretch this long is kept at its next pause, and the next look goes on from there
+const WHOLE_AT = 400 // ms of quiet before what was heard in parts is heard again as one
+const WHOLE_MS = 1000 // the most that's waited for, past when it would have gone to the Chief of Staff
+const VOICED = 250 // ms of a voice that comes out as no words is still something said: it's waited on...
+const NONE_MS = 950 // ...this long, and what's said next is heard with it
+const MORE_THAN_YEAH = 700 // ms of a voice are more than a "yeah": a few words the model couldn't make out come out as one
+const GOING_ON = 6000 // ms past that, and they're still talking: it goes, and all of it after, in its place
 const QUIET_MS = 50_000 // nothing said by anyone: the card says it's about to end...
 const LEAVE_MS = 10_000 // ...for this long, then it does
 const STILL_MS = 5 * 60_000 // nobody answered it or touched anything for this long: it asks whether you're there...
@@ -68,6 +80,7 @@ export const shortWords = () => { const s = says(); return [...s.doing, ...s.loo
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms) })
 const join = (a, b) => [a, b].filter(Boolean).join(' ')
+const both = (a, b) => { if (!a || !b) return a || b; const x = new Int16Array(a.length + b.length); x.set(a); x.set(b, a.length); return x }
 
 // How loud it is now, you or it, for the card's moving bars, which look at it as they're drawn: not a part of
 // the card's state, which would draw all of it fifty times a second.
@@ -83,7 +96,9 @@ export const talkTimes = () => times.slice()
 
 // o: { voice (speak.js speaker), add(what, opts) (read aloud, where there's a voice), overheard() (whether the
 // voice that reads is the page's own sound), show(state) (what the card shows: { state, live, talking, muted, half,
-// leaving, lost }), ask(text, { before, onText, onGone }) (to the Chief of Staff: talk.js), chief() (its pane),
+// leaving, lost }), ask(text, { before, joins, onText, onGone }) (to the Chief of Staff: talk.js; its turn's id), unask(id)
+// (not that one's answer any more: they went on), after(text, { before, joins }) (the conversation over, it goes all the
+// same), chief() (its pane),
 // working() (it's on something you asked), sends() (held now), noTo(words) (what sounds like a no
 // stops them: 'only', 'more' (there's more to it) or null), waitSends(), stopVoice(), say(fields)
 // (the card's), unsure() (what they said is lost: what's about to go waits for a press), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
@@ -123,6 +138,9 @@ export function converse(o) {
   const here = () => { there = Date.now(); if (still) { still = null; began = there; last = there; show() } }
   let quick = false // quick answers to be had
   let reading = null // the quick answer being read: its exchange
+  let due = null // what they said, about to go to the Chief of Staff: its exchange
+  let missed = null // the last they said, where no words came of it: { sounds, pcm, at }
+  let going = null // the last that went there, once it's in: its turn's id
   let leaks = 0
   let ended = -Infinity // the sound's time as it last went quiet
   const talked = [] // [{ you, it, by, heard, at, sounded }]
@@ -140,7 +158,7 @@ export function converse(o) {
   // ---------- What the card shows ----------
   let playedAt = 0
   const away = () => linkGone() > AWAY_SAID && Date.now() - playedAt > 900 // (what it has of an answer is read first)
-  const state = () => (lost ? 'lost' : paused ? 'paused' : away() ? 'away' : turn?.real || held ? 'listening' : voice.busy() && !voice.held() ? 'speaking' : muted ? 'muted' : reading || o.working() ? 'thinking' : 'listening')
+  const state = () => (lost ? 'lost' : paused ? 'paused' : away() ? 'away' : turn?.real || held ? 'listening' : voice.busy() && !voice.held() ? 'speaking' : muted ? 'muted' : reading || due || o.working() ? 'thinking' : 'listening')
   let shown = ''
   function show() {
     if (over) return
@@ -198,7 +216,7 @@ export function converse(o) {
       p.track.onmute = () => setTimeout(() => { if (pcm === p && p.track.muted) gone(t('Something else has the microphone.')) }, 1500)
     }
     p.handTo(heard, CHUNK)
-    if (paused) rest()
+    if (paused) closeMic()
     show()
   }
   function gone(why) {
@@ -215,7 +233,7 @@ export function converse(o) {
     show()
   }
   // Paused: nothing's heard, so the microphone is off meanwhile, and comes back after.
-  function rest() { pcm?.cancel(); pcm = null; level = 0 }
+  function closeMic() { pcm?.cancel(); pcm = null; level = 0 }
   // Try again, in the card; and going on after a pause.
   // (One at a time: pressed twice, the second microphone would have nobody to turn it off.)
   let opening = false
@@ -244,8 +262,13 @@ export function converse(o) {
   function begin() {
     // (over: it was speaking, so what this is decides whether it goes on.)
     const was = voice.busy() && !voice.held()
-    turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), silent: (was ? hearing.at() : ended) + lag() * RATE, at: performance.now(), prefix: '', from: 0, words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, failed: 0 }
+    turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), silent: (was ? hearing.at() : ended) + lag() * RATE, at: performance.now(), prefix: '', from: 0, words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !due && !o.working(), quick: null, whole: undefined, ms: 0, failed: 0 }
     const me = turn
+    // (What this may go on from, though the Chief of Staff has it by the time they're done: goesOn.)
+    const e = talked.at(-1)
+    me.missed = missed && me.at - missed.at < SAME_MS ? missed : null
+    missed = null
+    me.on = e && (e === due || (e.by === 'chief' && !e.it && !o.sends().length && me.at - e.mark.at < SAME_MS)) ? e : null
     me.sound = makeTurn(id, { live: () => liveWanted && !faint(), onLive: (text) => { if (turn === me && text.length > me.shown.length) { me.shown = text; if (text.split(' ').length > 2) me.real = true; show() } } })
     me.sound.push(toPcm(hearing.soFar()))
     voice.hold()
@@ -263,7 +286,10 @@ export function converse(o) {
       o.say({ note: t('It heard someone much quieter than you, and left that out.') })
       return
     }
+    if (me.whole === undefined && me.known >= 0 && !me.hearing && at - me.known <= SAME && r.quiet >= WHOLE_AT) { const on = goesOn(me, me.words); me.whole = inParts(me, on) ? hearWhole(me, on) : null }
     if (held) return
+    // (A short piece by itself comes out as "yeah", or as nothing: what it is, all of it says.)
+    if (me.whole?.text === null && slight(me.words) && r.quiet < me.need + WHOLE_MS) return
     // (Talk held and let go: that's the end of it.)
     if (me.known >= 0 && at - me.known <= SAME && r.quiet >= (me.done ? Math.min(me.need, 250) : me.need)) { finish(me, r.quiet); return }
     // (Nothing came of it: speech to text not answering.)
@@ -272,12 +298,16 @@ export function converse(o) {
   // What's been said up to a pause, as text; and, where it sounds finished, asked at once, so its answer is on its
   // way while the pause runs (the computer sees to that in the same exchange: exchange.js).
   async function text(me, at) {
+    me.whole?.look.drop({ next: true })
+    me.whole = undefined
     me.asked = at
     me.hearing = true
     const { from } = me
     const upTo = me.sound.total() - Math.min(hearing.at() - at, IDLE)
     const n = talked.length
-    const on = goesOn(me)
+    // (After something to do, a whole question is one of its own: goesWith.)
+    const was = goesOn(me)
+    const on = was && was.by !== 'chief' && !(was === due && saysDo(was.you)) ? was : null
     me.look?.drop({ next: true })
     const look = me.look = me.sound.look({ from, prefix: me.prefix, ask: quick, talked: n > 0, over: me.over, held: o.sends().length > 0 || !!still, own: tail(me) ? me.played : '', with: on?.you || '', ...asking(on) })
     const t0 = performance.now()
@@ -296,23 +326,44 @@ export function converse(o) {
     }
     me.hearing = false
     if (turn !== me || over) return
-    const whole = join(me.prefix, w.text)
+    const none = !me.prefix && saysNod(w.text) && !w.text.includes(' ') && hearing.voiced() > MORE_THAN_YEAH
+    const whole = none ? '' : join(me.prefix, w.text)
     me.shown = whole || me.shown
     const more = hearing.last() - at > SAME
-    me.last = { text: w.text, raw: w.raw, blob: wav(me.sound.sound(from)) }
-    if (upTo - from > LONG) { me.prefix = whole; me.from = upTo + 0.1 * RATE; hearing.cut(at + 0.1 * RATE); me.sound.cut(me.from) }
+    me.last = { text: w.text, raw: join(me.raw, w.raw) }
+    if (upTo - from > LONG) { me.prefix = whole; me.raw = me.last.raw; me.from = upTo + 0.1 * RATE; hearing.cut(at + 0.1 * RATE) }
     if (w.asking) toQuick = Math.max(toQuick, n)
     if (more) { show(); return } // (they've gone on: the next pause has it)
     me.known = at
     me.words = whole
     me.ms = performance.now() - t0
-    const nod = me.over && (!whole || saysNod(whole))
-    me.need = !whole ? PAUSE : nod ? 350 : quietAfter(whole)
+    const said = hearing.voiced() > VOICED
+    const nod = me.over && slight(whole) && !(said && goesOn(me, whole))
+    // (No words in a short sound, just after something that's about to go: it may be a "no", so all of it says.)
+    me.need = nod ? (whole ? 350 : PAUSE) : whole ? quietAfter(whole) : said ? NONE_MS : due ? WHOLE_AT : PAUSE
     if (whole && !nod) me.real = true
     me.quick = w.asking ? { words: w.asking, look } : null
     // (No microphone any more: there's no quiet to wait for.)
     if (!pcm) { finish(me, me.need); return }
     show()
+  }
+  // Whether the last look had only a part of what they've said: it's a long one, or goes on from what they'd said before.
+  // (Or no words came of what they'd said just before.)
+  const inParts = (me, on) => me.from > 0 || !!on || !!me.missed
+  const slight = (words) => !words || saysNod(words)
+  // All of it heard at once, for the Chief of Staff: { on, look, text (once it's in; '': it couldn't be) }.
+  function hearWhole(me, on) {
+    const w = { on, look: me.sound.look({ all: [...(on?.sounds || []), ...(me.missed?.sounds || [])] }), text: null, raw: '', ms: 0 }
+    w.look.heard.then((x) => { w.ms = x.ms || 0; w.raw = x.raw; w.text = x.text || '' }, () => { w.text = '' })
+    return w
+  }
+  // What they said now, by all of it heard at once: '' if that has no more in it than what came before. (One word more
+  // may be the same words heard otherwise; not a "no" after the same last word.)
+  function rest(me) {
+    const all = me.whole?.text?.split(' ') || []
+    const had = me.whole?.on?.you.split(' ') || []
+    const more = all.slice(had.length)
+    return more.length > 1 || (more.length && justNo(more[0]) && (!had.length || sameWords(all[had.length - 1], had.at(-1)))) ? more.join(' ') : ''
   }
   // known: what it was is settled. Else it may have been a no, so what's about to go waits for a press.
   function dropTurn(known = false) {
@@ -322,6 +373,7 @@ export function converse(o) {
     if (!known) o.unsure()
     me.sound.end()
     me.look?.drop()
+    me.whole?.look.drop()
     hearing.over()
     level = 0
   }
@@ -331,8 +383,14 @@ export function converse(o) {
   const tail = (me) => !held && !!me.played && hearing.last() - me.silent <= TAIL
   const its = (me, words) => tail(me) && !saysStop(words) && sameWords(words, me.played)
   function finish(me, quiet) {
-    const words = me.words
-    if (!words) { carryOn(); return }
+    const words = (slight(me.words) && rest(me)) || me.words
+    if (!words) {
+      const before = me.missed
+      if (!me.over && hearing.voiced() > MORE_THAN_YEAH) o.say({ note: t('No words came of that. Say it again.') })
+      if (!me.over && hearing.voiced() > VOICED) missed = { sounds: [...(before?.sounds || []), me.sound.id], pcm: both(before?.pcm, me.sound.sound()), at: performance.now() - quiet }
+      carryOn()
+      return
+    }
     // A no comes before anything else that's made of what was said, whatever's going on: what was about to go doesn't.
     // (Its own voice come back, reading out a send with "don't" in it, isn't one. A no it didn't read, or nothing but a
     // no, is theirs, whatever else matches.)
@@ -354,14 +412,15 @@ export function converse(o) {
     if (no) { /* (never a nod) */ } else if (me.over) {
       // (It had just asked something: "yes" is the answer, not a nod.)
       if (saysNod(words) && !/[?？]\s*$/.test(talked.at(-1)?.it || '')) { carryOn(); return }
-    } else if ((reading || o.working()) && saysNod(words)) { carryOn(); return }
+    } else if ((reading || due || o.working()) && saysNod(words)) { carryOn(); return }
     usual = [...usual, hearing.loudness()].slice(-5)
     const at = performance.now() - quiet
+    const to = hearing.last()
     dropTurnKeep(me)
-    taken(words, me, { at, sure: quiet, text: me.ms }, no)
+    taken(words, me, { at, to, sure: quiet, text: me.ms }, no)
   }
   // The turn over, with its quick answer still on its way.
-  function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(); level = 0; last = Date.now() }
+  function dropTurnKeep(me) { turn = null; me.sound.end(); hearing.over(true); level = 0; last = Date.now() }
 
   // ---------- Its turn ----------
   // Stopped before it was done: how much of it was heard, for whoever answers next.
@@ -371,44 +430,73 @@ export function converse(o) {
     if (reading) { reading.look?.drop(); reading = null }
   }
   // What they said last, where this only goes on from it: they'd stopped to think, and nothing of the answer was
-  // heard yet.
-  function goesOn() {
+  // heard yet. With the first of it at the Chief of Staff's already: begun soon after, with nothing come of it yet.
+  // (words: what they've said now, once that's known.)
+  function goesOn(me, words = null) {
     const was = talked.at(-1)
-    return was && was.by !== 'chief' && (was === reading || voice.busy()) && (!was.sounded || voice.heard().split(' ').length < 3) ? was : null
+    if (!was) return null
+    const goes = words == null || goesWith(was.you, words, was.by === 'chief')
+    if (was === due) return goes ? was : null
+    if (was.by === 'chief') return goes && me.on === was && !held && !me.done && !o.sends().length ? was : null
+    return (was === reading || voice.busy()) && (!was.sounded || voice.heard().split(' ').length < 3) ? was : null
   }
   function taken(words, me, mark, no) {
     // "Stop" while it's speaking: it stops, and that's all.
     const cut = me.over && voice.busy()
-    if (no === 'only' || (cut && saysStop(words))) {
+    // (A stop to what's only about to go to the Chief of Staff: it doesn't.)
+    const never = due && (no === 'only' || justNo(words)) ? due : null
+    if (never) { due = null; talked.pop(); toQuick = Math.min(toQuick, talked.length) }
+    if (never || no === 'only' || (cut && saysStop(words))) {
       cutOff()
       me.look?.drop()
+      me.whole?.look.drop()
       if (voice.busy()) o.stopVoice(); else voice.go() // (what it says to that is heard)
+      if (never && no !== 'only') { o.say({ phase: o.working() ? 'answering' : 'ready', note: t('Stopped.') }); o.add(t('Stopped.')) }
       show()
       return
     }
-    if (saysEnd(words)) { me.look?.drop(); o.end('bye'); return }
-    const was = goesOn()
+    // (What was about to go goes first, as it would have.)
+    if (saysEnd(words)) { me.look?.drop(); me.whole?.look.drop(); const e = due; due = null; if (e) { e.sounded = true; Promise.race([pass(e), wait(1500)]).then(() => { if (!over) o.end('bye') }) } else o.end('bye'); return }
+    let was = goesOn(me, words)
+    if (no && was?.by === 'chief') was = null
+    // (Something else, with that still about to go: it goes now.)
+    if (due && !was) { const e = due; due = null; e.sounded = true; pass(e) }
+    const had = was?.by === 'chief' ? was : was?.joins || null
     if (was) {
+      const read = was !== due && was.by !== 'chief' // (its quick answer is what's being read)
       was.look?.drop()
-      reading = null
+      reading = due = null
       talked.pop()
       toQuick = Math.min(toQuick, talked.length)
+      toChief = Math.min(toChief, talked.length)
       words = join(was.you, words)
-      voice.stop()
+      if (was.by === 'chief') o.unask(was.id)
+      if (read) voice.stop(); else if (cut || voice.busy()) o.stopVoice(); else voice.go()
     } else if (cut) { cutOff(); o.stopVoice() } else voice.go()
-    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null }
+    // (hand: how long a quiet after it before the Chief of Staff has it. Talk let go: it's all said.)
+    const e = { you: words, it: '', by: null, heard: null, sounded: false, at: Date.now(), mark, look: null, joins: had, sounds: [...(was?.sounds || []), ...(me.missed?.sounds || []), me.sound.id], hand: me.done ? 0 : handAfter(words, /[?？]/.test(talked.at(-1)?.it || '')) }
+    if (me.whole && me.whole.on === was) e.whole = me.whole
+    else { me.whole?.look.drop(); if (inParts(me, was)) e.whole = hearWhole(me, was) }
+    // (Its sound, for Dictations: with the first half of it.)
+    e.pcm = both(both(was?.pcm, me.missed?.pcm), me.sound.sound())
+    if (talked.length) talked.at(-1).pcm = null
     talked.push(e)
     if (talked.length > 40) { talked.shift(); toQuick = Math.max(0, toQuick - 1); toChief = Math.max(0, toChief - 1) }
-    if (me.last) keepSaid(Date.now(), o.chief(), { ...me.last, text: words })
+    if (me.last) {
+      const blob = wav(e.pcm)
+      const keep = () => keepSaid(e.at, o.chief(), { raw: e.whole?.raw || me.last.raw, text: e.whole?.text || words, blob })
+      if (e.whole) e.whole.look.heard.then(keep, keep); else keep()
+    }
     o.say({ heard: words, answer: '', phase: 'asking', error: null, note: null, report: null, doing: null })
-    const asked = me.quick?.words === words ? me.quick.look : null
+    const asked = !had && me.quick?.words === words ? me.quick.look : null
     if (!asked) me.look?.drop()
     answer(e, asked)
   }
   // For the quick answers: not something to do, nor a word that only answers what was just asked.
   const forQuick = (words) => quick && !saysDo(words) && !(talked.length && saysReply(words))
   async function answer(e, asked) {
-    if (asked || forQuick(e.you)) {
+    // (The Chief of Staff has the first of it: the rest is for it too.)
+    if (!e.joins && (asked || forQuick(e.you))) {
       reading = e
       show()
       if (!asked) { asked = makeTurn(id).look({ words: e.you, ...asking() }); toQuick = talked.length }
@@ -419,6 +507,25 @@ export function converse(o) {
       reading = null
       if (said) { e.by = 'quick'; last = Date.now(); show(); return }
     }
+    hand(e)
+  }
+  // To the Chief of Staff, once it's sure enough to be all they had to say: they may only have stopped to think, and
+  // what's said next is the rest of it (goesOn). Meanwhile all of it is heard again, where it was heard in parts.
+  // (The quiet is counted in the sound that's been heard: on a busy computer that's behind the clock, and a word already
+  // said may not have been heard yet. Nor while something may be the first of one. LATE_MS: for as long as that may take.)
+  const LATE_MS = 600
+  const quietFor = (e) => !pcm || e.mark.to == null || (hearing.at() - e.mark.to >= e.hand / 1000 * RATE && !hearing.stirs())
+  async function hand(e) {
+    due = e
+    show()
+    for (;;) {
+      const left = e.mark.at + e.hand - performance.now()
+      const w = e.whole
+      if (((!turn && !held) || left < -GOING_ON) && left <= 0 && (quietFor(e) || left < -LATE_MS) && (!w || w.text != null || left < -WHOLE_MS)) break
+      await wait(left > 0 ? Math.min(left, 40) : 20)
+      if (due !== e || over) return
+    }
+    due = null
     pass(e)
   }
   const told = (n) => talked.slice(n).filter((x) => x.it).map(({ you, it, by, heard: h }) => ({ you, it, by, heard: h }))
@@ -454,24 +561,39 @@ export function converse(o) {
     }
   }
   // To the Chief of Staff itself, in their words, with what it hasn't heard of the conversation.
+  // Its turn's id, once it's there.
   function pass(e) {
     e.by = 'chief'
-    const before = told(toChief).filter((x) => x.by === 'quick' || x.heard != null)
+    settle(e)
     toChief = talked.length
     const doing = saysDo(e.you)
     const reply = saysReply(e.you)
-    o.ask(e.you, {
-      before,
+    const { before, joins } = e
+    // (In the order they were said, a moment apart: the one before may still be on its way there. The first of this one,
+    // for as long as it takes.)
+    e.gone = Promise.all([joins?.gone, going && Promise.race([going, wait(1500)])]).then(([id]) => (over ? o.after(e.you, { before, joins: id }) : o.ask(e.you, {
+      before, joins: id || null,
       onText: (full) => { if (!e.it) e.mark.words ??= performance.now() - e.mark.at; e.it = full },
       // Gone to it: said so at once, and no more than that.
       onGone: ({ queued, started }) => {
         if (e.sounded || over) return
         mark(e, 'chief')
         const s = says()
-        o.add(started ? s.starting : queued ? s.busy : reply ? s.okay : doing ? s.doing[acks++ % 2] : s.looking[acks++ % 2])
+        o.add(started ? s.starting : joins ? s.okay : queued ? s.busy : reply ? s.okay : doing ? s.doing[acks++ % 2] : s.looking[acks++ % 2])
       },
-    })
+    }))).catch(() => null)
+    going = e.gone
+    e.gone.then((id) => { e.id = id })
     show()
+    return e.gone
+  }
+  // Its words as they go: all of it heard at once, where that's in, with what the Chief of Staff hasn't heard of the
+  // conversation, nor had with the first of it.
+  function settle(e) {
+    const text = e.whole?.text
+    if (text && text !== e.you) { e.you = text; o.say({ heard: text }) }
+    if (e.whole) e.mark.again = e.whole.ms
+    e.before = [...(e.joins?.before || []), ...told(toChief).filter((x) => x.by === 'quick' || x.heard != null)]
   }
   // The time to the first sound of an answer, kept, and written in this computer's log (numbers only).
   let marking = null
@@ -483,7 +605,7 @@ export function converse(o) {
     const m = e.mark
     m.sound = performance.now() - m.at
     e.sounded = true
-    const r = { by, sure: Math.round(m.sure), text: Math.round(m.text), words: Math.round(m.words ?? m.sound), sound: Math.round(m.sound) }
+    const r = { by, sure: Math.round(m.sure), text: Math.round(m.text), words: Math.round(m.words ?? m.sound), sound: Math.round(m.sound), ...(m.again ? { again: Math.round(m.again) } : {}) }
     times.push(r)
     if (times.length > 50) times.shift()
     api('/talk/times', { method: 'POST', body: r }).catch(() => {})
@@ -557,7 +679,7 @@ export function converse(o) {
       // (Long after, a meeting's over say: whoever's there says they want to go on before anything counts.)
       const long = paused && !why && Date.now() - pausedAt > stillMs
       if (!paused) pausedAt = Date.now()
-      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
+      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); closeMic() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
     },
     paused: () => paused,
     asking: () => !!still,
@@ -593,7 +715,10 @@ export function converse(o) {
       if (me) o.unsure()
       me?.sound.end()
       me?.look?.drop()
+      me?.whole?.look.drop()
       reading?.look?.drop()
+      // (Said, and only just about to go: it does, as it would have a moment ago.)
+      if (due) { const e = due; due = null; settle(e); o.after(e.you, { before: e.before, joins: e.joins?.gone }) }
       pcm?.cancel()
       pcm = null
       level = 0

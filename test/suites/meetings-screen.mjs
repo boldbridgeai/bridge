@@ -636,6 +636,9 @@ try {
     ok(odd === 'Capture #900 from elsewhere: the screen being watched, a screen or window: ended another way: a b c d e f; said "x y"' && title === "Capture #901 from the floating card: the call app's own window, found by the app: not taken (no-call)", "the log's line: only its own words for where and how it ended, no line or paragraph break or bidi mark, and no window's title as the app", { odd, title })
 
     // The card's click that no window answers (the window recording gone): said there and logged.
+    // (Gone as one that crashed or hangs is: a window closed says so as it goes, the recording stops with it, and the
+    // card has nothing to press once it has looked again, two seconds later at most.)
+    await q.evaluate(() => { navigator.sendBeacon = () => true })
     await q.close()
     // (What the page saw of the press, for when it's missed: twice on GitHub's Linux it did nothing.)
     await card.evaluate(() => { window.__pressed = []; document.addEventListener('click', (e) => window.__pressed.push([Math.round(performance.now()), e.target.closest?.('button')?.className || e.target.nodeName, e.target.isConnected]), true) })

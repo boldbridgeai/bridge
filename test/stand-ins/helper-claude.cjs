@@ -9,6 +9,9 @@
 //     [file <name>]                          <name> (result.md if not said) in its folder and ends
 //                                            with a summary naming it
 //     [hold <name>]                          works until ~/release-<name> is there, then as above
+//     [away <s>]                             hands it to a subagent in the background, says so and
+//                                            ends its turn; woken when that ends, that many seconds
+//                                            after, it writes the file and ends with the summary
 //     [ask]                                  first asks for permission to write the file; 1 goes ahead
 //     [propose <text>], [propose-role <text>]   proposes it to project (or its role's) memory with
 //                                            Bridge AI's agent command, its output in ~/proposals.log
@@ -23,7 +26,8 @@
 //   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
 //   [busy <seconds>]: at work that long. [shows late <ms>]: its message is still seen in its box that
-//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.)
+//   long after its Enter, though it's at work on it, as on a computer too busy to draw it sooner.
+//   [covered]: it asks for permission as that's pasted, its box covered until 3, with what was pasted in it.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -399,6 +403,26 @@ function turn(text, answer, ms, made) {
   const look = setInterval(() => { if (fs.existsSync(go)) { clearInterval(look); finish() } }, 200)
 }
 
+// [away <s>]: a turn that sends a subagent off in the background, and one it's woken for once that ends.
+const away = Number((/\[away (\d+)\]/.exec(message) || [])[1] || 0)
+function sendOff() {
+  turn(message, 'A subagent is on it. I\'ll write it up once it\'s back.', 2000, null)
+  const dir = path.join(project, id, 'subagents')
+  const its = path.join(dir, 'agent-w1.jsonl')
+  const line = (role, text) => fs.appendFileSync(its, JSON.stringify({ type: role, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }] } }) + '\n')
+  setTimeout(() => {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'agent-w1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Write the draft', toolUseId: 'toolu_w1', requestShape: 'background' }))
+    line('user', 'Write the draft')
+    w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_w1', name: 'Agent', input: { description: 'Write the draft', prompt: 'Write the draft', run_in_background: true } }] } })
+    w({ type: 'user', message: { role: 'user', content: [{ tool_use_id: 'toolu_w1', type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: w1' }] }] } })
+  }, 1000)
+  setTimeout(() => {
+    line('assistant', 'Written.')
+    turn('<task-notification>\n<task-id>w1</task-id>\n<tool-use-id>toolu_w1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Write the draft" completed</summary>\n</task-notification>', `I wrote ${file} in this folder.\n\nDone: the draft is in ${file}, ready for review.`, 2000, file)
+  }, 2000 + away * 1000)
+}
+
 // Its PreToolUse hooks, from the settings it loaded (above: --settings, a file or JSON, among them),
 // as Claude Code runs them: each one whose matcher takes the tool, with the tool call on stdin; exit
 // 2 refuses it, its stderr the reason. One with args (exec form) is started as it is, with no shell;
@@ -706,7 +730,8 @@ function begin() {
     user(message)
     state = 'asking'
     draw()
-  } else if (message) turn(message, `I wrote ${file} in this folder.\n\nDone: the draft is in ${file}, ready for review.`, secs * 1000, file)
+  } else if (message && away) sendOff()
+  else if (message) turn(message, `I wrote ${file} in this folder.\n\nDone: the draft is in ${file}, ready for review.`, secs * 1000, file)
   else draw()
 }
 // Trusted, as Claude Code keeps it: the folder, or one it's in, in ~/.claude.json.
@@ -726,6 +751,7 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdout.write('\x1b[?2004h')
 let box = ''
 let pasting = false
+let covered = null // what was in its box as [covered] had it ask
 // (A paste's end cut between two reads, as a terminal hands over a long one: its start kept for the
 // next read.)
 let carry = ''
@@ -755,6 +781,7 @@ process.stdin.on('data', (d) => {
   }
   if (state === 'signin') return
   if (state === 'asking') {
+    if (covered) { if (s[0] === '3') { state = 'idle'; shownBox = inBox(); draw() } return }
     if (s[0] === '1' || s[0] === '2') { state = 'idle'; turn('(allowed)', `I wrote ${file} in this folder.\n\nDone: the draft is in ${file}, ready for review.`, 1000, file) }
     return
   }
@@ -814,6 +841,7 @@ process.stdin.on('data', (d) => {
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (!message && !pasting && /\[covered\]/.test(box) && covered !== box) { covered = box; state = 'asking'; return draw() }
   if (box && !pasting && d.includes('\x1b[201~')) { clearTimeout(drawSoon); shownBox = inBox(); draw() }
   if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })

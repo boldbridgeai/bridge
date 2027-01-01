@@ -140,6 +140,7 @@ async function deliver(plain, device, base, itself) {
     const route = agent.status === 'working' && !agent.caps?.typeAhead ? 'queue' : 'prompt'
     // (Under the id the phone gave it: one that came before the link dropped isn't typed in again, index.js onlyOnce.)
     r = await call('POST', `/api/agents/${encodeURIComponent(pane)}/${route}`, { text, ...(typeof plain.b?.cid === 'string' && plain.b.cid ? { cid: plain.b.cid.slice(0, 80) } : {}) })
+    if (r.json?.handed) return fail('error', r.json.handed)
     if (r.status < 300) return { ok: true, ...(route === 'queue' || r.json?.queued ? { held: true } : {}) }
   } else {
     // An answer: only to the question the phone saw, if it's still the one on screen.

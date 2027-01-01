@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
+import { paneOfKey } from './scope.js'
 import { undoable } from './undoonce.js'
 
 const FILE = dataFile('archive.json')
@@ -53,6 +54,14 @@ export function remove(id) {
     const now = load()
     if (!now.some((y) => y.sessionId === x.sessionId)) { now.splice(Math.min(n, now.length), 0, x); save(now) }
   })
+}
+// A bot's conversations, forgotten (frontdesk.js forgetRunsOf): only as they closed in the bot's own
+// terminal. One you went on with in an agent of yours is yours. runs: [{ pane (its paneKey), sessionId }];
+// ids: others of the bot's, by their own id here.
+export function forget(runs, ids = []) {
+  const list = load()
+  const next = list.filter((x) => !ids.includes(x.id) && !runs.some((r) => r.sessionId && r.sessionId === x.sessionId && paneOfKey(r.pane) === x.oldPaneId))
+  if (next.length !== list.length) save(next)
 }
 export function removeSession(sessionId) {
   const off = gone()

@@ -45,7 +45,8 @@ export function projectOf(a) {
 
 // One agent's item, or null. q: what it's asking (notify.question, or its own words for a cloud
 // agent or a question Codex asked); p: its last message (transcripts.preview).
-export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
+// held: a message that waits to go to it, or came back (queue.js stuck): an item of its own, beside what else it has.
+export function itemOf(a, { q = null, p = null, handoff = null, held = null } = {}) {
   if (!a?.paneId || a.shellTab || a.kind === 'shell') return null
   // The Slack Bot's answering agents: what they answered waits in Needs You as itself (frontdesk.js).
   if (a.helper?.list) return null
@@ -55,6 +56,7 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
     cloud: a.cloud ? a.cloud.label : null, workspace: a.workspace || null,
   }
   const head = { id: `${a.paneId}@${a.seq ?? 0}`, paneId: a.paneId, seq: a.seq ?? 0, agent }
+  if (held) return { ...head, id: `${a.paneId}@held-${held.id}`, type: 'question', held: true, text: clip(held.back ? held.why : `A message is waiting to go to it: ${String(held.why || '').replace(/[.]$/, '')}. Open it to answer, or to send the message anyway.`, 400), about: clip(held.text, 200) || null }
   // (Not back since Bridge AI restarted: one wait however often that's tried, so its own id.)
   if (a.cantReopen) return { ...head, id: `${a.paneId}@reopen`, type: 'failed', reopen: true, text: `It couldn't be reopened after Bridge AI restarted. ${a.cantReopen}` }
   if (a.status === 'blocked') {
@@ -84,6 +86,8 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
   }
   const hit = detectLimitOrOffline(said)
   if (hit) return { ...head, type: 'failed', limit: hit.kind === 'limit', ...(hit.kind === 'offline' ? { offline: true } : {}), text: said }
+  // (Its turn is over, but not what it started: not finished yet, still.js.)
+  if (a.still) return null
   return { ...head, type: 'review', text: said || null, pr: a.cloud?.prUrl || null }
 }
 
@@ -119,7 +123,8 @@ export function fromAgents(agents) {
 export const memoryItem = (count) => (Number(count) > 0 ? { id: 'memory', type: 'memory', count: Number(count) } : null)
 
 // engaged: engaged.js's, for when you were last on each agent (none: nothing known).
-export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
+// heldFor: the messages that wait too long for their agent, of those in fleet (queue.js stuck).
+export function make({ rt, fleet, engaged = null, exhaustedOf = null, heldFor = null }) {
   let kept = { cleared: [], since: {} }
   try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); kept = { cleared: Array.isArray(d.cleared) ? d.cleared : [], since: d.since && typeof d.since === 'object' ? d.since : {} } } catch { /* none yet */ }
   let timer = null
@@ -155,6 +160,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
     for (const k of answered.keys()) if (!live.has(k)) answered.delete(k)
     const signIns = new Set()
+    const waits = new Map((heldFor?.(f.agents || []) || []).map((x) => [x.a.paneId, x]))
     for (const a of f.agents || []) {
       if (a.cantReopen) { const it = itemOf(a); if (it) out.push({ ...it, seen: engaged?.of(a) || null }); continue }
       // Its account's sign-in ended (signins.js): one item for the account, however many wait on it.
@@ -165,6 +171,8 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
         continue
       }
       const handoff = exhaustedOf?.(a.paneId) || null
+      const held = waits.get(a.paneId) ? itemOf(a, { held: waits.get(a.paneId) }) : null
+      if (held) out.push({ ...held, seen: engaged?.of(a) || null })
       if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
       const q = a.status === 'blocked' ? await questionOf(a) : null
       if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) {

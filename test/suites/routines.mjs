@@ -167,6 +167,8 @@ try {
     // Its run followed: what its agent said last once it's done; one closed before it finished.
     const pane = runsOf(e.id)[0].paneId
     R.observe([{ paneId: pane, status: 'working' }])
+    R.observe([{ paneId: pane, status: 'done', still: { agents: 2, commands: 0 } }], { said: () => 'Two are at it.' })
+    ok(!runsOf(e.id)[0].ended, 'its agent\'s turn over with subagents still at work: the run isn\'t', runsOf(e.id)[0])
     R.observe([{ paneId: pane, status: 'done' }], { said: () => 'Swept: 3 to answer, 12 archived.' })
     ok(runsOf(e.id)[0].ended?.said === 'Swept: 3 to answer, 12 archived.', 'its agent followed to the end, with what it said last', runsOf(e.id)[0])
     setNow(2026, 11, 22, 9, 0, 5); await tick()

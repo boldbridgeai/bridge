@@ -21,7 +21,12 @@
 .pt-title { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .pt-title h1 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
 .pt-title .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pt-pair { flex: none; min-height: 44px; }
+.pt-pair { flex: none; min-height: 44px; max-width: 46%; }
+/* (A computer's long name ends in "…".) */
+.pt-pair > span, .pt-go > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (Beside the sheet's other button, on the narrowest phone too.) */
+.modal-foot .pt-go { flex: 0 1 auto; min-width: 0; max-width: min(240px, calc(100vw - 150px)); }
+.modal-foot .btn:not(.pt-go) { flex: none; white-space: nowrap; }
 /* The narrowest phones: what the page is says it whole, on two lines if it must. */
 @media (max-width: 360px) { .pt-title .small { white-space: normal; } }
 .pt-app .tl-page { min-height: 0; }

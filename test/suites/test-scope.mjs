@@ -74,7 +74,8 @@ ok(has(studio, ['studio', 'studio-docs', 'studio-pdf', 'studio-big', 'studio-gon
 const route = picked(['server/index.js'], lineAt('server/index.js', "app.get('/api/studio/recent'"))
 ok(has(route, ['studio', 'studio-docs']) && none(route, botsOnes) && route.length < 55, 'a Studio route in server/index.js: the Studio tests, none of the bots\'', route)
 const botRoute = picked(['server/index.js'], lineAt('server/index.js', "app.get('/api/bots/:id/activity'"))
-ok(has(botRoute, ['bots-activity']) && none(botRoute, studios) && botRoute.length < 70, 'a bots route: the bots\' tests, none of Studio\'s', botRoute)
+// (Counted without the bots' own: each bots suite added is one more a bots route rightly runs.)
+ok(has(botRoute, ['bots-activity']) && none(botRoute, studios) && botRoute.filter((n) => !botsOnes.includes(n)).length < 55, 'a bots route: the bots\' tests, none of Studio\'s, and under 55 others', botRoute)
 // The same on a server/index.js made up here (each line a statement): an import, its file; a route,
 // what it calls and who asks for it; a function, what uses it; a value a file makes, that file; what
 // runs a function at start, what that calls; a package's import or middleware for every request,

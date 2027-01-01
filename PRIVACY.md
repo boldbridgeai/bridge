@@ -505,9 +505,44 @@ about the bot itself, a channel or a person, each from its answers, your edits t
 someone telling it "remember that…", and each kept only once you keep it (unless you chose straight
 away). Settings › Bots › Memory shows, edits and deletes every one; only kept ones go with a question
 to its agent, and only the bot's, that channel's and that person's. Someone who says "!forget me" has
-what it remembers about them deleted (from Recently Deleted too), their words in its record blanked (each replaced by a hash,
+what it remembers about them and learned from what they said deleted (from Recently Deleted too),
+their words in its record blanked, with the names of the files they sent (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
-they were in deleted; that they asked something, and when, stays in the record.
+they were in deleted, with every other copy of those conversations Bridge AI keeps (what went into the
+agent's terminal, what it was asked and said, its line among the closed agents). The
+copies of other people's conversations whose agent had read what they said, or was given what it had
+learned from them, go too. What it noted for someone else isn't deleted by a guess. A note stays in use only
+when somebody else told it that in so many words, when you wrote it, or when it was made in an answer whose
+agent had been given nothing from them, nor anything that may be: not in the conversation, not from what the
+bot remembers or its earlier answers, and not from another bot. (A file it had written for them, and read
+for somebody else since, isn't followed.) Any other is set aside and given to no agent
+until you've looked at it in Settings › Bots › Memory or in To Keep, one by one or all of one person's at once
+(what you wrote yourself stays in use meanwhile). They're told how many, never what, and hear "Done" only when
+nothing of that waits for you. The bot's own answers that had some of it stay in its record, and are given to
+no agent again, whatever you keep of what was noted in them. An answer you haven't sent yet that may repeat
+them says so, isn't sent before you've been told to look at it, and they hear that it waits. A note with their
+name in it, or their first name with a capital (an everyday word aside), or their id on the platform, waits for
+you too; as a name can be any word, they're told which name was looked for, not whether there was one. The
+other bots it had passed some of it on to are named to them, to say it there. What somebody else said too
+stays, as theirs. Once you delete one that waits, or change it, its lines in the record and the copies of answers it was given to go as well. Your corrections of what it had
+answered them wait in Recently Deleted for 30 days, without what they had asked, and so does anything you
+had deleted that may be about them; they're told that too, and about notes older than its record, or a
+memory file that can't be read, where nobody can tell. For a scheduled post, its
+record says whose messages it had read, by id, and which of the bot's own posts, so its copies go too; for one
+from an older version, which doesn't say, they're told its copies may be left. That they asked, and when,
+stays with the bot when that month of its record is deleted for its age, so what they'd said before isn't
+given to its agents again. A command counts only when someone says it to that bot
+themselves, never when another bot or a scheduled post does.
+What it was answering them stops first; an answer to someone else that had read what they said goes on, and its copies go
+once it's finished. It doesn't read what they said before again while its record is kept. That they
+asked something, and when, what the bot answered and the files it made stay in the record; another bot
+that has what they said, passed on with a question they asked or joined, keeps its own record, and
+they're told which, and whether to say it to that bot too or to ask you. What you kept as your own in
+Pointers stays, and they're told. Deleting a deleted bot's activity history deletes the record and those
+copies for everyone. A copy from an older version that can't be told from your own agents' is left, and
+they, or you, are told so. If Bridge AI is stopped part way, it goes on when it starts again. Either way the answering agent's own log of
+the conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) is that agent's and stays:
+Bridge AI says so and doesn't delete it.
 
 Each answering agent's whole conversation is kept beside its record (`trace/runs/`), and each change's
 diff (`trace/changes/`), readable by you only, gzipped once they're a month old, and deleted with

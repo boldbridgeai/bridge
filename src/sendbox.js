@@ -58,7 +58,8 @@ async function attempt(x) {
       const r = await api(`/agents/${encodeURIComponent(x.pane)}/${x.way}`, { signal: c.signal, method: 'POST', body: { text: x.text, cid: x.cid, ...(x.typed ? { typed: x.typed } : {}), ...(x.screen === false ? { screen: false } : {}), ...(x.screenNonce ? { screenNonce: x.screenNonce } : {}) } })
       done(x.cid)
       // Kept by the phone for your computer while it's offline (the outbox shows it), or answered.
-      if (r?.offline || landedIds.has(x.cid)) drop(x.cid)
+      // (Or left in its agent's box, which the chat says from your computer's list: Console.jsx.)
+      if (r?.offline || r?.handed || landedIds.has(x.cid)) drop(x.cid)
       else {
         put({ ...x, answer: r, answeredAt: Date.now() })
         if (x.way === 'queue' || r?.queued) listed(x, r)
@@ -83,11 +84,14 @@ async function listed(x, r) {
   }
 }
 
+// Typed in, and a question came up before its Enter (server/promptsafe.js HandedOver).
+export const inItsBox = (agent) => t('This message should be in {agent}\'s box, not sent. If it asks something, answer that, then press Enter there.', { agent })
 // What became of a message to `name`, by your computer's answer (never a guess): it went in, it's
 // held for it until it's free (and where it is in line), or this phone keeps it until your
 // computer is back.
 export function sentTo(r, name) {
   if (r?.offline) return t('Waiting for your computer. It goes to {name} once it\'s back.', { name })
+  if (r?.handed) return inItsBox(name)
   if (!r?.queued) return t('Sent to {name}', { name })
   if (r.position > 1) return t('Queued for {name}, number {n} in line', { name, n: r.position })
   return r.position === 1 ? t('Queued for {name}, next in line', { name }) : t('Queued for {name}', { name })
@@ -150,14 +154,40 @@ export function putBack(d, { text, files = [], why = null }) {
   const all = had ? [...(d.files || []), ...files] : [...files, ...(d.files || [])]
   return { text: back ? back + since : d.text, files: all, back, ...(why || d.why ? { why: why || d.why } : {}) }
 }
+// (maybe: it may have been, and why says so.)
+const asBack = (x, why) => ({ text: x.screen === false ? unasked(x.text) : x.text, files: x.files || [], why: why ? (x.maybe ? why : t('Not sent: {why}', { why })) : null })
 export function backInBox(x, why = null) {
-  const back = { pane: x.pane, text: x.screen === false ? unasked(x.text) : x.text, files: x.files || [], why: why ? t('Not sent: {why}', { why }) : null, taken: false }
+  const back = { pane: x.pane, ...asBack(x, why), taken: false }
   window.dispatchEvent(new CustomEvent('bridge-not-sent', { detail: back }))
   if (back.taken) return
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(x.pane))) || { text: '', files: [] }
     localStorage.setItem(draftKey(x.pane), JSON.stringify(putBack(d, back)))
   } catch { /* private mode */ }
+}
+// Held for an agent that was closed before they could go in, which your computer kept (server/notsent.js):
+// back in its message box now it's open again (pane), or, for one that can't be, in the box a new agent is
+// started from (into: StartBox.jsx). Your computer hears once they're in it, and lets go of them.
+const me = newCid()
+const putIn = new Set()
+export async function fromClosed(pane, into = null) {
+  for (let i = 0; i < 5; i++) {
+    try {
+      const { list = [] } = await api('/not-sent', { method: 'POST', body: { ...(pane ? { pane } : {}), by: me } })
+      // (One of them was going in as it closed: said for all that go in the box together.)
+      const half = list.find((x) => x.maybe)
+      for (const x of list) {
+        if (putIn.has(x.id)) continue
+        putIn.add(x.id)
+        const why = half ? (list.length > 1 ? t('{name} was closed as one of these was going in, so it may have had it. Check before you send them again.', { name: half.name || t('The agent') }) : t('{name} was closed as this was going in, so it may have had it. Check before you send it again.', { name: half.name || t('The agent') }))
+          : x.name ? t('{name} was closed before it could go in.', { name: x.name }) : t('the agent was closed before it could go in.')
+        if (into) into(asBack({ ...x, maybe: !!half }, why))
+        else backInBox({ pane, text: x.text, screen: x.screen, maybe: !!half }, why)
+      }
+      if (list.length) await api('/not-sent', { method: 'POST', body: { got: list.map((x) => x.id) } })
+      return
+    } catch (e) { if (!lost(e)) return; await sleep(3000) } // (the connection: asked again, and none put in twice)
+  }
 }
 // What the last page left on its way: sent now (each agent's in order), or, too old to send safely,
 // put back in its message box.

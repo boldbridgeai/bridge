@@ -2,7 +2,11 @@
 // made-up agents (no server): a permission prompt with Yes and No, a question, the Chief of Staff's,
 // a cloud agent's plan to approve, a failed cloud run, one stopped at its usage limit, finished work,
 // one that couldn't be reopened after a restart (told once, however often Bridge AI starts over),
-// and a device on an older Bridge AI; the most urgent first, or the newest. Then two Bridge AIs
+// and a device on an older Bridge AI; the most urgent first, or the newest. When an agent has finished
+// (server/still.js), with a clock of its own: told once, when what it started is over too (five
+// subagents ending one by one, a count not known yet, a command it waits for, one that never ends, a
+// dev server, a question in the middle, Bridge AI started again, the computer asleep), from the logs
+// themselves, and in the desktop app's own notification. Then two Bridge AIs
 // ("Studio" and "Desk", each on a relay of its own, linked) with a stand-in Claude Code that asks
 // for permission: Studio's inbox lists what waits on both, with the device and the project, and
 // answers each on its own device; an answer for a question that has moved on is refused and nothing
@@ -75,6 +79,19 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(old.length === 2 && old[0].type === 'question' && !old[0].answers && old[1].type === 'review', 'a device on an older Bridge AI: who waits on you and what finished, with nothing to answer from here', old)
   // What's proposed to memory, waiting in To Keep: one quiet item with the count, none at zero.
   ok(ny.memoryItem(0) === null && ny.memoryItem(undefined) === null && JSON.stringify(ny.memoryItem(6)) === JSON.stringify({ id: 'memory', type: 'memory', count: 6 }), 'memory to keep: one item with the count (never one per proposal), none at zero', ny.memoryItem(6))
+  // A message that waits to go to one that's free, for what its screen says (queue.js stuck): said in its own item, by why.
+  const wait = ny.itemOf(agent({ paneId: 'h1', status: 'idle' }), { held: { id: 'm1', text: 'Run the nightly check', why: 'it may be asking you something' } })
+  ok(wait?.type === 'question' && wait.held === true && wait.id === 'h1@held-m1' && wait.text === 'A message is waiting to go to it: it may be asking you something. Open it to answer, or to send the message anyway.' && wait.about === 'Run the nightly check' && !wait.answers && !wait.qid, 'a message that can\'t go to an agent: a question for you, which says why', wait)
+  ok(!ny.itemOf(agent({ status: 'idle' }), {}), 'one that\'s free with nothing waiting isn\'t listed')
+  const back = ny.itemOf(agent({ paneId: 'h1', status: 'idle' }), { held: { id: 'm1', text: 'Run the nightly check', why: 'Not sent: Claude Code has begun a new conversation since you wrote this.', back: true } })
+  ok(back?.held === true && back.text === 'Not sent: Claude Code has begun a new conversation since you wrote this.', 'one that came back to you says why itself', back)
+  {
+    // Beside what else its agent has: its finished work, or its usage limit, is still there.
+    const list = [agent({ paneId: 'h2', status: 'done', seq: 4 }), agent({ paneId: 'h3', status: 'idle', seq: 2 })]
+    const both = await ny.make({ rt: { read: async () => '' }, fleet: async () => ({ agents: list }), exhaustedOf: (id) => (id === 'h3' ? { exhausted: true } : null), heldFor: (l) => l.map((x) => ({ a: x, id: `m-${x.paneId}`, text: 'Run it', why: 'it may be asking you something' })) }).items()
+    const of = (id) => both.filter((i) => i.paneId === id).map((i) => (i.held ? 'message' : i.limit ? 'limit' : i.type)).sort().join()
+    ok(both.length === 4 && of('h2') === 'message,review' && of('h3') === 'limit,message' && new Set(both.map((i) => i.id)).size === 4, 'a message waiting for one that finished, or is out of its limit, is listed beside that', both.map((i) => [i.id, i.type]))
+  }
   // A needs-you notification: it opens the inbox at its agent, and says what else waits.
   ok(new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('inbox') === '1' && new URL(notify.linkTo('w1:p3'), 'http://x').searchParams.get('agent') === 'w1:p3', "a needs-you notification's link opens the inbox at its agent (and the agent, in an app too old for the inbox)", notify.linkTo('w1:p3'))
   const fleet = [agent({ paneId: 'x1' }), agent({ paneId: 'x2' }), agent({ paneId: 'x3', status: 'working' }), agent({ paneId: 'x4' })]
@@ -123,6 +140,245 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     ok(!heard.some((n) => n.paneId === 'r2' || n.paneId === 'r3'), 'none with needs-you notifications off, nor for a bot\'s own agent')
   } finally { Date.now = real }
   ok(notify.alsoWaiting(fleet, fleet[0]) === '\n2 more wait on you' && notify.alsoWaiting(fleet.slice(0, 2), fleet[0]) === '\n1 more waits on you' && notify.alsoWaiting(fleet.slice(0, 1), fleet[0]) === '', 'and it says how many more wait on you', [notify.alsoWaiting(fleet, fleet[0])])
+}
+
+// ---------- finished, said once, when what an agent started is over too (no server) ----------
+// What goes on once its turn is over (server/still.js), with a clock of its own, told as notify.js does.
+{
+  const { make } = await import('../../server/still.js')
+  const { standing } = await import('../../shared/standing.js')
+  const MIN = 60_000
+  let starts = 0
+  // One agent of a Bridge AI: at(status, on, later) is a look at it, `later` ms after the last (each stop
+  // and start is one more in its count of states), and hands back what was told by it.
+  const bridge = async (file = path.join(scratch, `held-${++starts}.json`), { seq = 1, t = Date.now(), more = {} } = {}) => {
+    const told = []
+    const n = await import(`../../server/notify.js?finished=${++starts}`)
+    n.use({ name: 'test', ready: () => true, send: (x) => { told.push(x); return {} } })
+    let on = null, last = 'working'
+    const s = { file, seq, t, asks: false, others: 0, a: null }
+    const still = make({ on: () => on, others: () => s.others, asks: () => s.asks, file, now: () => s.t, wakeMs: 10_000, mostMs: 10 * MIN })
+    s.at = async (status, now = {}, later = 2000) => {
+      s.t += later
+      if (status !== last) s.seq++
+      last = status
+      on = now && { at: s.t - 500, agents: [], tasks: [], looked: true, ...now }
+      s.a = { paneId: 'f1', seq: s.seq, kind: 'claude', kindLabel: 'Claude Code', title: 'Fix rounding', workspace: 'Billing', status, ...more }
+      still.decorate([s.a], s.t)
+      n.onFleet({ agents: [s.a] }, {})
+      await new Promise((r) => setTimeout(r, 5))
+      return told.splice(0).map((x) => x.kind).join()
+    }
+    await s.at('working')
+    return s
+  }
+  const subs = (...ids) => ({ agents: ids.map((id) => ({ id, at: Date.now() + 864e5 })) })
+  const cmd = (id, o = {}) => ({ id, by: null, lasts: false, ...o })
+  const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+
+  await part('five subagents', async () => {
+    const b = await bridge()
+    const out = [await b.at('done', subs('a', 'b', 'c', 'd', 'e'))]
+    const shown = [standing(b.a), b.a.still?.agents, ny.itemOf(b.a, { p: { text: 'Five are at it.' } })]
+    for (const left of [['b', 'c', 'd', 'e'], ['c', 'd', 'e'], ['d', 'e'], ['e'], []]) out.push(await b.at('done', subs(...left), 4000), await b.at('working'), await b.at('done', subs(...left), 6000))
+    ok(out.join('') === 'finished' && out.at(-1) === 'finished', 'five subagents ending one by one, each waking it for a turn: one notification that it finished, after the last', out)
+    ok(shown[0] === 'working' && shown[1] === 5 && shown[2] === null && ny.itemOf(b.a, { p: { text: 'All five are back.' } })?.type === 'review', 'at work until then everywhere, with how many are, and nothing to review in Needs You; then there is', shown)
+    ok((await b.at('done', subs(), 5 * MIN)) === '' && (await b.at('idle')) === '', 'and not again')
+  })
+  await part('one gone without a word', async () => {
+    const b = await bridge(), off = { agents: [{ id: 'a', at: Date.now(), off: true }] }
+    const out = [await b.at('done', subs('a')), await b.at('done', off), await b.at('done', subs('a')), await b.at('done', off), await b.at('done', off, 6000), await b.at('done', off, 6000)]
+    const c = await bridge()
+    const first = [await c.at('done', off), await c.at('done', off, 11_000), await c.at('done', off, MIN)]
+    ok(out.join() === ',,,,,finished' && first.join() === ',finished,', 'one stopped or crashed with nothing in its log to say so, gone from the terminal: finished told seconds later, once, and not for a screen caught half drawn', { out, first })
+  })
+  await part('no turn after the last', async () => {
+    const b = await bridge()
+    const out = [await b.at('done', subs('a')), await b.at('done', subs(), 2000), await b.at('done', subs(), 5000), await b.at('done', subs(), 6000)]
+    ok(out.join() === ',,,finished', 'one that isn\'t woken for the last: told all the same, seconds later', out)
+  })
+  await part('a stale count', async () => {
+    const b = await bridge()
+    const out = [await b.at('done', { looked: false }), await b.at('done', subs('a', 'b')), await b.at('done', subs('b')), await b.at('done', subs(), 3000), await b.at('working', { looked: false }), await b.at('done', { looked: false }), await b.at('done')]
+    ok(out.join() === ',,,,,,finished', 'what runs not known yet as its turn ends (two it had just started): it\'s looked at before anything is told', out)
+    const c = await bridge()
+    const never = [await c.at('done', { looked: false }), await c.at('done', { looked: false }, 20_000), await c.at('done', { looked: false }, 11_000)]
+    ok(never.join() === ',,finished', 'and one whose logs can\'t be read is told within the minute', never)
+  })
+  await part('commands', async () => {
+    const b = await bridge()
+    ok((await b.at('done', { tasks: [cmd('dev', { lasts: true })] })) === 'finished' && !b.a.still && !b.a.runsOn, 'a dev server left running: finished at once', b.a)
+    const c = await bridge()
+    const tests = { tasks: [cmd('tests')] }
+    const held = [await c.at('done', tests), await c.at('done', tests, MIN)], shown = c.a.still
+    const over = [await c.at('done', {}, MIN), await c.at('working'), await c.at('done')]
+    ok(held.join('') === '' && shown?.commands === 1 && shown.agents === 0 && over.join() === ',,finished', 'a command it waits for (its tests): finished once that\'s over and it has seen how it went', { held, shown, over })
+    const d = await bridge()
+    const steps = []
+    for (let i = 0; i < 11; i++) steps.push(await d.at('done', tests, MIN))
+    const after = [await d.at('done', tests, 5 * MIN), await d.at('working', tests), await d.at('done', tests)]
+    ok(steps.join('') === 'finished' && d.a.runsOn === undefined && after.join() === ',,finished', 'one that never ends: finished told ten minutes after it stopped, once, and that command isn\'t waited for again', { steps, after })
+    const e = await bridge()
+    const both = [await e.at('done', { ...subs('a'), tasks: [cmd('dev', { lasts: true })] }), await e.at('working'), await e.at('done', { tasks: [cmd('dev', { lasts: true })] })]
+    ok(both.join() === ',,finished', 'a dev server and a subagent: finished when the subagent is', both)
+  })
+  await part('the words of one that runs on', async () => {
+    const told = []
+    const n = await import(`../../server/notify.js?finished=${++starts}`)
+    n.use({ name: 'test', ready: () => true, send: (x) => { told.push(x); return {} } })
+    const a = { paneId: 'f2', seq: 2, kind: 'claude', title: 'Fix rounding', workspace: 'Billing' }
+    n.onFleet({ agents: [{ ...a, seq: 1, status: 'working' }] }, {})
+    n.onFleet({ agents: [{ ...a, status: 'done', runsOn: 2 }] }, {})
+    await new Promise((r) => setTimeout(r, 20))
+    ok(told.length === 1 && told[0].title === 'Fix rounding finished' && told[0].body === 'Billing · 2 commands still running', 'and the notification says what still runs', told)
+  })
+  await part('a question in the middle', async () => {
+    const b = await bridge()
+    const out = [await b.at('done', subs('a', 'b')), await b.at('blocked', subs('a', 'b')), await b.at('working'), await b.at('done', subs('b')), await b.at('working'), await b.at('done')]
+    ok(out.join() === ',needs-you,,,,finished', 'a question while they work is told at once, and finished once, at the end', out)
+    const c = await bridge()
+    c.asks = true
+    ok((await c.at('done', subs('a'))) === 'finished', 'a turn that ends by asking you something, or with an error, is told at once, as before')
+  })
+  await part('a restart in the middle', async () => {
+    const b = await bridge()
+    const before = await b.at('done', subs('a', 'b'))
+    // The same agent, its state kept by its terminal, in a Bridge AI that starts again a minute later.
+    const again = async (looks) => {
+      const told = []
+      const n = await import(`../../server/notify.js?finished=${++starts}`)
+      n.use({ name: 'test', ready: () => true, send: (x) => { told.push(x); return {} } })
+      let on = null, t = b.t + MIN
+      const s = make({ on: () => on, file: b.file, now: () => t, wakeMs: 10_000, mostMs: 10 * MIN })
+      for (const [status, seq, now, later] of looks) {
+        t += later || 2000
+        on = { at: b.t, agents: [], tasks: [], looked: true, ...now }
+        const a = { paneId: 'f1', seq, kind: 'claude', title: 'Fix rounding', workspace: 'Billing', status }
+        s.decorate([a], t)
+        n.onFleet({ agents: [a] }, {})
+      }
+      await new Promise((r) => setTimeout(r, 10))
+      return told.map((x) => x.kind).join()
+    }
+    const kept = fs.readFileSync(b.file, 'utf8')
+    const goesOn = await again([['done', b.seq, { looked: false }], ['done', b.seq, subs('b')], ['working', b.seq + 1, subs('b')], ['done', b.seq + 2, {}]])
+    fs.writeFileSync(b.file, kept)
+    const wasOver = await again([['done', b.seq, { looked: false }], ['done', b.seq, {}], ['done', b.seq, {}, 11_000], ['done', b.seq, {}, 2000]])
+    ok(before === '' && goesOn === 'finished' && wasOver === 'finished', 'Bridge AI started again while they work: finished told once, also when the last ended while it was closed', { goesOn, wasOver })
+    fs.writeFileSync(b.file, '{}')
+    const old = await again([['done', 9, { looked: false }], ['done', 9, {}], ['done', 9, {}, 60_000]])
+    ok(old === '', 'and one that had finished before isn\'t told again', old)
+  })
+  await part('a computer asleep', async () => {
+    const b = await bridge()
+    const tests = { tasks: [cmd('tests')] }
+    const out = [await b.at('done', tests), await b.at('done', tests, 8 * 60 * MIN), await b.at('done', tests, MIN)]
+    ok(out.join('') === '' && b.a.still?.commands === 1, 'asleep for the night, the hours aren\'t counted', out)
+  })
+  await part('subagents on other models', async () => {
+    const b = await bridge()
+    b.others = 2
+    const first = await b.at('done', null), n = b.a.still?.agents
+    b.others = 0
+    const out = [first, await b.at('working', null), await b.at('done', null)]
+    ok(out.join() === ',,finished' && n === 2, 'its subagents on other models (Bridge AI\'s own) count the same way', { out, n })
+  })
+  await part('an agent with none', async () => {
+    const b = await bridge(), c = await bridge(undefined, { more: { kind: 'aider' } })
+    const own = [await b.at('done'), await b.at('working'), await b.at('blocked'), await b.at('working'), await b.at('done')]
+    const other = [await c.at('done', null), await c.at('working', null), await c.at('done', null)]
+    ok(own.join() === 'finished,,needs-you,,finished' && other.join() === 'finished,,finished', 'an agent with none, or that can\'t say: each turn told as it ends, as ever', { own, other })
+  })
+
+  // What goes on, from the logs themselves: Claude Code's, its subagents' and Codex's.
+  await part('its logs', async () => {
+    const sub = await import('../../server/subagents.js')
+    const dir = path.join(scratch, 'logs')
+    const main = path.join(dir, 's1.jsonl')
+    fs.mkdirSync(path.join(dir, 's1', 'subagents'), { recursive: true })
+    const ts = (ago = 0) => new Date(Date.now() - ago).toISOString()
+    const put = (...lines) => fs.appendFileSync(main, lines.map((l) => JSON.stringify({ timestamp: ts(), ...l }) + '\n').join(''))
+    const use = (id, name, input, ago = 0) => ({ type: 'assistant', timestamp: ts(ago), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+    const back = (id, content, toolUseResult) => ({ type: 'user', toolUseResult, message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content }] } })
+    const ended = (id, status = 'completed') => ({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_${id}</tool-use-id>\n<status>${status}</status>\n<summary>Over</summary>\n</task-notification>` } })
+    const start = (id, bg = true, ago = 0) => {
+      const f = path.join(dir, 's1', 'subagents', `agent-${id}.jsonl`)
+      fs.writeFileSync(f.replace('.jsonl', '.meta.json'), JSON.stringify({ agentType: 'Explore', description: `Part ${id}`, toolUseId: `toolu_${id}`, ...(bg ? { requestShape: 'background' } : {}) }))
+      fs.writeFileSync(f, `${JSON.stringify({ type: 'user', timestamp: ts(ago), message: { role: 'user', content: `Part ${id}` } })}\n`)
+      if (ago) fs.utimesSync(f, new Date(Date.now() - ago), new Date(Date.now() - ago))
+      put(use(`toolu_${id}`, 'Agent', { description: `Part ${id}`, prompt: `Part ${id}`, ...(bg ? { run_in_background: true } : {}) }), ...(bg ? [back(`toolu_${id}`, [{ type: 'text', text: `Async agent launched successfully.\nagentId: ${id}` }])] : []))
+      return f
+    }
+    const shell = (id, command, ago = 0) => put(use(`toolu_${id}`, 'Bash', { command, description: 'Run it', run_in_background: true }, ago), back(`toolu_${id}`, `Command running in background with ID: ${id}. Output is being written to: ${path.join(dir, `${id}.output`)}.`, { backgroundTaskId: id }))
+    let began = 0, screen = ''
+    const a = { paneId: 'l1', kind: 'claude', sessionId: 's1', seq: 1, status: 'done', caps: { subagents: true } }
+    const opts = { locate: () => main, read: async () => screen, since: () => began }
+    // As the fleet does it: nothing is awaited but what lookedAt gives it.
+    const look = async (status = 'done') => {
+      if (a.status !== status) a.seq++
+      a.status = status
+      sub.runningFor(a, opts)
+      await sub.lookedAt([a], opts, 5000)
+      return sub.onFor(a)
+    }
+    const names = (o) => `${o.looked ? '' : '?'}${o.agents.map((x) => `${x.id}${x.off ? '-' : ''}`).sort()}|${o.tasks.map((x) => `${x.id}${x.lasts ? '+' : ''}`).sort()}`
+
+    put({ type: 'user', message: { role: 'user', content: 'Split it up' } })
+    await look('working')
+    start('b1'); start('b2')
+    const quick = names(await look())
+    ok(quick === 'b1,b2|', 'two sent off just before its turn ended: known in the same look', quick)
+    put(ended('b1'))
+    a.seq += 2
+    const one = names(await look())
+    const late = start('b3', true, 25 * MIN)
+    start('f1', false)
+    a.seq += 2
+    const two = names(await look())
+    ok(one === 'b2|' && two === 'b2|', 'one said to be over, one that crashed or whose log never closed (nothing written for 25 minutes), and one it waited for itself, stopped with its turn, don\'t count', { one, two, late: !!late })
+    put(ended('b2', 'killed'))
+    shell('dev', 'npm run dev', 5000); shell('tests', 'npm test -- --runInBand'); shell('gone', 'npm run build')
+    put(ended('gone', 'failed'))
+    a.seq += 2
+    const tasks = names(await look())
+    screen = `✻ Brewed for 8s\n${'─'.repeat(40)}\n❯ \n${'─'.repeat(40)}\n  ⏵⏵ auto mode on · 1 shell`
+    a.seq += 2
+    const foot = names(await look())
+    // One that ends without a word, by its terminal's footer: it had a row there; another, never drawn there.
+    const footer = (...rows) => `✻ Brewed for 8s\n${'─'.repeat(40)}\n❯ \n${'─'.repeat(40)}\n${['  ⏵⏵ auto mode on (shift+tab to cycle)', ...rows].join('\n')}\n\n`
+    const its = start('b4', true)
+    screen = footer()
+    a.seq += 2
+    const young = names(await look())
+    fs.utimesSync(its, new Date(Date.now() - 3 * MIN), new Date(Date.now() - 3 * MIN))
+    a.seq += 2
+    const quiet = names(await look())
+    start('b5', true)
+    screen = footer('  ⏺ main', '  ◯ Explore  Part b5                    12s · ↓ 2.0k tokens')
+    a.seq += 2
+    const drawn = names(await look())
+    screen = footer().replace('to cycle)', 'to cycle) · 1 local agent')
+    a.seq += 2
+    const counts = names(await look())
+    screen = 'Select model\n ❯ 1. Opus\n   2. Sonnet'
+    a.seq += 2
+    const menu = names(await look())
+    screen = footer()
+    a.seq += 2
+    const left = names(await look()), shows = sub.runningFor(a, opts)
+    ok(young === 'b4|' && quiet === 'b4-|' && drawn === 'b4,b5|' && counts === 'b4,b5|' && menu.startsWith('b4,b5|') && left === 'b4-,b5-|' && !shows?.running, 'one that ended without a word is over once its row is gone from the terminal, or after two minutes where it never had one; not while a menu covers the footer, or it says of one in another way; and none stays shown as at work', { young, quiet, drawn, counts, menu, left, shows })
+    began = Date.now() + 1000
+    a.seq += 2
+    const older = names(await look())
+    ok(tasks === '|dev+,tests' && foot === '|tests' && older === '|', 'a subagent you stopped and a command that failed neither; of two commands only those its terminal still counts, and none from before it was started again', { tasks, foot, older })
+  })
+  await part('commands that go on', async () => {
+    const { lasts } = await import('../../server/subagents.js')
+    const go = ['npm run dev', 'cd web && pnpm --filter site dev', 'yarn start', 'vite --port 5173', 'python3 -m http.server 8000', 'docker compose up', 'tail -f server.log', 'npx vitest --watch', 'uvicorn app:api --reload', 'kubectl port-forward svc/api 8080:80']
+    const end = ['npm test', 'npm run build', 'pytest -q', 'gh run watch 123 --exit-status', 'tail -f server.log | grep -m1 ready', 'docker compose up -d', 'sleep 600 && ./check.sh', 'cargo build --release', 'node scripts/dev-data.js', 'timeout 60 npm run dev']
+    const wrong = [...go.filter((c) => !lasts({ command: c })), ...end.filter((c) => lasts({ command: c }))]
+    ok(!wrong.length && lasts({ command: './run.sh' }, ['Server listening on http://localhost:3000']) && !lasts({ command: './run.sh' }, ['42 tests passed']) && lasts({ kind: 'monitor', persistent: true }) && !lasts({ kind: 'monitor', command: 'npm run dev' }), 'which go on until stopped: servers, watchers and logs followed, by the command or by what it printed; not tests, builds or something waited for', wrong)
+  })
 }
 
 // ---------- which question an answer is for (no server) ----------
@@ -392,7 +648,7 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   class Note { constructor(o) { this.o = o; this.h = {} } on(k, f) { this.h[k] = f } show() { log.push(`show ${this.o.title}`) } close() { log.push(`close ${this.o.title}`); this.h.close?.() } }
   const env = { Notification: Note, fetch: async (u) => { await new Promise((r) => setTimeout(r, slow)); return { json: async () => (/question$/.test(u) ? { text: 'Proceed?' } : {}) } }, rootImport: async () => ({ agentName: (a) => a.title }), path, URL_BASE: 'http://x', win: null, tellMain: async () => {}, menuBar: null }
   const onFleet = new Function(...Object.keys(env), `${code}\nreturn onFleet`)(...Object.values(env))
-  const at = async (status, seq, wait = 40, session = 's') => { onFleet({ session, agents: status ? [{ paneId: 'p1', status, seq, title: 'Release', workspace: 'shop' }] : [] }); await new Promise((r) => setTimeout(r, wait)); return log.splice(0).join() }
+  const at = async (status, seq, wait = 40, session = 's', more = {}) => { onFleet({ session, agents: status ? [{ paneId: 'p1', status, seq, title: 'Release', workspace: 'shop', ...more }] : [] }); await new Promise((r) => setTimeout(r, wait)); return log.splice(0).join() }
   await at('working', 1)
   const asked = await at('blocked', 2), answered = await at('working', 3)
   slow = 60
@@ -404,6 +660,12 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const other = await at(null, 0, 40, 't')
   ok(asked === 'show Release needs you' && answered === 'close Release needs you' && late === '', "answered, wherever, the desktop app's notification that it needs you goes, and one answered while its question was read is never shown", { asked, answered, late })
   ok(done.join() === 'show Finished,' && other === '', 'one that it finished stays, and so does one of another herdr session, not in view', { done, other })
+  const on = (agents) => ({ still: { agents, commands: 0 } })
+  await at('working', 20, 40, 'v')
+  const five = []
+  for (const [i, n] of [5, 4, 3, 2, 1].entries()) five.push(await at('done', 21 + 2 * i, 40, 'v', on(n)), await at('working', 22 + 2 * i, 40, 'v'))
+  five.push(await at('blocked', 32, 40, 'v'), await at('working', 33, 40, 'v'), await at('done', 34, 40, 'v'), await at('done', 34, 40, 'v'))
+  ok(five.flatMap((x) => x.split(',')).filter((x) => /^show/.test(x)).join() === 'show Release needs you,show Finished' && five.at(-2) === 'show Finished', 'subagents ending one by one: one Finished in the desktop app, after the last, and a question at once', five)
 }
 
 // ---------- a cloud agent's Allow and its plan (no server) ----------
@@ -687,7 +949,7 @@ try {
       await cx.addInitScript((desk) => {
         const at = Date.now() - 60_000
         window.__closed = []
-        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
+        const notes = [['agent-w7:p1', 'needs-you', at], ['agent-w7:p99', 'needs-you', at], ['held-w7:p1', 'needs-you', at], ['agent-w7:p98', 'needs-you', Date.now() + 60_000], ['agent-w7:p97', 'finished', at], [`elsewhere-${desk}-w7:p99`, 'needs-you', at]].map(([tag, kind, at]) => ({ tag, data: { kind, at }, close: () => window.__closed.push(tag) }))
         Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes, pushManager: { getSubscription: async () => null } }), register: async () => {}, addEventListener: () => {}, ready: new Promise(() => {}) } })
       }, desk.id)
       await cx.route(/\/api\/needs-you(\?|$)/, async (r) => {
@@ -710,7 +972,7 @@ try {
     await pn.locator('.ny-item').nth(5).waitFor({ timeout: 20000 })
     await v.p.waitForTimeout(700)
     const task = (n) => pn.locator('.ny-item', { hasText: `Task ${n}` })
-    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].join() === 'agent-w7:p99', `${on}: Bridge AI open here, this device's notification for one that was answered goes, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
+    ok(!!(await until(() => v.p.evaluate(() => window.__closed.length > 0), 5000, 100)) && [...new Set(await v.p.evaluate(() => window.__closed))].sort().join() === 'agent-w7:p99,held-w7:p1', `${on}: Bridge AI open here, this device's notification for one that was answered goes, as does the one for a message that has gone in, and no other (one on Desk, which can't say, stays)`, await v.p.evaluate(() => window.__closed))
     const acts = async (n) => (await task(n).locator('.ny-acts button').allInnerTexts()).map((x) => x.trim()).filter(Boolean)
     const btn = (n, name) => task(n).locator('.ny-acts button', { hasText: name })
     ok(!(await btn(1, /^Yes$/).isDisabled()), `${on}: a short command, all on show: its Yes can be pressed`, await acts(1))

@@ -13,6 +13,7 @@ import { untidiedWhy, TidyNeeds } from './Tidy.jsx'
 import Remember from './Remember.jsx'
 import { t } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
+import { standing } from '../../shared/standing.js'
 import { assistKept } from '../counts.js'
 import './dictation.css'
 import ReportThis from '../components/ReportThis.jsx'
@@ -500,7 +501,7 @@ export default function Hud() {
         <div className="hud-menu" role="menu" ref={menu}>
           {agents.map((a) => (
             <button key={a.paneId} type="button" role="menuitem" data-pane={a.paneId} className={a.paneId === to ? 'on' : ''} onClick={() => { setTo(a.paneId); setPicking(false) }}>
-              {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={a.status} size={7} />} <span>{named(a)}</span>
+              {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={standing(a)} size={7} />} <span>{named(a)}</span>
             </button>
           ))}
           {!agents.length && <p className="muted small">{t('No agents yet.')}</p>}

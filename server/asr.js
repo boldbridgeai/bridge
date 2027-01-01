@@ -255,7 +255,7 @@ function idleLater(me) {
   if (letGo.doneNow('speech')) { if (child === me) { stop(); letGo.idle('speech', 'after') } return }
   const wait = idleMs()
   if (wait == null) return
-  me.idle = setTimeout(() => { if (child === me && !me.pending.size) { stop(); letGo.idle('speech') } }, wait)
+  me.idle = setTimeout(() => { if (child !== me || me.pending.size) return; if (letGo.needed('speech')) { idleLater(me); return } stop(); letGo.idle('speech') }, wait)
   me.idle.unref?.()
 }
 

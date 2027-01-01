@@ -104,5 +104,11 @@ export function doneNow(kind) {
   after.delete(kind)
   return true
 }
+// What will need one again any moment, idle or not: a conversation with the Chief of Staff that's on, say, whose next
+// words would wait seconds for the model to load. fn: whether there's such a thing now. It isn't let go of by itself
+// meanwhile (Let go now still does it), and its wait starts again.
+const needs = new Map()
+export const keepWhile = (kind, fn) => { needs.set(kind, fn) }
+export const needed = (kind) => !!safe(() => needs.get(kind)?.())
 // The setting changed: each model's wait starts again with the new one.
 export function rearm() { for (const m of models.values()) safe(() => m.rearm?.()) }

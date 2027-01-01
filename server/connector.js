@@ -93,6 +93,13 @@ export function makeConnector(c, cb, o = {}) {
   if (!r) throw failure(`Bridge AI can't connect to ${COMING[c?.platform] || c?.platform || 'that'} yet`, 'not_supported')
   return r.make(c, cb, o)
 }
+// What a bot does when it's told to (frontdesk.js runCommand), after its name: !status. commandIn: the one
+// a message is, whole, and nothing else in it, or null. (A full stop after one, or the wide ! of some
+// keyboards, doesn't make it something else.)
+export const COMMANDS = ['help', 'status', 'mute', 'unmute', 'stop', 'new', 'what do you know about me', 'forget me']
+const order = (text) => /^\s*!\s*([a-z][a-z ?']*)\s*$/i.exec(text)?.[1]?.toLowerCase().replace(/\s+/g, ' ').replace(/[?']/g, '').trim() || null
+export const orderIn = (text) => { const t = String(text || ''); const c = order(t.replace(/^\s*！/, '!').replace(/[\s.!?…。！？]+$/, '')); return COMMANDS.includes(c) ? c : order(t) }
+export const commandIn = (text) => { const c = orderIn(text); return COMMANDS.includes(c) ? c : null }
 // The errors the desk tries again, later (frontdesk.js TRY_AGAIN has the same).
 export const TRY_AGAIN = new Set(['ratelimited', 'offline', 'http_500', 'http_502', 'http_503', 'http_504', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout'])
 // Reactions by their Slack names (what the desk asks for), as the others write them.
@@ -198,6 +205,12 @@ export function laterTs(a, b) {
   const ny = Number(y || 0)
   return Number.isFinite(nx) && Number.isFinite(ny) && nx > ny
 }
+// When it went, in milliseconds. (NaN: its id doesn't say.) Discord's count from 2015.
+export function timeOfTs(ts) {
+  const x = String(ts ?? '')
+  if (/^\d{15,}$/.test(x)) return Number((BigInt(x) >> 22n) + 1420070400000n)
+  return /^\d+(\.\d+)?$/.test(x) ? Number(x) * (/^\d{12,}$/.test(x) ? 1 : 1000) : NaN
+}
 
 // ---------- Several connectors as one channel ----------
 // One bot answering in more than one place: the desk's channel, made of a connector for each (any
@@ -214,6 +227,9 @@ const PREFIX = new RegExp(`^(${KINDS.filter((p) => REGISTRY[p].prefix).join('|')
 export const idOf = (platform, id) => (id == null ? id : OWN(platform) && !String(id).startsWith(OWN(platform)) ? `${OWN(platform)}${id}` : String(id))
 export const platformOf = (id) => { const m = PREFIX.exec(String(id ?? '')); return m ? m[1] : 'slack' }
 export const bare = (id) => String(id ?? '').replace(PREFIX, '')
+// Whether an id is that of someone the desk knows (who). Discord's and Teams' own come without the platform in
+// a conversation as it's read back, and so in the record of what was read, and among those a session heard.
+export const isThem = (id, who) => id != null && [String(who), bare(who)].includes(String(id))
 // The platform of a person or place kept by the desk, as words.
 export const platformName = (id) => PLATFORMS[platformOf(id)]
 

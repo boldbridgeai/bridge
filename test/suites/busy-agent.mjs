@@ -50,6 +50,7 @@ try {
     const at = `${w} px ${mode}`
     const x = await until(async () => { const t = await card(p).locator('.tile-subs').innerText().catch(() => ''); return /1 subagent running/.test(t) && /Watch the build/.test(t) && t }, 15000, 200)
     ok(!!x, `${at}: done with its turn, its card still shows the subagent at work in the background`, x || await card(p).innerText().catch(() => ''))
+    ok(/\btile-working\b/.test(await card(p).getAttribute('class')), `${at}: and that it's working, not done`, await card(p).getAttribute('class'))
     await p.locator('.m-acts .m-acts-more').click()
     await p.locator('.m-acts .menu-item', { hasText: 'Agent Map' }).click()
     const row = p.locator('.am-row', { hasText: 'Invoices' }).first()
@@ -64,6 +65,7 @@ try {
   for (const [{ p }, mode, w] of phones) {
     const x = await until(async () => { const t = await card(p).locator('.tile-subs').innerText().catch(() => ''); return /Watch the build/.test(t) && /finished/.test(t) && !/running/.test(t) && t }, 15000, 200)
     ok(!!x, `${w} px ${mode}: when it finishes, its card says so`, x || await card(p).innerText().catch(() => ''))
+    ok(!!(await until(async () => /\btile-done\b/.test(await card(p).getAttribute('class')), 25000, 200)), `${w} px ${mode}: and that it's done`, await card(p).getAttribute('class'))
     await shot(p, `${tag}busy-subagents-finished-${mode}-${w}`)
   }
   for (const [{ ctx, errors }, mode, w] of phones) { ok(errors.length === 0, `${w} px ${mode}: no page errors`, errors); await ctx.close() }

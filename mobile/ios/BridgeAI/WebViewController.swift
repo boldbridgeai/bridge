@@ -128,7 +128,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     private var loads = 0
 
     // A UI bundled in the app (BundledUI), in place of the phone page. It knows nothing of your
-    // computers, and can only ask to go back to the start (bridgeNative.post({ type: 'home' })).
+    // computers, and can only ask to go back to the start (bridgeNative.post({ type: 'home' })), but
+    // for the name of the one showing now, which the phone's own tools alone are given (computer).
     // Cloud agents alone also gets its channel for keys and requests (CloudBridge), and the phone's
     // tools theirs (PhoneTools). The phone's own tools alone are given what you shared from another
     // app (shared, and its files: BundledUI), and can say it's gone to one of them or you let it go
@@ -144,7 +145,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         ucc.removeScriptMessageHandler(forName: PhoneTools.name, contentWorld: .page)
         if name == "cloud" { ucc.addScriptMessageHandler(cloud, contentWorld: .page, name: CloudBridge.name) }
         if name == "tools" { ucc.addScriptMessageHandler(tools, contentWorld: .page, name: PhoneTools.name) }
-        let given = name == "tools" ? ", shared: \(shared.json())" : ""
+        let given = name == "tools" ? ", computer: \(Self.js(paired())), shared: \(shared.json())" : ""
         ucc.addUserScript(WKUserScript(source: """
             window.bridgeNative = { platform: 'ios'\(given), post: (m) => window.webkit.messageHandlers.bridge.postMessage(m) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -334,6 +335,13 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     // For the page: [{ relay, name }], without the pairings.
     private func listed() -> [[String: Any]] {
         Keychain.computers().compactMap { c in (c["relay"] as? String).map { ["relay": $0, "name": c["name"] ?? NSNull()] } }
+    }
+
+    // The one showing now, for the phone's own tools: its name alone ("" with none given), or nil with
+    // no computer paired.
+    private func paired() -> [String: Any]? {
+        guard let relay else { return nil }
+        return ["name": Keychain.computers().first(where: { $0["relay"] as? String == relay })?["name"] as? String ?? ""]
     }
 
     private func change(_ url: String?, _ edit: (inout [String: Any]) -> Void) {

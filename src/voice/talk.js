@@ -299,7 +299,7 @@ function startTalking(pcm) {
     add: (x) => { const ok = aloud(x); if (!ok && !conv?.paused()) unread(); return ok },
     overheard: () => talkingVoice()?.kind !== 'system',
     show: (s) => { if (conv === c) set({ conv: s }) },
-    ask, chief: () => st.chief,
+    ask, unask, after, chief: () => st.chief,
     asking: () => (st.voice ? askWith(talkingVoice()) : null),
     asks: () => /[?？]\s*$/.test(st.answer) && Date.now() - quietAt < 8000,
     working,
@@ -493,19 +493,21 @@ async function heard(text, said) {
   turn = null
   await ask(text, { onGone: (r) => { if (r.queued && said) amend(said, { how: 'queued' }) } })
 }
-// To the Chief of Staff. before: what was said in this conversation that it hasn't heard; onGone({ queued,
+// To the Chief of Staff; its turn's id, once it's there. before: what was said in this conversation that it hasn't
+// heard; joins: the turn that had only the first of it, which this takes the place of; onGone({ queued,
 // started }): it's there; onText(answer): its answer so far. One still answering an earlier question answers
 // that first, and it's read out first (later).
 const ASK_MS = 20_000 // no answer at all by then: asked again (it's done once, whichever got there)
 let asking = 0
 let unsent = null // what's on its way there, for as long as it isn't known to have arrived
 let later = []
-async function ask(text, { before = [], onGone = null, onText = null } = {}) {
+async function ask(text, { before = [], joins = null, onGone = null, onText = null } = {}) {
   const me = run
+  unask(joins)
   set({ phase: 'asking', answer: '', doing: null, queued: false })
   asking++
   // (The same id each time it's asked again: with no connection it isn't known whether it got there, and it's done once.)
-  const body = { text, screen: screenNow(), cid: cid(), before, page: PAGE }
+  const body = { text, screen: screenNow(), cid: cid(), before, page: PAGE, ...(joins ? { joins } : {}) }
   const by = conv || question()
   let tries = 0
   let r
@@ -529,6 +531,22 @@ async function ask(text, { before = [], onGone = null, onText = null } = {}) {
   set({ phase: 'answering', queued: !!r.queued, chief: r.paneId || st.chief })
   onGone?.({ queued: !!r.queued, started: !!r.started })
   loop(true)
+  return r.turn
+}
+// That one's answer isn't wanted any more: they'd only stopped to think, and all of it goes in its place.
+function unask(id) {
+  if (!id) return
+  later = later.filter((x) => x.id !== id)
+  if (turn?.id === id) turn.done = turn.muted = true
+}
+// The conversation over with something said that was only just about to go: it goes all the same, its answer in the chat.
+// (joins: a promise of it, where that's still on its way.)
+function after(text, { before = [], joins = null } = {}) {
+  const body = { text, screen: screenNow(), cid: cid(), before, page: PAGE, from: from(conv, true) }
+  const at = Date.now()
+  Promise.resolve(joins).then((id) => untilThere(() => api('/talk', { method: 'POST', body: { ...body, ...(id ? { joins: id } : {}) }, signal: AbortSignal.timeout(ASK_MS), keepalive: true }), () => Date.now() - at < 60_000)).then((r) => { if (!r) throw new Error('not there') }).catch((e) => {
+    if (e?.code !== 'taken' && !conv && !st.open) set({ open: true, ended: 'unsure', heard: text })
+  })
 }
 
 // It can't start, or go on, and won't by itself (the Chief of Staff isn't set up, say): the card says why at once, the

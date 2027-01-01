@@ -1,7 +1,8 @@
 // Tools on the phone alone: the tools the phone does itself, bundled in the phone apps and run with
 // no computer and no network (`npm run tools:build`, served by the apps like the demo and Cloud
 // Agents). The start screen offers it before any computer is paired, so someone who finds the app
-// can use it the same minute. What needs a computer is listed after, with the way to pair one.
+// can use it the same minute. What needs a computer is listed after, with the way to pair one, or to
+// open the one that's paired (the Tools shortcut opens this page either way).
 // ?tool=<id>: that tool's form, open from the start (the apps' shortcuts). What was shared to Bridge AI
 // from another app, with no computer paired, opens here too, in a sheet of the tools that take it
 // (src/share/OnPhone.jsx).
@@ -19,6 +20,7 @@ import { loadLang, t } from '../i18n/index.js'
 import { usePhoneTools, computerOnly, deviceName } from './catalog.js'
 import PhoneHost from './PhoneHost.jsx'
 import SharedOnPhone from '../share/OnPhone.jsx'
+import { toComputer } from '../share/phone.js'
 import '../styles.css'
 import './phonetools.css'
 
@@ -26,6 +28,15 @@ import './phonetools.css'
 const home = window.bridgeAndroid?.home ? () => window.bridgeAndroid.home()
   : window.bridgeNative?.post ? () => window.bridgeNative.post({ type: 'home' })
     : null
+// The computer this phone is paired with, as the app tells this page: { name } ('' with none given), or
+// null with none paired. Back to the start screen is that computer's own page then, which asks where
+// what you shared goes.
+const paired = (() => {
+  try {
+    const c = window.bridgeAndroid?.computer ? JSON.parse(window.bridgeAndroid.computer()) : window.bridgeNative?.computer
+    return c && typeof c === 'object' ? { name: String(c.name || '').trim().slice(0, 60) } : null
+  } catch { return null }
+})()
 const toStart = home && (() => { if (!workRunning() || window.confirm(t('A tool is still working on this phone. Leave, and stop it?'))) home() })
 
 function PhoneTools() {
@@ -41,15 +52,15 @@ function PhoneTools() {
         {toStart && <button type="button" className="pt-back" onClick={toStart} aria-label={t('Start screen')} title={t('Start screen')}><Icon name="back" size={18} /></button>}
         <div className="pt-title">
           <h1>{t('Tools')}</h1>
-          <span className="muted small">{t('On {device}, with no computer', { device: deviceName() })}</span>
+          <span className="muted small">{paired ? t('On {device}', { device: deviceName() }) : t('On {device}, with no computer', { device: deviceName() })}</span>
         </div>
-        {toStart && <button type="button" className="btn small pt-pair" onClick={toStart}>{t('Pair a Computer')}</button>}
+        {toStart && <button type="button" className="btn small pt-pair" onClick={toStart}><span>{toComputer(paired)}</span></button>}
       </header>
-      {mine ? <ToolsGrid mine={mine} away={away} phone /> : <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>}
-      <PhoneHost pair={toStart} />
+      {mine ? <ToolsGrid mine={mine} away={away} paired={paired} phone /> : <section className="tl-page"><div className="skeleton-rows"><div /><div /><div /></div></section>}
+      <PhoneHost pair={toStart} paired={paired} />
       <JobTray />
-      {/* What was shared to Bridge AI from another app, with no computer: the tools here that take it. */}
-      <SharedOnPhone pair={toStart} />
+      {/* What was shared to Bridge AI from another app: the tools here that take it. */}
+      <SharedOnPhone pair={toStart} paired={paired} />
     </div>
   )
 }

@@ -130,6 +130,8 @@ try {
     await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: MK }] }, 'PATCH')
     x = await tryIt(C, { text: 'Pricing Desk: what does the team plan cost?', channel: 'C0LAUNCH', channelName: 'launch', person: DANA })
     ok(x.rule === 'default' && x.bot?.id === MK && x.detail === 'launch', '2. in #launch, whatever it names: Marketing, the channel\'s bot', x)
+    x = await tryIt(C, { text: 'Pricing Desk: !forget me', channel: 'C0LAUNCH', channelName: 'launch', person: DANA })
+    ok(x.rule === 'name' && x.bot?.id === PD && x.asked === '!forget me', 'but a command said to another by name there is that one\'s', x)
     await kit.api(`/connections/${C}`, { defaults: [] }, 'PATCH')
     x = await tryIt(C, { text: 'Hiring: which roles are open?', channel: 'C0PRIV', person: DANA })
     ok(x.rule === 'name' && x.bot?.id === HI && x.asked === 'which roles are open?' && x.then?.may === null, '3. "Hiring: …": Hiring, asked without its name, and Dana may ask it', x)

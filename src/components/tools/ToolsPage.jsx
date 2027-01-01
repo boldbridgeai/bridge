@@ -38,8 +38,9 @@ export default function ToolsPage({ phone = false }) {
 }
 
 // cat: the computer's tools (null with none); mine: the phone's own (catalog.js usePhoneTools);
-// away: the tools that need a computer, when there's none (the page of tools in the apps).
-export function ToolsGrid({ cat, mine = null, away = null, phone = false }) {
+// away: the tools that need a computer, when there's none here (the page of tools in the apps); paired: the
+// one the phone is paired with, if it is ({ name }).
+export function ToolsGrid({ cat, mine = null, away = null, paired = null, phone = false }) {
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('all')
   const [files, setFiles] = useState([])
@@ -145,7 +146,7 @@ export function ToolsGrid({ cat, mine = null, away = null, phone = false }) {
   const PLACE = {
     phone: { title: t('On {device}', { device }), note: t('Works offline') },
     computer: { title: t('On {computer}', { computer }), note: null },
-    away: { title: t('On a computer'), note: t('Pair one to use these') },
+    away: { title: t('On a computer'), note: paired ? t('Open {computer} to use these', { computer: paired.name || t('your computer') }) : t('Pair one to use these') },
   }
   const onDrop = (e) => {
     if (!e.dataTransfer?.files?.length) return
