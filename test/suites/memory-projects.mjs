@@ -164,7 +164,7 @@ try {
     ok(kinds.join() === 'rule,open,decision,fact,person,reference', `${mode} ${width}: Atlas's notes by kind, in order: Rules, Open Items, Decisions, Facts, People, References`, kinds)
     const exp = pv.locator(`.mp-note[data-id="${nid('export')}"]`)
     const meta = await exp.locator('.mp-meta').innerText()
-    ok(/Weekly sync at 12:40/.test(meta) && /Weekly sync/.test(meta) && /Dana Shah, by Jan 9, 2027/.test(await exp.innerText()), `${mode} ${width}: each with its source, who and when (the meeting at 12:40; Dana Shah, by 9 Jan)`, meta)
+    ok(/Weekly sync at 12:40/.test(meta) && /Weekly sync/.test(meta) && new RegExp(`Dana Shah, by Jan 9${new Date().getFullYear() === 2027 ? '(?!, \\d)' : ', 2027'}`).test(await exp.innerText()), `${mode} ${width}: each with its source, who and when (the meeting at 12:40; Dana Shah, by 9 Jan)`, meta)
     ok(await pv.locator(`.mp-note[data-id="${nid('billing')}"] .mn-src[data-source="file"]`).evaluate((e) => e.tagName === 'BUTTON') && await pv.locator(`.mp-note[data-id="${nid('design')}"] a.mn-src[href="https://example.com/atlas-design"]`).count() === 1, `${mode} ${width}: a file opens (in Studio), a web page is a link`)
     ok(/^Ask about the EU launch\./.test(await pv.locator('.mp-notepad textarea').inputValue()) && await pv.locator('.mp-head').getByRole('button', { name: 'Add a note' }).isVisible(), `${mode} ${width}: the notepad to edit in place, and Add a note`)
     await shot(p, `${tag}memory-project-${mode}-${width}`)
